@@ -13,8 +13,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.order import Order
 from app.models.phone_verification import PhoneVerification
 from app.models.user import User
+from app.models.user_cart import UserCart
 from app.services.order_service import get_setting_value
 from app.services.phone_service import normalize_phone
 from app.services.whatsapp_service import (
@@ -257,6 +259,61 @@ async def confirm_verification(
     await db.commit()
     await db.refresh(user)
     return user
+
+
+async def resume_user_for_phone(
+    db: AsyncSession, current_user: User, phone: str
+) -> User | None:
+    """Si el teléfono ya pertenece a otra cuenta, reutiliza esa cuenta.
+
+    Se usa cuando alguien entra como invitado y verifica un teléfono que ya
+    tenía historial. Nunca aplica a administradores ni a cuentas con 2FA.
+    """
+    normalized = normalize_phone(phone)
+    others = (
+        await db.execute(
+            select(User).where(
+                User.id != current_user.id,
+                User.is_active.is_(True),
+                User.is_superuser.is_(False),
+                User.phone.is_not(None),
+            )
+        )
+    ).scalars().all()
+    matches = [
+        candidate
+        for candidate in others
+        if normalize_phone(candidate.phone) == normalized
+        and not candidate.totp_enabled
+    ]
+    if len(matches) != 1:
+        return None
+    existing = matches[0]
+
+    orders = await db.scalar(
+        select(func.count(Order.id)).where(
+            Order.user_id == current_user.id
+        )
+    )
+    if int(orders or 0) > 0:
+        return None
+
+    guest_cart = await db.scalar(
+        select(UserCart).where(UserCart.user_id == current_user.id)
+    )
+    existing_cart = await db.scalar(
+        select(UserCart).where(UserCart.user_id == existing.id)
+    )
+    if guest_cart is not None and existing_cart is None:
+        guest_cart.user_id = existing.id
+
+    existing.phone = normalized
+    existing.phone_verified = True
+    existing.phone_verified_at = _now()
+    await db.delete(current_user)
+    await db.commit()
+    await db.refresh(existing)
+    return existing
 
 
 async def pending_manual(

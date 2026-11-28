@@ -1868,8 +1868,15 @@ async function refreshEstimate() {
     const btn = document.getElementById('guestConfirmCode');
     btn.disabled = true;
     try {
-      await apiRequest('POST', '/verification/whatsapp/confirm', { phone, code });
+      const res = await apiRequest('POST', '/verification/whatsapp/confirm', { phone, code });
       sessionStorage.setItem('phone_verified', 'true');
+      if (res.switched && res.access_token) {
+        saveSession(res);
+        guestModalInstance().hide();
+        showToast('Bienvenido de nuevo. Actualizamos tu información.');
+        window.location.reload();
+        return;
+      }
       guestModalInstance().hide();
       showToast('Teléfono verificado. Revisa el total y confirma tu pedido.');
       if (guestVerifyState.resolve) {

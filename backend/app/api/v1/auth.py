@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -169,6 +169,12 @@ class GuestProfileRequest(BaseModel):
     address: str | None = Field(default=None, max_length=300)
 
 
+class GuestClaimRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+
+
 @router.post(
     "/guest", response_model=TokenResponse, status_code=status.HTTP_201_CREATED
 )
@@ -220,6 +226,43 @@ async def update_guest_profile(
     await db.commit()
     await db.refresh(current_user)
     return current_user
+
+
+@router.post("/guest/claim", response_model=TokenResponse)
+async def claim_guest_account(
+    body: GuestClaimRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Convierte una cuenta de invitado en cuenta con correo y contraseña."""
+    if not current_user.is_guest:
+        raise HTTPException(
+            status_code=400,
+            detail="Esta cuenta ya está registrada.",
+        )
+    email = str(body.email).strip().lower()
+    existing = await db.scalar(
+        select(User).where(func.lower(User.email) == email)
+    )
+    if existing and existing.id != current_user.id:
+        raise HTTPException(
+            status_code=409,
+            detail="Ese correo ya está registrado. Inicia sesión.",
+        )
+    if body.name:
+        current_user.name = body.name.strip()[:100]
+    current_user.email = email
+    current_user.password_hash = hash_password(body.password)
+    current_user.is_guest = False
+    current_user.email_verified = False
+    current_user.email_verified_at = None
+    await db.commit()
+    await db.refresh(current_user)
+    try:
+        await email_verification_service.send_verification(db, current_user)
+    except Exception:
+        pass
+    return _token_response(current_user)
 
 
 @router.post("/login")

@@ -211,3 +211,113 @@ async def test_admin_manual_whatsapp_codes(client: AsyncClient, db_session):
     )
     assert sent.status_code == 200, sent.text
     assert sent.json()["status"] == "sent"
+
+
+async def test_guest_can_claim_account(client: AsyncClient, db_session):
+    guest = await _guest_token(client)
+    await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={"name": "Invitado Claim", "phone": "4121234588"},
+        headers=_headers(guest),
+    )
+    start = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": "4121234588"},
+        headers=_headers(guest),
+    )
+    assert start.status_code == 202
+    record = await db_session.scalar(
+        select(PhoneVerification)
+        .where(PhoneVerification.phone == "4121234588")
+        .order_by(PhoneVerification.created_at.desc())
+    )
+    confirm = await client.post(
+        "/api/v1/verification/whatsapp/confirm",
+        json={"phone": "4121234588", "code": record.code_plain},
+        headers=_headers(guest),
+    )
+    assert confirm.status_code == 200, confirm.text
+
+    claim = await client.post(
+        "/api/v1/auth/guest/claim",
+        json={
+            "name": "Cliente Claim",
+            "email": "guest-claim@test.com",
+            "password": "pass1234",
+        },
+        headers=_headers(guest),
+    )
+    assert claim.status_code == 200, claim.text
+    assert claim.json()["is_guest"] is False
+
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "guest-claim@test.com", "password": "pass1234"},
+    )
+    assert login.status_code == 200, login.text
+    assert login.json()["is_guest"] is False
+
+
+async def test_returning_guest_resumes_history_by_phone(
+    client: AsyncClient, db_session
+):
+    first = await _guest_token(client)
+    await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={"name": "Invitado Primero", "phone": "4121234577"},
+        headers=_headers(first),
+    )
+    start = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": "4121234577"},
+        headers=_headers(first),
+    )
+    assert start.status_code == 202
+    record = await db_session.scalar(
+        select(PhoneVerification)
+        .where(PhoneVerification.phone == "4121234577")
+        .order_by(PhoneVerification.created_at.desc())
+    )
+    ok = await client.post(
+        "/api/v1/verification/whatsapp/confirm",
+        json={"phone": "4121234577", "code": record.code_plain},
+        headers=_headers(first),
+    )
+    assert ok.status_code == 200
+    me_first = await client.get("/api/v1/auth/me", headers=_headers(first))
+    first_id = me_first.json()["id"]
+
+    second = await _guest_token(client)
+    await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={"name": "Invitado Segundo", "phone": "4121234577"},
+        headers=_headers(second),
+    )
+    start2 = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": "4121234577"},
+        headers=_headers(second),
+    )
+    assert start2.status_code == 202
+    record2 = await db_session.scalar(
+        select(PhoneVerification)
+        .where(PhoneVerification.phone == "4121234577")
+        .order_by(PhoneVerification.created_at.desc())
+    )
+    confirm2 = await client.post(
+        "/api/v1/verification/whatsapp/confirm",
+        json={"phone": "4121234577", "code": record2.code_plain},
+        headers=_headers(second),
+    )
+    assert confirm2.status_code == 200, confirm2.text
+    data = confirm2.json()
+    assert data["switched"] is True
+    assert data["access_token"]
+
+    me = await client.get(
+        "/api/v1/auth/me",
+        headers=_headers(data["access_token"]),
+    )
+    assert me.status_code == 200
+    assert me.json()["id"] == first_id
+    assert me.json()["name"] == "Invitado Primero"

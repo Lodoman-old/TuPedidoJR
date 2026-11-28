@@ -47,6 +47,26 @@
     showToast('Código copiado: ' + code);
   }
 
+  async function claimGuestAccount() {
+    const name = (document.getElementById('claimName').value || '').trim();
+    const email = (document.getElementById('claimEmail').value || '').trim();
+    const password = document.getElementById('claimPassword').value || '';
+    const msg = document.getElementById('claimMsg');
+    if (name.length < 2) { msg.textContent = 'Escribe tu nombre.'; msg.className = 'small mt-2 text-danger'; return; }
+    if (!email) { msg.textContent = 'Escribe tu correo.'; msg.className = 'small mt-2 text-danger'; return; }
+    if (password.length < 8) { msg.textContent = 'La contraseña debe tener al menos 8 caracteres.'; msg.className = 'small mt-2 text-danger'; return; }
+    try {
+      const res = await apiRequest('POST', '/auth/guest/claim', { name, email, password });
+      saveSession(res);
+      sessionStorage.setItem('is_guest', 'false');
+      showToast('Cuenta guardada. Revisa tu correo para confirmarlo.');
+      loadProfile();
+    } catch (e) {
+      msg.textContent = e.message;
+      msg.className = 'small mt-2 text-danger';
+    }
+  }
+
   async function loadProfile() {
     const loading = document.getElementById('profileLoading');
     const content = document.getElementById('profileContent');
@@ -81,11 +101,30 @@
       loading.classList.add('d-none');
       let html = `
         <div class="card p-3 mb-3">
-          <h6>Datos personales</h6>
+          <h6>Datos personales ${profile.is_guest ? '<span class="badge bg-warning text-dark ms-1">Invitado</span>' : ''}</h6>
           <p class="mb-1"><strong>Nombre:</strong> ${esc(profile.name)}</p>
-          <p class="mb-1"><strong>Correo:</strong> ${esc(profile.email)}</p>
+          <p class="mb-1"><strong>Correo:</strong> ${profile.is_guest ? 'Invitado' : esc(profile.email)}</p>
           ${profile.phone ? `<p class="mb-0"><strong>Teléfono:</strong> ${esc(profile.phone)}</p>` : ''}
         </div>
+        ${profile.is_guest ? `
+        <div class="card p-3 mb-3 border-success">
+          <h6><i class="bi bi-person-check"></i> Guarda tu cuenta</h6>
+          <p class="small text-muted mb-2">Agrega tu correo y contraseña para conservar tu historial y entrar desde otro dispositivo. Tu teléfono y tus pedidos se quedan guardados.</p>
+          <div class="mb-2">
+            <label class="form-label small mb-1">Nombre</label>
+            <input class="form-control form-control-sm" id="claimName" maxlength="100" value="${esc(profile.name === 'Invitado' ? '' : profile.name)}">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small mb-1">Correo</label>
+            <input class="form-control form-control-sm" id="claimEmail" type="email" maxlength="255">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small mb-1">Contraseña</label>
+            <input class="form-control form-control-sm" id="claimPassword" type="password" minlength="8">
+          </div>
+          <button class="btn btn-success btn-sm" type="button" onclick="claimGuestAccount()">Guardar mi cuenta</button>
+          <div id="claimMsg" class="small mt-2"></div>
+        </div>` : ''}
         <div class="card p-3 mb-3">
           <h6><i class="bi bi-book"></i> Manuales</h6>
           <p class="small text-muted mb-2">Aprende a usar TuPedidoJR con tu tipo de cuenta.</p>

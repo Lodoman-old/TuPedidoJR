@@ -4,11 +4,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.config import settings
+from app.core.security import create_access_token, password_fingerprint
 from app.db.session import get_db
 from app.models.user import User
 from app.services.phone_verification_service import (
     VerificationError,
     confirm_verification,
+    resume_user_for_phone,
     start_verification,
 )
 from app.services.security_service import client_ip
@@ -76,8 +79,29 @@ async def whatsapp_confirm(
         )
     except VerificationError as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
+
+    resumed = None
+    if user.is_guest:
+        resumed = await resume_user_for_phone(db, user, body.phone)
+    if resumed is not None:
+        token = create_access_token(
+            subject=str(resumed.id),
+            extra={"pv": password_fingerprint(resumed.password_hash)},
+        )
+        return {
+            "ok": True,
+            "switched": True,
+            "access_token": token,
+            "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            "is_superuser": bool(resumed.is_superuser),
+            "is_guest": bool(resumed.is_guest),
+            "name": resumed.name,
+            "phone": resumed.phone,
+            "phone_verified": True,
+        }
     return {
         "ok": True,
+        "switched": False,
         "phone": user.phone,
         "phone_verified": user.phone_verified,
     }

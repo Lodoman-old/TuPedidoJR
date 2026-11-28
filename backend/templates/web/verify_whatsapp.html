@@ -78,7 +78,13 @@
     const btn = document.getElementById('vConfirm');
     btn.disabled = true;
     try {
-      await apiRequest('POST', '/verification/whatsapp/confirm', { phone, code });
+      const res = await apiRequest('POST', '/verification/whatsapp/confirm', { phone, code });
+      if (res.switched && res.access_token) {
+        saveSession(res);
+        markVerified();
+        vMsg('Bienvenido de nuevo. Actualizamos tu información.', 'ok');
+        return;
+      }
       markVerified();
       vMsg('Teléfono verificado.', 'ok');
     } catch (e) {

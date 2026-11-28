@@ -42,7 +42,8 @@ FCM_WEB_CONFIG_JSON = "FCM_WEB_CONFIG_JSON"
 FCM_VAPID_KEY = "FCM_VAPID_KEY"
 FCM_ANDROID_CONFIG_JSON = "FCM_ANDROID_CONFIG_JSON"
 
-STATUS_MESSAGES = {    "confirmed": ("Pedido confirmado", "El negocio confirmó tu pedido."),
+STATUS_MESSAGES = {    "pending": ("Pedido recibido", "Recibimos tu pedido y lo enviamos al negocio."),
+    "confirmed": ("Pedido confirmado", "El negocio confirmó tu pedido."),
     "awaiting_courier": (
         "Esperando repartidor",
         "Tu pedido está lejos: un repartidor debe aceptarlo antes de que el negocio lo prepare.",
@@ -52,6 +53,10 @@ STATUS_MESSAGES = {    "confirmed": ("Pedido confirmado", "El negocio confirmó 
     "in_delivery": ("Repartidor en camino", "Tu pedido ya va en camino."),
     "picked_up": ("Pedido recogido", "El repartidor recogió tu pedido."),
     "delivered": ("Pedido entregado", "¡Buen provecho! Tu pedido fue entregado."),
+    "delivery_failed": (
+        "No se pudo entregar",
+        "El repartidor no pudo entregar tu pedido. Revisa el detalle o contacta a soporte.",
+    ),
     "cancelled": ("Pedido cancelado", "Tu pedido fue cancelado."),
 }
 
@@ -69,6 +74,7 @@ STYLE_IMAGES = {
     "red": ("/static/notif_red.png", "#C62828"),
 }
 STATUS_STYLES = {
+    "pending": "amber",
     "confirmed": "amber",
     "awaiting_courier": "amber",
     "preparing": "amber",
@@ -76,6 +82,7 @@ STATUS_STYLES = {
     "in_delivery": "amber",
     "picked_up": "amber",
     "delivered": "green",
+    "delivery_failed": "red",
     "cancelled": "red",
 }
 
@@ -1534,6 +1541,24 @@ async def notify_courier_assigned(order_id: str) -> None:
                     {"type": "new_order", "order_id": str(order.id)},
                     "green",
                 )
+            await send_to_user(
+                db,
+                order.user_id,
+                "Repartidor reservado" if reserved else "Repartidor asignado",
+                (
+                    "Un repartidor reservó tu pedido. El negocio lo confirmará "
+                    "y te avisaremos cuando vaya en camino."
+                    if reserved
+                    else "Un repartidor aceptó tu pedido y va por él. "
+                    "Te avisaremos cuando esté en camino."
+                ),
+                {
+                    "type": "order_status",
+                    "order_id": str(order.id),
+                    "status": "assigned",
+                },
+                "green",
+            )
     except Exception:
         logger.exception("Push courier-assigned notification failed for %s", order_id)
 

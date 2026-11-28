@@ -24,6 +24,7 @@ from app.services.coverage_service import ensure_coverage
 from app.services.schedule_service import local_today
 from app.services.push_service import (
     schedule_new_order,
+    schedule_order_status,
     schedule_new_store_request,
     schedule_store_request_status,
 )
@@ -336,6 +337,7 @@ async def confirm_store_request(
     await db.refresh(request)
     await db.refresh(order)
     schedule_new_order(str(order.id))
+    schedule_order_status(str(order.id), "pending")
     schedule_store_request_status(str(request.id))
     return _out(request, store, user)
 

@@ -950,6 +950,7 @@ async def create_order(
     )
     if payment_method != "transfer" or order.payment_status == "approved":
         schedule_new_order(str(order.id))
+        schedule_order_status(str(order.id), "pending")
         if requires_approval:
             # El repartidor se busca desde que se paga, no cuando el restaurante confirma.
             schedule_available_order(str(order.id), False)

@@ -39,6 +39,7 @@ class RentalBooking(TimestampMixin, Base):
     business_credit = Column(Numeric(10, 2), default=0, nullable=False)
     business_debt = Column(Numeric(10, 2), default=0, nullable=False)
     platform_fee = Column(Numeric(10, 2), default=0, nullable=False)
+    guest_service_fee = Column(Numeric(10, 2), default=0, nullable=False)
     business_fee = Column(Numeric(10, 2), default=0, nullable=False)
     proof_url = Column(Text, nullable=True)
     receipt_status = Column(String(20), default="none", nullable=False)

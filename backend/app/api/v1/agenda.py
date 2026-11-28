@@ -503,10 +503,12 @@ async def create_appointment(
         )
 
     client_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_CLIENT_FEE", "5.0"))
+    guest_extra = Decimal("0.00")
     if current_user.is_guest:
-        client_fee += Decimal(
+        guest_extra = Decimal(
             await get_setting_value(db, "APP_GUEST_SERVICE_FEE", "1.0")
         )
+        client_fee += guest_extra
     business_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_BUSINESS_FEE", "5.0"))
     deposit_percent = Decimal(await get_setting_value(db, "APP_APPOINTMENT_DEPOSIT_PERCENT", "20"))
     plan = payment_plan(service.price, body.payment_mode, client_fee, business_fee, deposit_percent)
@@ -533,6 +535,7 @@ async def create_appointment(
         business_credit=plan["business_credit"],
         business_debt=plan["business_debt"],
         platform_fee=client_fee + business_fee,
+        guest_service_fee=guest_extra,
         business_fee=business_fee,
         receipt_status="pending" if body.payment_mode != "cash" else "none",
         proof_url=(body.proof_url or "").strip() or None,

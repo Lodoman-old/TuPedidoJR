@@ -124,7 +124,11 @@ async def no_show_appointment(db: AsyncSession, appointment: Appointment) -> Non
     await release_debts(db, appointment.id)
     paid_online = appointment.payment_status in ("paid", "deposit_paid")
     if paid_online:
-        refund = _q((appointment.online_amount or 0) - NO_SHOW_FEE)
+        refund = _q(
+            (appointment.online_amount or 0)
+            - NO_SHOW_FEE
+            - (appointment.guest_service_fee or 0)
+        )
         appointment.refund_amount = max(refund, Decimal("0"))
         _ledger(
             db, appointment, "credit", NO_SHOW_BUSINESS,
@@ -149,7 +153,13 @@ async def cancel_appointment(db: AsyncSession, appointment: Appointment) -> None
     if appointment.payment_mode != "cash" and appointment.payment_status in (
         "paid", "deposit_paid", "proof_review",
     ):
-        appointment.refund_amount = _q(appointment.online_amount)
+        appointment.refund_amount = max(
+            _q(
+                (appointment.online_amount or 0)
+                - (appointment.guest_service_fee or 0)
+            ),
+            Decimal("0"),
+        )
 
 
 async def business_balance(db: AsyncSession, restaurant_id) -> dict:

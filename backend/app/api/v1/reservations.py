@@ -263,6 +263,7 @@ async def create_restaurant_reservation(
         })
 
     service_fee = await _money_setting(db, "APP_FLAT_USAGE_FEE", "5.0")
+    guest_extra = Decimal("0.00")
     if current_user.is_guest:
         guest_extra = await _money_setting(db, "APP_GUEST_SERVICE_FEE", "1.0")
         service_fee = (service_fee + guest_extra).quantize(Decimal("0.01"))
@@ -296,6 +297,7 @@ async def create_restaurant_reservation(
         preorder_items=items or None,
         preorder_subtotal=subtotal,
         service_fee=service_fee,
+        guest_service_fee=guest_extra,
         service_fee_cash=service_fee_cash,
         service_fee_status="pending" if service_fee_cash else "paid_online",
         deposit_percent=deposit_percent,

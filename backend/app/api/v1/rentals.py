@@ -302,10 +302,12 @@ async def create_rental_booking(
 
     subtotal = sum((item.price * quantity for item, quantity, _, _ in parsed), Decimal("0"))
     client_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_CLIENT_FEE", "5.0"))
+    guest_extra = Decimal("0.00")
     if current_user.is_guest:
-        client_fee += Decimal(
+        guest_extra = Decimal(
             await get_setting_value(db, "APP_GUEST_SERVICE_FEE", "1.0")
         )
+        client_fee += guest_extra
     business_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_BUSINESS_FEE", "5.0"))
     deposit_percent = Decimal(await get_setting_value(db, "APP_APPOINTMENT_DEPOSIT_PERCENT", "20"))
     plan = payment_plan(subtotal, body.payment_mode, client_fee, business_fee, deposit_percent)
@@ -334,6 +336,7 @@ async def create_rental_booking(
         business_credit=plan["business_credit"],
         business_debt=plan["business_debt"],
         platform_fee=client_fee + business_fee,
+        guest_service_fee=guest_extra,
         business_fee=business_fee,
         receipt_status="pending" if body.payment_mode != "cash" else "none",
         proof_url=(body.proof_url or "").strip() or None,
@@ -403,7 +406,11 @@ async def update_rental_booking(
         raise HTTPException(status_code=400, detail="La reserva ya está cerrada")
     if body.status == "cancelled":
         if booking.payment_mode != "cash" and booking.payment_status in ("paid", "deposit_paid", "proof_review"):
-            booking.refund_amount = booking.online_amount
+            booking.refund_amount = max(
+                Decimal(booking.online_amount or 0)
+                - Decimal(booking.guest_service_fee or 0),
+                Decimal("0"),
+            )
     elif body.status == "completed":
         if booking.payment_mode == "cash":
             db.add(BusinessLedger(

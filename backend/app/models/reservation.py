@@ -17,6 +17,7 @@ class Reservation(TimestampMixin, Base):
     preorder_items = Column(JSONB, nullable=True)
     preorder_subtotal = Column(DECIMAL(10, 2), default=0, nullable=False)
     service_fee = Column(DECIMAL(10, 2), default=0, nullable=False)
+    guest_service_fee = Column(DECIMAL(10, 2), default=0, nullable=False)
     service_fee_cash = Column(Boolean, default=False, nullable=False)
     service_fee_status = Column(String(20), default="pending", nullable=False)
     deposit_percent = Column(DECIMAL(5, 2), default=20, nullable=False)

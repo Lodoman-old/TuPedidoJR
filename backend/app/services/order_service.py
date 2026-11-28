@@ -136,6 +136,7 @@ async def calculate_order_totals(
     tip_amount: Decimal = Decimal("0"),
     loyalty_discount: Decimal = Decimal("0"),
     pickup: bool = False,
+    is_guest: bool = False,
 ) -> tuple:
     rate = Decimal("0")
     base_subtotal = Decimal("0.00")
@@ -211,6 +212,17 @@ async def calculate_order_totals(
 
     flat_fee_str = await get_setting_value(db, "APP_FLAT_USAGE_FEE", "5.0")
     flat_usage_fee = round_half_down(Decimal(flat_fee_str))
+    guest_extra = Decimal("0.00")
+    if is_guest:
+        guest_fee_str = await get_setting_value(
+            db, "APP_GUEST_SERVICE_FEE", "1.0"
+        )
+        try:
+            guest_extra = round_half_down(Decimal(guest_fee_str))
+        except Exception:
+            guest_extra = Decimal("1.00")
+        guest_extra = max(Decimal("0.00"), guest_extra)
+        flat_usage_fee = round_half_down(flat_usage_fee + guest_extra)
 
     discount = Decimal("0.00")
     coupon = None
@@ -235,4 +247,4 @@ async def calculate_order_totals(
     if total < 0:
         total = Decimal("0.00")
 
-    return subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error
+    return subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, guest_extra

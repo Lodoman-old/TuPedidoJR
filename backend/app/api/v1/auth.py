@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,7 +31,7 @@ from app.schemas.auth import (
 from app.services import email_verification_service, registration_guard, totp_service
 from app.services.access_log_service import record_access, role_for
 from app.services.email_service import send_password_reset, email_typo_suggestion
-from app.services.phone_service import phone_in_use
+from app.services.phone_service import normalize_phone, phone_in_use
 from app.services.presence_service import touch_last_seen
 from app.services.push_service import schedule_admin_duplicate_phone
 from app.services.order_service import get_setting_value
@@ -63,6 +64,8 @@ def _token_response(user: User) -> TokenResponse:
         access_token=token,
         expires_in=expires_in,
         is_superuser=user.is_superuser,
+        is_guest=bool(user.is_guest),
+        phone_verified=bool(user.phone_verified),
     )
 
 
@@ -158,6 +161,65 @@ async def resend_verification(
         return {"sent": False, "detail": "Tu correo ya está verificado"}
     sent, detail = await email_verification_service.send_verification(db, current_user)
     return {"sent": sent, "detail": detail}
+
+
+class GuestProfileRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    phone: str | None = Field(default=None, max_length=20)
+    address: str | None = Field(default=None, max_length=300)
+
+
+@router.post(
+    "/guest", response_model=TokenResponse, status_code=status.HTTP_201_CREATED
+)
+async def guest_session(request: Request, db: AsyncSession = Depends(get_db)):
+    """Crea una sesión de invitado sin pedir correo ni contraseña."""
+    registration_guard.check_registration(request)
+    guest = User(
+        name="Invitado",
+        email=f"invitado+{uuid.uuid4().hex}@guest.tupedidojr.com",
+        password_hash=hash_password(uuid.uuid4().hex),
+        is_guest=True,
+        is_active=True,
+    )
+    db.add(guest)
+    await db.commit()
+    await db.refresh(guest)
+    return _token_response(guest)
+
+
+@router.patch("/guest/profile", response_model=UserOut)
+async def update_guest_profile(
+    body: GuestProfileRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Guarda nombre, teléfono y dirección de un invitado."""
+    if not current_user.is_guest:
+        raise HTTPException(
+            status_code=400,
+            detail="Esta cuenta ya está registrada.",
+        )
+    name = body.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Escribe tu nombre.")
+    current_user.name = name[:100]
+    if body.address is not None:
+        current_user.address = body.address.strip()[:300] or None
+    if body.phone:
+        normalized = normalize_phone(body.phone)
+        if len(normalized) != 10:
+            raise HTTPException(
+                status_code=400,
+                detail="Escribe un teléfono de 10 dígitos.",
+            )
+        if normalized != current_user.phone:
+            current_user.phone_verified = False
+            current_user.phone_verified_at = None
+        current_user.phone = normalized
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
 
 
 @router.post("/login")

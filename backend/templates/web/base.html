@@ -282,6 +282,7 @@
               <li><a class="dropdown-item" href="/web/admin/audit"><i class="bi bi-journal-text"></i> Auditoría</a></li>
               <li><a class="dropdown-item" href="/web/admin/security"><i class="bi bi-shield-check"></i> Seguridad y bloqueos</a></li>
               <li><a class="dropdown-item" href="/web/admin/access"><i class="bi bi-diagram-3"></i> Accesos e IPs</a></li>
+              <li><a class="dropdown-item" href="/web/admin/phone-verifications"><i class="bi bi-whatsapp"></i> Códigos de WhatsApp</a></li>
               <li><a class="dropdown-item" href="/manuales/admin" data-admin-manual><i class="bi bi-book"></i> Manual del administrador</a></li>
             </ul>
           </li>
@@ -304,6 +305,7 @@
   <main class="container py-3">
     <div id="affiliationBanner" class="alert alert-warning d-none" role="alert"></div>
     <div id="emailVerifyBanner" class="alert alert-info d-none" role="alert"></div>
+    <div id="guestVerifyBanner" class="alert alert-warning d-none" role="alert"></div>
     <div id="phoneVerifyBanner" class="alert alert-warning d-none" role="alert"></div>
     <div id="adminPayoutAlert" class="alert alert-warning d-none" role="alert"></div>
     <div id="adminRegistrationAlert" class="alert alert-info d-none" role="alert"></div>
@@ -438,6 +440,8 @@ async function login(email, password) {
 function saveSession(res) {
   sessionStorage.setItem('token', res.access_token);
   sessionStorage.setItem('is_superuser', res.is_superuser ? 'true' : 'false');
+  sessionStorage.setItem('is_guest', res.is_guest ? 'true' : 'false');
+  sessionStorage.setItem('phone_verified', res.phone_verified ? 'true' : 'false');
 }
 async function rememberDeviceToken(token) {
   if (!token) return;
@@ -924,6 +928,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         sessionStorage.setItem('user_name', displayName);
         applyAdminNav(me.is_superuser);
         renderEmailVerifyBanner(me);
+        renderGuestVerifyBanner(me);
         const top = document.getElementById('userNameTopText');
         const nav = document.getElementById('userNameText');
         if (top) top.textContent = displayName;
@@ -1041,7 +1046,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
     function renderEmailVerifyBanner(me) {
       const box = document.getElementById('emailVerifyBanner');
       if (!box) return;
-      if (!me || me.email_verified || me.is_superuser) {
+      if (!me || me.email_verified || me.is_superuser || me.is_guest) {
         box.classList.add('d-none');
         return;
       }
@@ -1049,6 +1054,26 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       box.innerHTML = `<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <span><i class="bi bi-envelope-exclamation"></i> Confirma tu correo para proteger tu cuenta.</span>
         <button class="btn btn-sm btn-primary" type="button" onclick="resendEmailVerification()">Reenviar correo</button>
+      </div>`;
+    }
+
+    function renderGuestVerifyBanner(me) {
+      const box = document.getElementById('guestVerifyBanner');
+      if (!box) return;
+      const path = window.location.pathname || '';
+      const hide = !me || !me.is_guest || me.phone_verified
+        || path.startsWith('/web/cart')
+        || path.startsWith('/web/login')
+        || path.startsWith('/web/verify-whatsapp');
+      if (hide) {
+        box.classList.add('d-none');
+        return;
+      }
+      const next = encodeURIComponent(path + window.location.search);
+      box.classList.remove('d-none');
+      box.innerHTML = `<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+        <span><i class="bi bi-whatsapp"></i> Verifica tu WhatsApp para confirmar tus pedidos.</span>
+        <a class="btn btn-sm btn-success" href="/web/verify-whatsapp?next=${next}">Verificar ahora</a>
       </div>`;
     }
 
@@ -1456,9 +1481,12 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         '/web/verify-phone',
         '/web/app',
         '/web/shipments',
+        '/web/r/',
         '/politica-no-entrega',
       ];
-      const isPublic = publicPaths.some(p => window.location.pathname.startsWith(p));
+      const isPublic = publicPaths.some(p => window.location.pathname.startsWith(p))
+        || window.location.pathname === '/web/restaurants'
+        || /^\/web\/restaurants\/[0-9a-fA-F-]{36}\/?$/.test(window.location.pathname);
       if (!token && !isPublic) {
         const next = window.location.pathname + window.location.search;
         window.location.href = `/web/login?next=${encodeURIComponent(next)}`;

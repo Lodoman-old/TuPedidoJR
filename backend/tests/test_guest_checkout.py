@@ -1,0 +1,213 @@
+"""Clientes invitados, verificación por WhatsApp y cargo por servicio."""
+import uuid
+from datetime import date, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy import select
+
+from app.models.menu_item import MenuItem
+from app.models.order import Order
+from app.models.phone_verification import PhoneVerification
+from app.models.restaurant import Restaurant
+from app.models.user import User
+from app.services.setting_service import set_setting
+
+
+def _headers(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _seed_restaurant(db_session, owner_token: str):
+    from app.core.security import decode_access_token
+
+    owner_id = decode_access_token(owner_token)["sub"]
+    restaurant = Restaurant(
+        id=uuid.uuid4(),
+        name="Invitados Resto",
+        owner_id=owner_id,
+        location="SRID=4326;POINT(-99.13 19.43)",
+        address="Calle 1",
+        is_open=True,
+        rating=4.0,
+        delivery_radius_m=5000,
+        delivery_fee=15.00,
+        affiliation_expires_at=date.today() + timedelta(days=365),
+    )
+    item = MenuItem(
+        id=uuid.uuid4(),
+        restaurant_id=restaurant.id,
+        name="Taco",
+        price=50.00,
+        preparation_time_min=5,
+        is_available=True,
+    )
+    db_session.add_all([restaurant, item])
+    await db_session.commit()
+    return restaurant, item
+
+
+async def _guest_token(client: AsyncClient) -> str:
+    resp = await client.post("/api/v1/auth/guest", json={})
+    assert resp.status_code == 201, resp.text
+    return resp.json()["access_token"]
+
+
+async def test_guest_profile_and_order_requires_whatsapp(
+    client: AsyncClient, db_session
+):
+    owner = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Owner",
+            "email": "guest-owner@test.com",
+            "password": "pass1234",
+        },
+    )
+    restaurant, item = await _seed_restaurant(
+        db_session, owner.json()["access_token"]
+    )
+    guest = await _guest_token(client)
+    body = {
+        "restaurant_id": str(restaurant.id),
+        "items": [{"menu_item_id": str(item.id), "quantity": 1}],
+        "delivery_address": "Calle Principal 123",
+        "delivery_location": {"lat": 19.44, "lng": -99.14},
+    }
+
+    blocked = await client.post(
+        "/api/v1/orders", json=body, headers=_headers(guest)
+    )
+    assert blocked.status_code == 403
+    assert "WhatsApp" in blocked.json()["detail"]
+
+    profile = await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={
+            "name": "Cliente Invitado",
+            "phone": "4121234567",
+            "address": "Calle Principal 123",
+        },
+        headers=_headers(guest),
+    )
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["name"] == "Cliente Invitado"
+    assert profile.json()["phone"] == "4121234567"
+    assert profile.json()["is_guest"] is True
+
+    start = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": "4121234567"},
+        headers=_headers(guest),
+    )
+    assert start.status_code == 202, start.text
+    assert start.json()["manual"] is True
+
+    record = await db_session.scalar(
+        select(PhoneVerification).order_by(
+            PhoneVerification.created_at.desc()
+        )
+    )
+    assert record is not None
+    assert record.code_plain
+    confirm = await client.post(
+        "/api/v1/verification/whatsapp/confirm",
+        json={"phone": "4121234567", "code": record.code_plain},
+        headers=_headers(guest),
+    )
+    assert confirm.status_code == 200, confirm.text
+    assert confirm.json()["phone_verified"] is True
+
+    created = await client.post(
+        "/api/v1/orders", json=body, headers=_headers(guest)
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()
+    assert data["flat_usage_fee"] == "6.00"
+
+    order = await db_session.get(Order, uuid.UUID(data["id"]))
+    assert order.guest_service_fee == 1
+    assert order.flat_usage_fee == 6
+
+
+async def test_registered_user_keeps_five_fee(
+    client: AsyncClient, db_session
+):
+    await set_setting(db_session, "APP_FLAT_USAGE_FEE", "5")
+    await set_setting(db_session, "APP_GUEST_SERVICE_FEE", "1")
+    owner = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Owner 5",
+            "email": "guest-owner5@test.com",
+            "password": "pass1234",
+        },
+    )
+    restaurant, item = await _seed_restaurant(
+        db_session, owner.json()["access_token"]
+    )
+    customer = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Cliente",
+            "email": "guest-customer5@test.com",
+            "password": "pass1234",
+        },
+    )
+    created = await client.post(
+        "/api/v1/orders",
+        json={
+            "restaurant_id": str(restaurant.id),
+            "items": [{"menu_item_id": str(item.id), "quantity": 1}],
+            "delivery_address": "Calle Principal 123",
+            "delivery_location": {"lat": 19.44, "lng": -99.14},
+        },
+        headers=_headers(customer.json()["access_token"]),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["flat_usage_fee"] == "5.00"
+
+
+async def test_admin_manual_whatsapp_codes(client: AsyncClient, db_session):
+    admin = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Admin WhatsApp",
+            "email": "guest-admin-wa@test.com",
+            "password": "pass1234",
+        },
+    )
+    admin_token = admin.json()["access_token"]
+    admin_user = await db_session.scalar(
+        select(User).where(User.email == "guest-admin-wa@test.com")
+    )
+    admin_user.is_superuser = True
+    await db_session.commit()
+
+    guest = await _guest_token(client)
+    await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={"name": "Invitado WA", "phone": "4121234599"},
+        headers=_headers(guest),
+    )
+    start = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": "4121234599"},
+        headers=_headers(guest),
+    )
+    assert start.status_code == 202, start.text
+
+    listing = await client.get(
+        "/api/v1/admin/phone-verifications",
+        headers=_headers(admin_token),
+    )
+    assert listing.status_code == 200, listing.text
+    rows = listing.json()
+    row = next(item for item in rows if item["phone"] == "4121234599")
+    assert row["code"]
+
+    sent = await client.post(
+        f"/api/v1/admin/phone-verifications/{row['id']}/sent",
+        headers=_headers(admin_token),
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["status"] == "sent"

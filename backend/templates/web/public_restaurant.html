@@ -150,7 +150,7 @@
         </div>
         {% endfor %}
       </div>
-      <div class="small text-muted mt-2">{{ 'Precio de renta. Al apartar se suma $5 de cuota de servicio.' if restaurant.business_type == 'rental' else 'Precio del servicio. Al agendar se suma $5 de cuota de servicio.' }}</div>
+      <div class="small text-muted mt-2">{{ 'Precio de renta. Al apartar se suma desde $5 de costo por servicio.' if restaurant.business_type == 'rental' else 'Precio del servicio. Al agendar se suma desde $5 de costo por servicio.' }}</div>
       {% else %}
       <div class="card p-4 text-center text-muted mt-3">
         Este negocio todavía no publicó sus {{ 'artículos en renta' if restaurant.business_type == 'rental' else 'servicios' }}.

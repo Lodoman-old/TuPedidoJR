@@ -406,11 +406,12 @@ async def estimate_price(
     )
     if not pickup:
         await ensure_coverage(db, lat, lng)
-    subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error = await calculate_order_totals(
+    subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, _guest_service_fee = await calculate_order_totals(
         db, restaurant, items_data, body.coupon_code,
         delivery_lat=lat, delivery_lng=lng,
         tip_amount=Decimal("0") if pickup else round_half_down(body.tip_amount),
         pickup=pickup,
+        is_guest=bool(current_user.is_guest),
     )
     if coupon_error:
         raise HTTPException(status_code=400, detail=coupon_error)
@@ -547,6 +548,14 @@ async def create_order(
         email_block = await _email_verification_block(db, current_user)
         if email_block:
             raise HTTPException(status_code=403, detail=email_block)
+
+    if current_user.is_guest and not current_user.phone_verified:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Confirma tu teléfono por WhatsApp antes de hacer el pedido."
+            ),
+        )
 
     appointment_link = None
     if body.appointment_id:
@@ -692,11 +701,12 @@ async def create_order(
             "unit_price": unit_price, "options": selected,
         })
 
-    subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error = await calculate_order_totals(
+    subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, guest_service_fee = await calculate_order_totals(
         db, restaurant, items_data, body.coupon_code,
         delivery_lat=total_lat, delivery_lng=total_lng,
         tip_amount=tip_amount,
         pickup=pickup,
+        is_guest=bool(current_user.is_guest),
     )
     if coupon_error:
         raise HTTPException(status_code=400, detail=coupon_error)
@@ -853,6 +863,7 @@ async def create_order(
         payment_method=payment_method,
         platform_commission=platform_commission,
         flat_usage_fee=flat_usage_fee,
+        guest_service_fee=guest_service_fee,
         delivery_earnings=delivery_earnings,
         delivery_distance_km=distance_km,
         tip_amount=tip_amount,

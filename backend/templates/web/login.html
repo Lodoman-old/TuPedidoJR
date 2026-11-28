@@ -38,6 +38,13 @@
         <a href="/web/forgot-password">Olvidé mi contraseña</a>
         <a href="/web/register-restaurant">Registrar mi negocio</a>
       </div>
+      <hr class="my-3">
+      <button class="btn btn-outline-dark w-100" id="guestBtn" type="button">
+        <i class="bi bi-person-walking"></i> Continuar como invitado
+      </button>
+      <p class="small text-muted text-center mt-2 mb-0">
+        Pide sin crear cuenta. Al confirmar te pediremos nombre, teléfono y dirección.
+      </p>
       <div class="text-center mt-2">
         <a href="/web/app" class="small"><i class="bi bi-phone"></i> Descargar la app / instalar en iPhone</a>
       </div>
@@ -105,6 +112,31 @@
     document.getElementById('twoFactorBox').classList.add('d-none');
     document.getElementById('loginForm').classList.remove('d-none');
     document.getElementById('twoFactorCode').value = '';
+  });
+
+  document.getElementById('guestBtn').addEventListener('click', async () => {
+    const errEl = document.getElementById('loginError');
+    const btn = document.getElementById('guestBtn');
+    errEl.classList.add('d-none');
+    btn.disabled = true;
+    try {
+      const res = await apiRequest('POST', '/auth/guest', {});
+      saveSession(res);
+      sessionStorage.setItem('is_guest', res.is_guest ? 'true' : 'false');
+      sessionStorage.setItem('phone_verified', res.phone_verified ? 'true' : 'false');
+      const cart = getCart();
+      if (cart.length) {
+        await apiRequest('PUT', '/profile/cart', {
+          items: cart,
+          restaurant_id: sessionStorage.getItem('cartRestaurantId') || null,
+        }).catch(() => {});
+      }
+      window.location.href = safeNext || '/web/restaurants';
+    } catch (ex) {
+      errEl.textContent = ex.message;
+      errEl.classList.remove('d-none');
+      btn.disabled = false;
+    }
   });
 
   const nextParam = new URLSearchParams(window.location.search).get('next');

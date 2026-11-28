@@ -41,6 +41,11 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Cuota fija que paga el cliente por usar la plataforma.",
         "type": "money", "default": "5.0",
     },
+    "APP_GUEST_SERVICE_FEE": {
+        "group": "Comisiones", "label": "Cargo extra para invitados",
+        "description": "Monto adicional al costo por servicio cuando el cliente no está registrado.",
+        "type": "money", "default": "1.0",
+    },
     "APP_FIXED_RESTAURANT_FEE": {
         "group": "Comisiones", "label": "Cuota fija del negocio",
         "description": "Monto fijo por pedido que se descuenta al negocio cuando trabaja con cuota fija.",
@@ -334,6 +339,45 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "group": "Validación de comprobantes", "label": "Modelo de Gemini",
         "description": "Modelo usado para leer imágenes y PDF. Ejemplo: gemini-3.5-flash-lite.",
         "type": "text", "default": "gemini-3.5-flash-lite",
+    },
+    "WHATSAPP_VERIFICATION_MODE": {
+        "group": "WhatsApp", "label": "Modo de verificación",
+        "description": "Manual: un administrador envía el código desde la app. Meta: el sistema lo envía por la API oficial.",
+        "type": "select", "default": "manual",
+        "options": [
+            {"value": "manual", "label": "Manual (WhatsApp Business app)"},
+            {"value": "meta", "label": "Automático (Meta Cloud API)"},
+        ],
+    },
+    "WHATSAPP_API_TOKEN": {
+        "group": "WhatsApp", "label": "Token de Meta",
+        "description": "Token de acceso de la app de Meta con permiso para enviar mensajes.",
+        "type": "password", "default": "",
+    },
+    "WHATSAPP_PHONE_NUMBER_ID": {
+        "group": "WhatsApp", "label": "Phone Number ID",
+        "description": "Identificador del número de WhatsApp en Meta.",
+        "type": "text", "default": "",
+    },
+    "WHATSAPP_TEMPLATE_NAME": {
+        "group": "WhatsApp", "label": "Plantilla de código",
+        "description": "Nombre de la plantilla de autenticación aprobada en Meta.",
+        "type": "text", "default": "codigo_confirmacion",
+    },
+    "WHATSAPP_TEMPLATE_LANG": {
+        "group": "WhatsApp", "label": "Idioma de la plantilla",
+        "description": "Código de idioma de la plantilla. Ejemplo: es_MX.",
+        "type": "text", "default": "es_MX",
+    },
+    "WHATSAPP_API_VERSION": {
+        "group": "WhatsApp", "label": "Versión de Graph API",
+        "description": "Versión de la API de Meta. Ejemplo: v23.0.",
+        "type": "text", "default": "v23.0",
+    },
+    "WHATSAPP_CODE_TTL_MIN": {
+        "group": "WhatsApp", "label": "Vigencia del código (minutos)",
+        "description": "Tiempo que el cliente tiene para escribir el código.",
+        "type": "int", "default": "10",
     },
     "GEMINI_ESCALATION_ENABLED": {
         "group": "Validación de comprobantes", "label": "Reintentar con modelo superior",

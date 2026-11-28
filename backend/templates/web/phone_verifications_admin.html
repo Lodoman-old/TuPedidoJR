@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-2 gap-2 flex-wrap">
+  <div>
+    <h4 class="m-0"><i class="bi bi-whatsapp"></i> Códigos de WhatsApp</h4>
+    <p class="small text-muted mb-0 mt-1">
+      Códigos pendientes de enviar a invitados. Abre WhatsApp, manda el código y marca la fila como enviada.
+    </p>
+  </div>
+  <button class="btn btn-outline-secondary btn-sm" onclick="loadCodes()">
+    <i class="bi bi-arrow-clockwise"></i> Actualizar
+  </button>
+</div>
+<div id="codesError" class="alert alert-danger d-none"></div>
+<div id="codesLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+<div id="codesContent" class="d-none">
+  <div class="card p-3">
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0" style="min-width:760px">
+        <thead>
+          <tr>
+            <th>Hora</th><th>Cliente</th><th>Teléfono</th><th>Código</th>
+            <th>Estado</th><th class="text-end">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="codesBody"></tbody>
+      </table>
+    </div>
+    <div class="small text-muted mt-2" id="codesNote"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  function codeEsc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  function codeDate(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    return d.toLocaleString('es-MX', {
+      day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+    });
+  }
+
+  function whatsappLink(phone, code) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    const to = digits.length === 10 ? `52${digits}` : digits;
+    const text = `Tu código de TuPedidoJR es ${code}. Vence en 10 minutos.`;
+    return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+  }
+
+  async function markSent(id) {
+    try {
+      await apiRequest('POST', `/admin/phone-verifications/${id}/sent`, {});
+      loadCodes();
+    } catch (e) { showToast(e.message, 'danger'); }
+  }
+
+  async function loadCodes() {
+    const loading = document.getElementById('codesLoading');
+    const content = document.getElementById('codesContent');
+    const error = document.getElementById('codesError');
+    error.classList.add('d-none');
+    loading.classList.remove('d-none');
+    content.classList.add('d-none');
+    try {
+      const rows = await apiRequest('GET', '/admin/phone-verifications');
+      const body = document.getElementById('codesBody');
+      if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="6" class="text-muted small">No hay códigos pendientes.</td></tr>';
+      } else {
+        body.innerHTML = rows.map((row) => `
+          <tr>
+            <td class="small text-nowrap">${codeDate(row.created_at)}</td>
+            <td class="small">${codeEsc(row.user_name || 'Invitado')}</td>
+            <td class="small">${codeEsc(row.phone)}</td>
+            <td class="fw-bold">${codeEsc(row.code || '—')}</td>
+            <td><span class="badge bg-${row.status === 'sent' ? 'success' : 'warning text-dark'}">${row.status === 'sent' ? 'Enviado' : 'Pendiente'}</span></td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-success" target="_blank" rel="noopener"
+                 href="${whatsappLink(row.phone, row.code || '')}">
+                <i class="bi bi-whatsapp"></i> Abrir WhatsApp
+              </a>
+              <button class="btn btn-sm btn-outline-secondary" onclick="markSent('${row.id}')">
+                Marcar enviado
+              </button>
+            </td>
+          </tr>`).join('');
+      }
+      document.getElementById('codesNote').textContent =
+        `${rows.length} código(s) pendientes. Se actualiza cada 30 segundos.`;
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  loadCodes();
+  setInterval(loadCodes, 30000);
+</script>
+{% endblock %}

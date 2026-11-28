@@ -41,6 +41,8 @@ from app.api.v1.recargas import router as recargas_router, admin_router as admin
 from app.api.v1.restaurant_registration import router as restaurant_registration_router
 from app.api.v1.team import router as team_router
 from app.api.v1.analytics import router as analytics_router
+from app.api.v1.verification import router as verification_router
+from app.api.v1.admin_verifications import router as admin_verifications_router
 from app.api.v1.business_coupons import router as business_coupons_router
 from app.api.v1.balance import router as balance_router
 from app.api.v1.debug import router as debug_router
@@ -91,5 +93,9 @@ router.include_router(restaurant_registration_router, prefix="/restaurant-regist
 router.include_router(team_router, prefix="/restaurants/{restaurant_id}/team", tags=["Restaurantes"])
 router.include_router(business_coupons_router, prefix="/restaurants", tags=["Cupones"])
 router.include_router(analytics_router, prefix="/analytics", tags=["Analítica"])
+router.include_router(verification_router, prefix="/verification", tags=["Verificación"])
+router.include_router(
+    admin_verifications_router, prefix="/admin", tags=["Administración"]
+)
 router.include_router(debug_router, prefix="/debug", tags=["Diagnóstico"])
 

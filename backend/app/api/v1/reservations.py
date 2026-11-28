@@ -211,6 +211,12 @@ async def create_restaurant_reservation(
     if restaurant.affiliation_expires_at is None or restaurant.affiliation_expires_at < await local_today(db):
         raise HTTPException(status_code=409, detail="El restaurante no está disponible")
 
+    if current_user.is_guest and not current_user.phone_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Confirma tu teléfono por WhatsApp antes de reservar.",
+        )
+
     now = datetime.now(timezone.utc)
     reservation_at = body.reservation_at
     if reservation_at.tzinfo is None:
@@ -257,6 +263,9 @@ async def create_restaurant_reservation(
         })
 
     service_fee = await _money_setting(db, "APP_FLAT_USAGE_FEE", "5.0")
+    if current_user.is_guest:
+        guest_extra = await _money_setting(db, "APP_GUEST_SERVICE_FEE", "1.0")
+        service_fee = (service_fee + guest_extra).quantize(Decimal("0.01"))
     commission = await _restaurant_fee(db, restaurant)
     deposit_percent = Decimal(str(restaurant.reservation_deposit_percent or 20))
     has_preorder = bool(items)

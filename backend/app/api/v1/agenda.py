@@ -373,6 +373,11 @@ async def create_appointment(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if current_user.is_guest and not current_user.phone_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Confirma tu teléfono por WhatsApp antes de agendar.",
+        )
     restaurant = await _restaurant(db, restaurant_id)
     if not _agenda_active(restaurant):
         raise HTTPException(status_code=400, detail="Este negocio no tiene agenda activa")
@@ -498,6 +503,10 @@ async def create_appointment(
         )
 
     client_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_CLIENT_FEE", "5.0"))
+    if current_user.is_guest:
+        client_fee += Decimal(
+            await get_setting_value(db, "APP_GUEST_SERVICE_FEE", "1.0")
+        )
     business_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_BUSINESS_FEE", "5.0"))
     deposit_percent = Decimal(await get_setting_value(db, "APP_APPOINTMENT_DEPOSIT_PERCENT", "20"))
     plan = payment_plan(service.price, body.payment_mode, client_fee, business_fee, deposit_percent)

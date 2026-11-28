@@ -697,12 +697,12 @@
               cuota de <strong>${{ '%.2f'|format(business_fee|float) }}</strong>.
             </p>
             <p>
-              <strong>Clientes:</strong> pagas productos + envío + cuota de servicio.
+              <strong>Clientes:</strong> pagas productos + envío + costo de servicio desde <strong>${{ '%.2f'|format(flat_fee|float) }}</strong>.
               El envío se calcula por distancia: <strong>${{ '%.2f'|format(delivery_base|float) }} base</strong>
               hasta <strong>{{ '%.1f'|format(free_radius|float) }} km</strong> y
               <strong>${{ '%.2f'|format(extra_km|float) }} por km adicional</strong>.
-              La cuota de servicio es de <strong>${{ '%.2f'|format(flat_fee|float) }}</strong>.
-              Un pedido de $200 con envío base y cuota de servicio queda alrededor de
+              El costo por servicio es desde <strong>${{ '%.2f'|format(flat_fee|float) }}</strong>.
+              Un pedido de $200 con envío base y costo por servicio queda desde
               <strong>${{ '%.0f'|format(client_example_total|float) }}</strong> + propina opcional.
             </p>
             <p>

@@ -38,6 +38,8 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     is_superuser: bool = False
+    is_guest: bool = False
+    phone_verified: bool = False
 
 
 class TwoFactorRequired(BaseModel):
@@ -74,6 +76,7 @@ class UserOut(BaseModel):
     address: str | None
     is_active: bool
     is_superuser: bool = False
+    is_guest: bool = False
     email_verified: bool = False
     phone_verified: bool = False
     loyalty_points: int = 0

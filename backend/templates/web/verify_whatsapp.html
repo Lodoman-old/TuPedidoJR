@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-5 col-lg-4">
+    <div class="card p-4">
+      <h5 class="mb-1"><i class="bi bi-whatsapp text-success"></i> Verifica tu WhatsApp</h5>
+      <p class="small text-muted mb-3">
+        Te enviaremos un código para confirmar tu teléfono. Después podrás continuar con tu pedido.
+      </p>
+      <div id="vMsg" class="small mb-2"></div>
+      <div id="vFormBox">
+        <div class="mb-2">
+          <label class="form-label small mb-1">Nombre</label>
+          <input class="form-control form-control-sm" id="vName" maxlength="100" placeholder="Tu nombre">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small mb-1">Teléfono</label>
+          <input class="form-control form-control-sm" id="vPhone" inputmode="numeric" maxlength="10" placeholder="10 dígitos">
+        </div>
+        <button class="btn btn-primary btn-sm w-100" id="vSend" type="button">Enviar código por WhatsApp</button>
+        <div id="vCodeBox" class="d-none mt-3">
+          <label class="form-label small mb-1">Código de 6 dígitos</label>
+          <input class="form-control form-control-sm" id="vCode" inputmode="numeric" maxlength="6" placeholder="123456">
+          <button class="btn btn-success btn-sm w-100 mt-2" id="vConfirm" type="button">Confirmar código</button>
+        </div>
+      </div>
+      <div id="vDone" class="d-none">
+        <div class="alert alert-success small mb-2">WhatsApp verificado.</div>
+        <a class="btn btn-primary btn-sm w-100" id="vContinue" href="/web/restaurants">Continuar</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const vNextParam = new URLSearchParams(window.location.search).get('next');
+  const vNext = vNextParam && vNextParam.startsWith('/web/') && !vNextParam.startsWith('/web/login')
+    ? vNextParam
+    : '/web/restaurants';
+
+  function vMsg(text, kind) {
+    const el = document.getElementById('vMsg');
+    el.textContent = text || '';
+    el.className = 'small mb-2 ' + (kind === 'error' ? 'text-danger' : 'text-success');
+  }
+
+  function markVerified() {
+    sessionStorage.setItem('phone_verified', 'true');
+    document.getElementById('vFormBox').classList.add('d-none');
+    document.getElementById('vDone').classList.remove('d-none');
+    document.getElementById('vContinue').href = vNext;
+  }
+
+  async function sendCode() {
+    const name = (document.getElementById('vName').value || '').trim();
+    const phone = (document.getElementById('vPhone').value || '').replace(/\D/g, '').slice(0, 10);
+    if (name.length < 2) { vMsg('Escribe tu nombre.', 'error'); return; }
+    if (phone.length !== 10) { vMsg('Escribe un teléfono de 10 dígitos.', 'error'); return; }
+    const btn = document.getElementById('vSend');
+    btn.disabled = true;
+    try {
+      await apiRequest('PATCH', '/auth/guest/profile', { name, phone });
+      const res = await apiRequest('POST', '/verification/whatsapp/start', { phone });
+      document.getElementById('vCodeBox').classList.remove('d-none');
+      vMsg(res.message || 'Te enviamos un código por WhatsApp.', 'ok');
+    } catch (e) {
+      vMsg(e.message, 'error');
+    } finally {
+      setTimeout(() => { btn.disabled = false; }, 1500);
+    }
+  }
+
+  async function confirmCode() {
+    const phone = (document.getElementById('vPhone').value || '').replace(/\D/g, '').slice(0, 10);
+    const code = (document.getElementById('vCode').value || '').replace(/\D/g, '').slice(0, 6);
+    if (code.length !== 6) { vMsg('Escribe el código de 6 dígitos.', 'error'); return; }
+    const btn = document.getElementById('vConfirm');
+    btn.disabled = true;
+    try {
+      await apiRequest('POST', '/verification/whatsapp/confirm', { phone, code });
+      markVerified();
+      vMsg('Teléfono verificado.', 'ok');
+    } catch (e) {
+      vMsg(e.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.getElementById('vSend').addEventListener('click', sendCode);
+  document.getElementById('vConfirm').addEventListener('click', confirmCode);
+
+  (async () => {
+    if (sessionStorage.getItem('phone_verified') === 'true') {
+      markVerified();
+      return;
+    }
+    try {
+      const me = await apiRequest('GET', '/auth/me');
+      if (me.phone_verified) { markVerified(); return; }
+      if (me.name && me.name !== 'Invitado') document.getElementById('vName').value = me.name;
+      if (me.phone) document.getElementById('vPhone').value = me.phone;
+    } catch (e) { /* sin sesión */ }
+  })();
+</script>
+{% endblock %}

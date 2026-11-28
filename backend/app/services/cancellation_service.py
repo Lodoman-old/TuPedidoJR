@@ -123,8 +123,11 @@ async def build_refund(db: AsyncSession, order: Order) -> tuple[Decimal, str, st
     if order.payment_status in ("approved", "paid"):
         if refund_enabled:
             # MP/transfer refunds are processed manually for now (gateways are
-            # disabled), so the order is flagged as pending refund.
-            return total, "pending", order.payment_status
+            # disabled), so the order is flagged as pending refund. El cargo
+            # extra de invitado no se devuelve: el gasto ya se hizo.
+            non_refundable = Decimal(order.guest_service_fee or 0)
+            refundable = max(total - non_refundable, Decimal("0.00"))
+            return refundable, "pending", order.payment_status
         return Decimal("0.00"), "not_required", order.payment_status
 
     return Decimal("0.00"), "not_required", "cancelled"

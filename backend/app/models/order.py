@@ -41,6 +41,7 @@ class Order(TimestampMixin, Base):
 
     platform_commission = Column(DECIMAL(10, 2), default=0, nullable=False)
     flat_usage_fee = Column(DECIMAL(10, 2), default=0, nullable=False)
+    guest_service_fee = Column(DECIMAL(10, 2), default=0, nullable=False)
     delivery_earnings = Column(DECIMAL(10, 2), default=0, nullable=False)
     delivery_distance_km = Column(DECIMAL(8, 2), nullable=True)
 

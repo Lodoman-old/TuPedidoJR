@@ -16,6 +16,7 @@ class User(TimestampMixin, Base):
     location = Column(Geography(geometry_type="POINT", srid=4326), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     is_superuser = Column(Boolean, default=False, nullable=False)
+    is_guest = Column(Boolean, default=False, nullable=False, index=True)
     email_verified = Column(Boolean, default=False, nullable=False)
     email_verified_at = Column(DateTime(timezone=True), nullable=True)
     phone_verified = Column(Boolean, default=False, nullable=False)

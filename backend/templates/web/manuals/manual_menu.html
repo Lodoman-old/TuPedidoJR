@@ -29,11 +29,11 @@
 <table>
   <tr><th>Concepto</th><th>Monto actual</th></tr>
   <tr><td>Cuota del negocio por pedido</td><td>${{ '%.2f'|format(business_fee|float) }}</td></tr>
-  <tr><td>Cuota de servicio del cliente</td><td>${{ '%.2f'|format(flat_fee|float) }}</td></tr>
+  <tr><td>Costo por servicio del cliente</td><td>Desde ${{ '%.2f'|format(flat_fee|float) }}</td></tr>
   <tr><td>Envío</td><td>Lo paga el cliente y va completo al repartidor</td></tr>
 </table>
 <div class="note">
-  <strong>No se cobra un porcentaje sobre el precio de tus productos.</strong> Tú defines el precio base y solo aplican las cuotas fijas. Con las cuotas actuales, un producto de $100 queda así: el cliente paga $105 y tú recibes $95.
+  <strong>No se cobra un porcentaje sobre el precio de tus productos.</strong> Tú defines el precio base y solo aplican las cuotas fijas. Con las cuotas actuales, un producto de $100 queda así: el cliente paga desde $105 y tú recibes $95.
 </div>
 <div class="note">
   <strong>Cupones.</strong> En <strong>Perfil del negocio → Cupones y promociones</strong> puedes crear descuentos sobre tus productos. El descuento sale de tu precio; la cuota de la plataforma no cambia.

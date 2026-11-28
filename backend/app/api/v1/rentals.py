@@ -257,6 +257,11 @@ async def create_rental_booking(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if current_user.is_guest and not current_user.phone_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Confirma tu teléfono por WhatsApp antes de rentar.",
+        )
     restaurant = await _restaurant(db, restaurant_id)
     items = await _items(db, restaurant.id, only_active=True)
     by_id = {str(item.id): item for item in items}
@@ -297,6 +302,10 @@ async def create_rental_booking(
 
     subtotal = sum((item.price * quantity for item, quantity, _, _ in parsed), Decimal("0"))
     client_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_CLIENT_FEE", "5.0"))
+    if current_user.is_guest:
+        client_fee += Decimal(
+            await get_setting_value(db, "APP_GUEST_SERVICE_FEE", "1.0")
+        )
     business_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_BUSINESS_FEE", "5.0"))
     deposit_percent = Decimal(await get_setting_value(db, "APP_APPOINTMENT_DEPOSIT_PERCENT", "20"))
     plan = payment_plan(subtotal, body.payment_mode, client_fee, business_fee, deposit_percent)

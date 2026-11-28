@@ -140,9 +140,9 @@
 <table>
   <tr><th>Concepto</th><th>Monto actual</th></tr>
   <tr><td>Cuota del negocio por pedido</td><td>${{ '%.2f'|format(business_fee|float) }}</td></tr>
-  <tr><td>Cuota de servicio del cliente</td><td>${{ '%.2f'|format(flat_fee|float) }}</td></tr>
+  <tr><td>Costo por servicio del cliente</td><td>Desde ${{ '%.2f'|format(flat_fee|float) }}</td></tr>
 </table>
-<p><strong>No hay comisión porcentual sobre el precio.</strong> Tú defines el precio base; al negocio se le descuentan ${{ '%.2f'|format(business_fee|float) }} por pedido y al cliente se le suman ${{ '%.2f'|format(flat_fee|float) }} de cuota de servicio. Con las cuotas actuales, un producto de $100 queda así: el cliente paga $105 y el negocio recibe $95.</p>
+<p><strong>No hay comisión porcentual sobre el precio.</strong> Tú defines el precio base; al negocio se le descuentan ${{ '%.2f'|format(business_fee|float) }} por pedido y al cliente se le suma desde ${{ '%.2f'|format(flat_fee|float) }} de costo por servicio. Con las cuotas actuales, un producto de $100 queda así: el cliente paga desde $105 y el negocio recibe $95.</p>
 <p>Si el cliente usa un <strong>cupón creado por tu negocio</strong>, el descuento se resta de tu neto. La cuota fija de la plataforma no cambia. Puedes crear y pausar cupones en <strong>Perfil del negocio → Cupones y promociones</strong>.</p>
 <table>
   <tr><th>Forma de pago</th><th>Qué pasa</th></tr>

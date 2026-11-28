@@ -131,6 +131,11 @@ async def web_verify_phone(
     )
 
 
+@router.get("/verify-whatsapp")
+async def web_verify_whatsapp(request: Request):
+    return templates.TemplateResponse(request, "verify_whatsapp.html")
+
+
 @router.get("/unlock")
 async def web_unlock(request: Request):
     return templates.TemplateResponse(request, "unlock.html")
@@ -493,6 +498,13 @@ async def web_admin_security(request: Request):
 @router.get("/admin/access")
 async def web_admin_access(request: Request):
     return templates.TemplateResponse(request, "access_admin.html")
+
+
+@router.get("/admin/phone-verifications")
+async def web_admin_phone_verifications(request: Request):
+    return templates.TemplateResponse(
+        request, "phone_verifications_admin.html"
+    )
 
 
 @router.get("/admin/restaurants")

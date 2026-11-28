@@ -51,6 +51,11 @@ async def create_mandado(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if current_user.is_guest and not current_user.phone_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Confirma tu teléfono por WhatsApp antes de pedir un mandado.",
+        )
     # Fees are shared with the public estimate endpoint so the preview and the
     # created mandado always match.
     # Los cálculos del mandado se manejan sin decimales.

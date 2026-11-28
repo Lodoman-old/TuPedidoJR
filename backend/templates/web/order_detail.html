@@ -258,7 +258,7 @@
       <div class="card p-3 mb-3">
         <div class="d-flex justify-content-between small"><span>Subtotal</span><span>${money0(o.subtotal)}</span></div>
         <div class="d-flex justify-content-between small"><span>Envío</span><span>${money0(o.delivery_fee)}</span></div>
-        <div class="d-flex justify-content-between small"><span>Cuota de servicio</span><span>${money0(o.flat_usage_fee || 0)}</span></div>` +
+        <div class="d-flex justify-content-between small"><span>Costo por servicio</span><span>${money0(o.flat_usage_fee || 0)}</span></div>` +
         (o.discount_amount > 0 ? `<div class="d-flex justify-content-between small text-success"><span>Descuento</span><span>−${money0(o.discount_amount)}</span></div>` : '') +
         (parseFloat(o.loyalty_discount || 0) > 0 ? `<div class="d-flex justify-content-between small text-primary"><span>Puntos canjeados (${o.points_redeemed || 0})</span><span>−${money0(o.loyalty_discount)}</span></div>` : '') +
         (parseFloat(o.tip_amount || 0) > 0 ? `<div class="d-flex justify-content-between small text-success"><span>Propina</span><span>${money0(o.tip_amount)}</span></div>` : '') +

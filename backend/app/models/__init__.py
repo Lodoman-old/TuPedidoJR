@@ -29,6 +29,7 @@ from app.models.reservation import Reservation
 from app.models.store_request import StoreRequest
 from app.models.shipment import Shipment
 from app.models.receipt_validation import ReceiptValidation
+from app.models.phone_verification import PhoneVerification
 from app.models.balance_payment import BalancePayment
 from app.models.delivery_incident import DeliveryIncident
 from app.models.restaurant_adjustment import RestaurantAdjustment
@@ -77,6 +78,7 @@ __all__ = [
     "StoreRequest",
     "Shipment",
     "ReceiptValidation",
+    "PhoneVerification",
     "BalancePayment",
     "DeliveryIncident",
     "RestaurantAdjustment",

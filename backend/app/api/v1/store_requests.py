@@ -100,6 +100,12 @@ async def create_store_request(
     if not store.affiliation_expires_at or store.affiliation_expires_at < today:
         raise HTTPException(status_code=409, detail="La tienda no está disponible")
 
+    if current_user.is_guest and not current_user.phone_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Confirma tu teléfono por WhatsApp antes de hacer la solicitud.",
+        )
+
     await _validate_payment_method(db, body.payment_method)
     await ensure_coverage(db, body.delivery_location.lat, body.delivery_location.lng)
 
@@ -276,12 +282,14 @@ async def confirm_store_request(
         delivery_earnings,
         distance_km,
         _coupon_error,
+        guest_service_fee,
     ) = await calculate_order_totals(
         db,
         store,
         items_data,
         delivery_lat=float(location["lat"]),
         delivery_lng=float(location["lng"]),
+        is_guest=bool(current_user.is_guest),
     )
 
     order = Order(
@@ -304,6 +312,7 @@ async def confirm_store_request(
         payment_method=request.payment_method,
         platform_commission=platform_commission,
         flat_usage_fee=flat_usage_fee,
+        guest_service_fee=guest_service_fee,
         delivery_earnings=delivery_earnings,
         delivery_distance_km=distance_km,
         estimated_delivery_min=30,

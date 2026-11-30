@@ -1792,10 +1792,8 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         msg.className = 'small mt-2 text-success';
         msg.textContent = 'Notificaciones activadas correctamente.';
         setTimeout(() => {
-          bootstrap.Modal.getOrCreateInstance(
-            document.getElementById('iosPushModal')
-          ).hide();
-        }, 1200);
+          window.location.href = '/web/restaurants';
+        }, 900);
       } catch (e) {
         msg.className = 'small mt-2 text-danger';
         msg.textContent = e.message;

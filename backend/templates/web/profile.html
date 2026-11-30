@@ -560,6 +560,7 @@
       localStorage.setItem('tupedidojr_push_enabled', '1');
       msg.className = 'small text-success';
       msg.textContent = 'Notificaciones activadas correctamente.';
+      setTimeout(() => { window.location.href = '/web/restaurants'; }, 900);
     } catch (e) {
       msg.className = 'small text-danger';
       msg.textContent = e.message;

@@ -478,6 +478,12 @@ function saveSession(res) {
       is_guest: true,
       phone_verified: !!res.phone_verified,
     }));
+    // Un invitado no tiene contraseña ni huella registrada: no guardes datos
+    // de otra cuenta que hagan que iOS pida Face ID o autocompletado.
+    localStorage.removeItem('tupedidojr_email');
+    localStorage.removeItem('tupedidojr_token');
+    localStorage.removeItem('tupedidojr_device');
+    localStorage.removeItem('tupedidojr_bio');
   } else {
     localStorage.removeItem('tupedidojr_guest_token');
     localStorage.removeItem('tupedidojr_guest_flags');
@@ -1524,7 +1530,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
           token = guestToken;
         }
       }
-      if (CAP && token) {
+      if (CAP && token && sessionStorage.getItem('is_guest') !== 'true') {
         const deviceReady = localStorage.getItem('tupedidojr_device') === '1';
         if (!deviceReady) {
           localStorage.setItem('tupedidojr_token', token);

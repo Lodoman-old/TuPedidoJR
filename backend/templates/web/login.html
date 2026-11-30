@@ -1,4 +1,14 @@
 {% extends "base.html" %}
+{% block head_extra %}
+<style>
+  html.guest-checking #loginForm { display: none; }
+</style>
+<script>
+  if (localStorage.getItem('tupedidojr_guest_token')) {
+    document.documentElement.classList.add('guest-checking');
+  }
+</script>
+{% endblock %}
 {% block navbar %}{% endblock %}
 {% block content %}
 <div class="row justify-content-center mt-5">
@@ -140,6 +150,28 @@
   const safeNext = nextParam && nextParam.startsWith('/web/') && !nextParam.startsWith('/web/login')
     ? nextParam
     : null;
+
+  const guestToken = localStorage.getItem('tupedidojr_guest_token');
+  if (guestToken) {
+    fetch('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error('expired');
+        const me = await r.json();
+        sessionStorage.setItem('token', guestToken);
+        sessionStorage.setItem('is_superuser', me.is_superuser ? 'true' : 'false');
+        sessionStorage.setItem('is_guest', me.is_guest ? 'true' : 'false');
+        sessionStorage.setItem('phone_verified', me.phone_verified ? 'true' : 'false');
+        window.location.replace(safeNext || '/web/restaurants');
+      })
+      .catch(() => {
+        localStorage.removeItem('tupedidojr_guest_token');
+        localStorage.removeItem('tupedidojr_guest_flags');
+        document.documentElement.classList.remove('guest-checking');
+      });
+  }
+
   const params = new URLSearchParams(window.location.search);
   if (params.get('expired') === '1') {
     const notice = document.getElementById('loginNotice');

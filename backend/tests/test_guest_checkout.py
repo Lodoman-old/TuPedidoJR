@@ -403,3 +403,30 @@ async def test_guest_registers_with_same_phone_keeps_history(
 
     order = await db_session.get(Order, order_id)
     assert order.user_id == guest_id
+
+
+async def test_manual_code_notifies_admin(
+    client: AsyncClient, db_session, monkeypatch
+):
+    from app.services import push_service
+
+    calls = []
+    monkeypatch.setattr(
+        push_service,
+        "schedule_admin_phone_verification",
+        lambda verification_id: calls.append(verification_id),
+    )
+    guest = await _guest_token(client)
+    phone = "4121234555"
+    await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={"name": "Invitado Aviso", "phone": phone},
+        headers=_headers(guest),
+    )
+    start = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": phone},
+        headers=_headers(guest),
+    )
+    assert start.status_code == 202, start.text
+    assert calls

@@ -201,6 +201,15 @@ async def start_verification(
         record.provider_message_id = message_id
         await db.commit()
         await db.refresh(record)
+    else:
+        try:
+            from app.services.push_service import (
+                schedule_admin_phone_verification,
+            )
+
+            schedule_admin_phone_verification(str(record.id))
+        except Exception:
+            logger.debug("No se pudo avisar al admin del código manual")
 
     return record
 

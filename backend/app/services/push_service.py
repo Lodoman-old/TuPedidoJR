@@ -21,6 +21,7 @@ from app.models.appointment import Appointment
 from app.models.business_service import BusinessService
 from app.models.business_staff import BusinessStaff
 from app.models.push_token import PushToken
+from app.models.phone_verification import PhoneVerification
 from app.models.reservation import Reservation
 from app.models.restaurant import Restaurant
 from app.models.shipment import Shipment
@@ -1177,6 +1178,48 @@ async def notify_mandado_status(mandado_id: str, status: str) -> None:
             )
     except Exception:
         logger.exception("Push mandado notification failed for %s", mandado_id)
+
+
+async def notify_admin_phone_verification(verification_id: str) -> None:
+    """Avisa a los administradores que un invitado espera su código manual."""
+    try:
+        async with async_session() as db:
+            record = await db.get(PhoneVerification, uuid.UUID(verification_id))
+            if record is None or record.status not in ("pending", "sent"):
+                return
+            guest = await db.get(User, record.user_id)
+            name = guest.name if guest else "Invitado"
+            admins = (
+                await db.execute(
+                    select(User).where(
+                        User.is_superuser.is_(True),
+                        User.is_active.is_(True),
+                    )
+                )
+            ).scalars().all()
+            for admin in admins:
+                await send_to_user(
+                    db,
+                    admin.id,
+                    "Código de WhatsApp pendiente",
+                    f"{name} ({record.phone}) está esperando su código.",
+                    {
+                        "type": "phone_verification",
+                        "verification_id": str(record.id),
+                    },
+                    "amber",
+                )
+    except Exception:
+        logger.exception(
+            "Push de verificación pendiente falló para %s", verification_id
+        )
+
+
+def schedule_admin_phone_verification(verification_id: str) -> None:
+    try:
+        asyncio.create_task(notify_admin_phone_verification(verification_id))
+    except RuntimeError:
+        logger.debug("No event loop for phone verification push")
 
 
 async def notify_admin_payout_request(

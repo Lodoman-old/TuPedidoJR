@@ -579,6 +579,7 @@ self.addEventListener('notificationclick', (event) => {{
   else if (data.type === 'new_order') target = '/web/orders';
   else if (data.order_id) target = '/web/orders/' + data.order_id;
   else if (data.type === 'payout_request') target = '/web/admin/payouts';
+  else if (data.type === 'phone_verification') target = '/web/admin/phone-verifications';
   else if (data.type === 'affiliation' && data.restaurant_id) target = '/web/restaurants/' + data.restaurant_id + '/profile';
   else if (data.type === 'coupon' && data.url) target = data.url;
   event.waitUntil((async () => {{

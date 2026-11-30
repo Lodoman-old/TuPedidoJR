@@ -803,24 +803,42 @@ async function purchaseMandado(id, productTotal, receiptPhotoUrl) {
 async function deliverMandado(id) { return await apiRequest('PATCH', `/mandados/${id}/deliver`, {}); }
 async function cancelMandado(id) { return await apiRequest('POST', `/mandados/${id}/cancel`); }
 function getCart() { try { return JSON.parse(sessionStorage.getItem('cart') || '[]'); } catch { return []; } }
-function saveCart(cart) { sessionStorage.setItem('cart', JSON.stringify(cart)); updateCartBadge(); scheduleCartSync(); }
-function clearCart() { sessionStorage.removeItem('cart'); sessionStorage.removeItem('cartRestaurantId'); updateCartBadge(); scheduleCartSync(); }
+let cartSyncTimer = null;
+function clearServerCart() {
+  const token = sessionStorage.getItem('token');
+  if (!token) return Promise.resolve();
+  return fetch(`${API_BASE}/profile/cart`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+    body: JSON.stringify({ items: [], restaurant_id: null }),
+    keepalive: true,
+  }).catch(() => {});
+}
+function saveCart(cart) {
+  sessionStorage.setItem('cart', JSON.stringify(cart));
+  updateCartBadge();
+  if (!cart.length) {
+    clearTimeout(cartSyncTimer);
+    sessionStorage.removeItem('cartRestaurantId');
+    clearServerCart();
+    return;
+  }
+  scheduleCartSync();
+}
+function clearCart() {
+  clearTimeout(cartSyncTimer);
+  sessionStorage.removeItem('cart');
+  sessionStorage.removeItem('cartRestaurantId');
+  updateCartBadge();
+  clearServerCart();
+}
 async function clearCartNow() {
   clearTimeout(cartSyncTimer);
   sessionStorage.removeItem('cart');
   sessionStorage.removeItem('cartRestaurantId');
   updateCartBadge();
-  const token = sessionStorage.getItem('token');
-  if (!token) return;
-  try {
-    await fetch(`${API_BASE}/profile/cart`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-      body: JSON.stringify({ items: [], restaurant_id: null }),
-    });
-  } catch (e) { /* limpieza local ya aplicada */ }
+  await clearServerCart();
 }
-let cartSyncTimer = null;
 function resetLocalCart() {
   clearTimeout(cartSyncTimer);
   sessionStorage.removeItem('cart');
@@ -839,6 +857,7 @@ function scheduleCartSync() {
         items: getCart(),
         restaurant_id: sessionStorage.getItem('cartRestaurantId') || null,
       }),
+      keepalive: true,
     }).catch(() => {});
   }, 700);
 }

@@ -46,7 +46,7 @@
   }
 
   function markVerified() {
-    sessionStorage.setItem('phone_verified', 'true');
+    markPhoneVerified();
     document.getElementById('vFormBox').classList.add('d-none');
     document.getElementById('vDone').classList.remove('d-none');
     document.getElementById('vContinue').href = vNext;

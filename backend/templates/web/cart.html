@@ -1869,7 +1869,7 @@ async function refreshEstimate() {
     btn.disabled = true;
     try {
       const res = await apiRequest('POST', '/verification/whatsapp/confirm', { phone, code });
-      sessionStorage.setItem('phone_verified', 'true');
+      markPhoneVerified();
       if (res.switched && res.access_token) {
         saveSession(res);
         guestModalInstance().hide();

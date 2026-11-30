@@ -357,6 +357,8 @@ function handleSessionExpired() {
     sessionStorage.removeItem('is_superuser');
     sessionStorage.removeItem('is_delivery');
     sessionStorage.removeItem('is_restaurant_staff');
+    localStorage.removeItem('tupedidojr_guest_token');
+    localStorage.removeItem('tupedidojr_guest_flags');
     sessionStorage.removeItem('my_restaurant_id');
     sessionStorage.removeItem('is_restaurant_manager');
   } catch (e) { /* almacenamiento no disponible */ }
@@ -452,6 +454,26 @@ function saveSession(res) {
   sessionStorage.setItem('is_superuser', res.is_superuser ? 'true' : 'false');
   sessionStorage.setItem('is_guest', res.is_guest ? 'true' : 'false');
   sessionStorage.setItem('phone_verified', res.phone_verified ? 'true' : 'false');
+  if (res.is_guest) {
+    localStorage.setItem('tupedidojr_guest_token', res.access_token);
+    localStorage.setItem('tupedidojr_guest_flags', JSON.stringify({
+      is_guest: true,
+      phone_verified: !!res.phone_verified,
+    }));
+  } else {
+    localStorage.removeItem('tupedidojr_guest_token');
+    localStorage.removeItem('tupedidojr_guest_flags');
+  }
+}
+function markPhoneVerified() {
+  sessionStorage.setItem('phone_verified', 'true');
+  if (sessionStorage.getItem('is_guest') === 'true') {
+    let flags = {};
+    try { flags = JSON.parse(localStorage.getItem('tupedidojr_guest_flags') || '{}'); } catch (e) { /* ignore */ }
+    flags.is_guest = true;
+    flags.phone_verified = true;
+    localStorage.setItem('tupedidojr_guest_flags', JSON.stringify(flags));
+  }
 }
 async function rememberDeviceToken(token) {
   if (!token) return;
@@ -1452,7 +1474,19 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       if (CAP) {
         await capInit();
       }
-      const token = sessionStorage.getItem('token');
+      let token = sessionStorage.getItem('token');
+      if (!token) {
+        const guestToken = localStorage.getItem('tupedidojr_guest_token');
+        if (guestToken) {
+          sessionStorage.setItem('token', guestToken);
+          sessionStorage.setItem('is_guest', 'true');
+          try {
+            const flags = JSON.parse(localStorage.getItem('tupedidojr_guest_flags') || '{}');
+            sessionStorage.setItem('phone_verified', flags.phone_verified ? 'true' : 'false');
+          } catch (e) { /* ignore */ }
+          token = guestToken;
+        }
+      }
       if (CAP && token) {
         const deviceReady = localStorage.getItem('tupedidojr_device') === '1';
         if (!deviceReady) {
@@ -1521,6 +1555,10 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         sessionStorage.removeItem('is_restaurant_manager');
         sessionStorage.removeItem('my_restaurant_id');
         sessionStorage.removeItem('my_business_type');
+        sessionStorage.removeItem('is_guest');
+        sessionStorage.removeItem('phone_verified');
+        localStorage.removeItem('tupedidojr_guest_token');
+        localStorage.removeItem('tupedidojr_guest_flags');
         const CAP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
         if (CAP && localStorage.getItem('tupedidojr_token')) {
           window.location.href = '/web/unlock';

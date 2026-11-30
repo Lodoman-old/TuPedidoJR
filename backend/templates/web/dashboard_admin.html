@@ -64,13 +64,13 @@
           <td class="text-end">
             <div class="d-flex gap-1 justify-content-end flex-wrap">
               ${o.admin_delivery ? `
-                ${['in_delivery', 'picked_up'].includes(o.status) ? '' : `<button class="btn btn-sm btn-outline-primary" onclick="adminOrderStatus('${o.id}','picked_up')">Recogí</button>`}
-                <button class="btn btn-sm btn-success" onclick="adminOrderStatus('${o.id}','delivered')">Entregué</button>
+                ${['in_delivery', 'picked_up'].includes(o.status) ? '' : `<button class="btn btn-sm btn-outline-primary" onclick="adminOrderStatus('${o.id}','picked_up', this)">Recogí</button>`}
+                <button class="btn btn-sm btn-success" onclick="adminOrderStatus('${o.id}','delivered', this)">Entregué</button>
               ` : `
                 <button class="btn btn-sm btn-outline-primary" onclick="openAssignCourier('${o.id}')">Asignar</button>
                 <button class="btn btn-sm btn-outline-dark" onclick="takeDelivery('${o.id}')">Tomar</button>
               `}
-              <button class="btn btn-sm btn-outline-secondary" onclick="switchPickup('${o.id}')">Pasar a recoger</button>
+              ${['in_delivery', 'picked_up'].includes(o.status) ? '' : `<button class="btn btn-sm btn-outline-secondary" onclick="switchPickup('${o.id}')">Pasar a recoger</button>`}
               <button class="btn btn-sm btn-outline-danger" onclick="cancelAdminOrder('${o.id}')">Cancelar</button>
             </div>
           </td>
@@ -123,14 +123,16 @@
     }
   }
 
-  async function adminOrderStatus(orderId, status) {
+  async function adminOrderStatus(orderId, status, button) {
     const label = status === 'delivered' ? 'entregado' : 'recogido';
     if (!confirm(`¿Marcar el pedido como ${label}?`)) return;
+    if (button) button.disabled = true;
     try {
       await apiRequest('POST', `/admin/orders/${orderId}/status`, { status });
       showToast(`Pedido ${label}`);
       loadDashboard();
     } catch (e) {
+      if (button) button.disabled = false;
       showToast(e.message, 'danger');
     }
   }

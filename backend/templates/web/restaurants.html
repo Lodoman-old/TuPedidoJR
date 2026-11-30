@@ -29,10 +29,10 @@
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
   <h4 class="m-0" id="pageTitle">Negocios</h4>
   <div class="d-flex gap-2 flex-wrap">
-    <a class="btn btn-sm btn-outline-primary" id="tabRestaurants" href="/web/restaurants">Comida <span class="badge bg-light text-dark ms-1" id="countRestaurant">…</span></a>
-    <a class="btn btn-sm btn-outline-primary" id="tabStores" href="/web/restaurants?type=store">Tiendas <span class="badge bg-light text-dark ms-1" id="countStore">…</span></a>
-    <a class="btn btn-sm btn-outline-primary" id="tabServices" href="/web/restaurants?type=services">Servicios <span class="badge bg-light text-dark ms-1" id="countServices">…</span></a>
-    <a class="btn btn-sm btn-outline-primary" id="tabRentals" href="/web/restaurants?type=rental">Rentas <span class="badge bg-light text-dark ms-1" id="countRental">…</span></a>
+    <a class="btn btn-sm btn-outline-primary" id="tabRestaurants" href="/web/restaurants">Comida <span class="badge bg-secondary ms-1" id="countRestaurant">…</span></a>
+    <a class="btn btn-sm btn-outline-primary" id="tabStores" href="/web/restaurants?type=store">Tiendas <span class="badge bg-secondary ms-1" id="countStore">…</span></a>
+    <a class="btn btn-sm btn-outline-primary" id="tabServices" href="/web/restaurants?type=services">Servicios <span class="badge bg-secondary ms-1" id="countServices">…</span></a>
+    <a class="btn btn-sm btn-outline-primary" id="tabRentals" href="/web/restaurants?type=rental">Rentas <span class="badge bg-secondary ms-1" id="countRental">…</span></a>
     <a class="btn btn-sm btn-outline-primary" id="tabMandados" href="/web/mandados">Mandados</a>
   </div>
 </div>
@@ -339,7 +339,10 @@
       const counts = await apiRequest('GET', '/restaurants/counts');
       const set = (id, value) => {
         const el = document.getElementById(id);
-        if (el) el.textContent = Number(value || 0);
+        if (!el) return;
+        const count = Number(value || 0);
+        el.textContent = count;
+        el.className = `badge ms-1 ${count > 0 ? 'bg-success' : 'bg-danger'}`;
       };
       set('countRestaurant', counts.restaurant);
       set('countStore', counts.store);

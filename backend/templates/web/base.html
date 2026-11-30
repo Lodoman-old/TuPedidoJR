@@ -282,7 +282,7 @@
               <li><a class="dropdown-item" href="/web/admin/audit"><i class="bi bi-journal-text"></i> Auditoría</a></li>
               <li><a class="dropdown-item" href="/web/admin/security"><i class="bi bi-shield-check"></i> Seguridad y bloqueos</a></li>
               <li><a class="dropdown-item" href="/web/admin/access"><i class="bi bi-diagram-3"></i> Accesos e IPs</a></li>
-              <li><a class="dropdown-item" href="/web/admin/phone-verifications"><i class="bi bi-whatsapp"></i> Códigos de WhatsApp</a></li>
+              <li><a class="dropdown-item" href="/web/admin/phone-verifications"><i class="bi bi-whatsapp"></i> Códigos de WhatsApp <span id="pendingPhoneVerificationsBadge" class="badge rounded-pill bg-danger d-none">0</span></a></li>
               <li><a class="dropdown-item" href="/manuales/admin" data-admin-manual><i class="bi bi-book"></i> Manual del administrador</a></li>
             </ul>
           </li>
@@ -307,6 +307,7 @@
     <div id="emailVerifyBanner" class="alert alert-info d-none" role="alert"></div>
     <div id="phoneVerifyBanner" class="alert alert-warning d-none" role="alert"></div>
     <div id="adminPayoutAlert" class="alert alert-warning d-none" role="alert"></div>
+    <div id="adminPhoneVerifyAlert" class="alert alert-warning d-none" role="alert"></div>
     <div id="adminRegistrationAlert" class="alert alert-info d-none" role="alert"></div>
     <div id="restaurantOrderAlert" class="alert alert-danger d-none" role="alert"></div>
     {% block content %}{% endblock %}
@@ -1414,6 +1415,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       if (isSuperuser) {
         startPendingRestaurantWatch();
         startPendingPayoutWatch();
+        startPendingPhoneVerificationWatch();
       }
     }
 
@@ -1470,6 +1472,47 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       } catch (e) { /* solo aplica a administradores */ }
     }
     window.refreshPendingPayouts = refreshPendingPayouts;
+
+    let _pendingPhoneVerifications = null;
+    let _pendingPhoneVerificationTimer = null;
+
+    function startPendingPhoneVerificationWatch() {
+      if (window.location.pathname.startsWith('/web/admin/phone-verifications')) return;
+      refreshPendingPhoneVerifications();
+      if (_pendingPhoneVerificationTimer) return;
+      _pendingPhoneVerificationTimer = setInterval(
+        refreshPendingPhoneVerifications, 30000
+      );
+    }
+
+    async function refreshPendingPhoneVerifications() {
+      try {
+        const rows = await apiRequest('GET', '/admin/phone-verifications');
+        const count = Array.isArray(rows) ? rows.length : 0;
+        const badge = document.getElementById('pendingPhoneVerificationsBadge');
+        if (badge) {
+          badge.textContent = count;
+          badge.classList.toggle('d-none', count === 0);
+        }
+        const alertBox = document.getElementById('adminPhoneVerifyAlert');
+        if (alertBox) {
+          if (count > 0) {
+            alertBox.innerHTML = `<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+              <span><i class="bi bi-whatsapp"></i> <strong>${count} código(s) de WhatsApp pendientes de enviar.</strong></span>
+              <a class="btn btn-sm btn-dark" href="/web/admin/phone-verifications">Ver códigos</a>
+            </div>`;
+            alertBox.classList.remove('d-none');
+          } else {
+            alertBox.classList.add('d-none');
+          }
+        }
+        if (_pendingPhoneVerifications !== null && count > _pendingPhoneVerifications) {
+          showToast('Nuevo código de WhatsApp pendiente', 'warning');
+        }
+        _pendingPhoneVerifications = count;
+      } catch (e) { /* solo administradores */ }
+    }
+    window.refreshPendingPhoneVerifications = refreshPendingPhoneVerifications;
 
     let _pendingRestaurants = null;
     let _pendingRestaurantTimer = null;

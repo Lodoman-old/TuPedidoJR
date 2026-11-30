@@ -38,6 +38,8 @@ class RecargaOut(BaseModel):
     payment_status: str
     status: str
     provider_reference: str | None = None
+    provider_folio: str | None = None
+    provider_attempts: int | None = None
     transfer_tracking_key: str | None = None
     cep_status: str | None = None
     error_message: str | None = None
@@ -55,6 +57,7 @@ class RecargaOut(BaseModel):
 class RecargaComplete(BaseModel):
     provider_reference: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=500)
+    manual: bool = False
 
 
 class RecargaFail(BaseModel):

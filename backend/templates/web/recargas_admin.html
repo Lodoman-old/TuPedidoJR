@@ -47,6 +47,16 @@
       </div>
       <div class="modal-body">
         <p class="small text-muted mb-2" id="recCompleteSummary"></p>
+        <div id="recManualWarning" class="alert alert-warning small d-none mb-2">
+          Sivetel <strong>no ha procesado</strong> esta recarga. Si la marcas completada sin haberla
+          aplicado manualmente en el panel de Sivetel, el cliente <strong>no recibirá el saldo</strong>.
+        </div>
+        <div id="recManualWrap" class="form-check d-none mb-3">
+          <input class="form-check-input" type="checkbox" id="recManualConfirm">
+          <label class="form-check-label small" for="recManualConfirm">
+            Ya apliqué esta recarga manualmente en Sivetel
+          </label>
+        </div>
         <label class="form-label small mb-1" for="recReference">Referencia del proveedor (opcional)</label>
         <input id="recReference" class="form-control form-control-sm" maxlength="100" placeholder="Folio o confirmación">
         <div class="form-text">Si el proveedor no da folio, puedes dejarlo vacío.</div>
@@ -145,17 +155,32 @@
       : '';
     document.getElementById('recReference').value = '';
     document.getElementById('recCompleteError').classList.add('d-none');
+    const needsManual = !(row && row.provider_folio);
+    const warning = document.getElementById('recManualWarning');
+    const wrap = document.getElementById('recManualWrap');
+    const check = document.getElementById('recManualConfirm');
+    const btn = document.getElementById('recCompleteBtn');
+    warning.classList.toggle('d-none', !needsManual);
+    wrap.classList.toggle('d-none', !needsManual);
+    check.checked = false;
+    btn.disabled = needsManual;
     new bootstrap.Modal(document.getElementById('recCompleteModal')).show();
   }
+
+  document.getElementById('recManualConfirm').addEventListener('change', (e) => {
+    document.getElementById('recCompleteBtn').disabled = !e.target.checked;
+  });
 
   async function confirmCompleteRecarga() {
     if (!recToComplete) return;
     const btn = document.getElementById('recCompleteBtn');
     const error = document.getElementById('recCompleteError');
+    const manual = !document.getElementById('recManualWrap').classList.contains('d-none');
     btn.disabled = true;
     try {
       await apiRequest('POST', `/admin/recargas/${recToComplete}/complete`, {
         provider_reference: document.getElementById('recReference').value.trim() || null,
+        manual: manual && document.getElementById('recManualConfirm').checked,
       });
       bootstrap.Modal.getInstance(document.getElementById('recCompleteModal')).hide();
       showToast('Recarga completada');
@@ -163,7 +188,7 @@
       loadRecargas();
     } catch (e) {
       error.textContent = e.message; error.classList.remove('d-none');
-      btn.disabled = false;
+      btn.disabled = manual && !document.getElementById('recManualConfirm').checked;
     }
   }
 

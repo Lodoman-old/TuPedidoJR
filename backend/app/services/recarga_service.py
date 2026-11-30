@@ -280,9 +280,16 @@ async def complete_recarga(
     recarga: RecargaOrder,
     reference: str | None = None,
     notes: str | None = None,
+    manual: bool = False,
 ) -> RecargaOrder:
     if recarga.status in ("completed", "refunded"):
         raise ValueError("La recarga ya está cerrada")
+    if not recarga.provider_folio and not manual:
+        raise ValueError(
+            "Sivetel todavía no ha procesado esta recarga. "
+            "Si ya la aplicaste manualmente en el panel de Sivetel, "
+            "confirma el cierre manual."
+        )
     recarga.status = "completed"
     recarga.completed_at = _now()
     recarga.provider_reference = (reference or "").strip() or recarga.provider_reference

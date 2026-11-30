@@ -612,3 +612,40 @@ async def test_admin_marks_recarga_paid_in_cash(
     assert data["payment_method"] == "cash"
     assert data["payment_status"] == "paid"
     assert data["status"] == "pending"
+
+
+async def test_admin_cannot_complete_recarga_without_sivetel_or_manual(
+    client: AsyncClient, db_session, admin_account
+):
+    resp = await client.post("/api/v1/auth/register", json={
+        "name": "Cliente Manual", "email": "manual-rec@test.com", "password": "pass1234",
+    })
+    token = resp.json()["access_token"]
+    user = await db_session.get(User, uuid.UUID(decode_access_token(token)["sub"]))
+    recarga = await recarga_service.create_transfer_recarga(
+        db_session,
+        user,
+        company="Telcel",
+        phone="4121234567",
+        amount=Decimal("50.00"),
+        product_code="ITM050",
+        product_description="Internet Telcel $50",
+        product_kind="datos",
+    )
+    await recarga_service.confirm_transfer_payment(db_session, recarga)
+
+    blocked = await client.post(
+        f"/api/v1/admin/recargas/{recarga.id}/complete",
+        headers=_headers(admin_account),
+        json={},
+    )
+    assert blocked.status_code == 400
+    assert "Sivetel" in blocked.json()["detail"]
+
+    done = await client.post(
+        f"/api/v1/admin/recargas/{recarga.id}/complete",
+        headers=_headers(admin_account),
+        json={"manual": True, "provider_reference": "manual"},
+    )
+    assert done.status_code == 200, done.text
+    assert done.json()["status"] == "completed"

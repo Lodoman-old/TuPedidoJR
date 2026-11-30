@@ -691,6 +691,7 @@ async def admin_complete(
             db, recarga,
             reference=body.provider_reference if body else None,
             notes=body.notes if body else None,
+            manual=body.manual if body else False,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

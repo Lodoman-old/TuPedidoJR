@@ -103,6 +103,7 @@
           const actions = [];
           if (r.status === 'requested' && r.payment_method === 'transfer') {
             actions.push(`<button class="btn btn-sm btn-outline-primary" onclick="confirmRecargaPayment('${r.id}')">Confirmar pago</button>`);
+            actions.push(`<button class="btn btn-sm btn-outline-success" onclick="confirmCashRecarga('${r.id}')">Pago en efectivo</button>`);
           }
           if (r.status === 'pending' || (r.status === 'requested' && r.payment_method === 'cash')) {
             actions.push(`<button class="btn btn-sm btn-success" onclick="openCompleteRecarga('${r.id}')">Completar</button>`);
@@ -171,6 +172,15 @@
     try {
       await apiRequest('POST', `/admin/recargas/${id}/confirm-payment`, {});
       showToast('Pago confirmado. La recarga queda pendiente de procesar.');
+      loadRecargas();
+    } catch (e) { showToast(e.message, 'danger'); }
+  }
+
+  async function confirmCashRecarga(id) {
+    if (!confirm('¿Confirmas que el cliente pagó esta recarga en efectivo?')) return;
+    try {
+      await apiRequest('POST', `/admin/recargas/${id}/confirm-cash`, {});
+      showToast('Pago en efectivo registrado. La recarga queda pendiente de procesar.');
       loadRecargas();
     } catch (e) { showToast(e.message, 'danger'); }
   }

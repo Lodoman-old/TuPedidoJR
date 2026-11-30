@@ -583,3 +583,32 @@ async def test_recarga_ticket_endpoint_and_email(
     assert recarga.ticket_sent_at is not None
     again = await recarga_ticket_service.send_recarga_ticket(db_session, recarga)
     assert again is False
+
+
+async def test_admin_marks_recarga_paid_in_cash(
+    client: AsyncClient, db_session, admin_account
+):
+    resp = await client.post("/api/v1/auth/register", json={
+        "name": "Cliente Efectivo", "email": "efectivo-rec@test.com", "password": "pass1234",
+    })
+    token = resp.json()["access_token"]
+    user = await db_session.get(User, uuid.UUID(decode_access_token(token)["sub"]))
+    recarga = await recarga_service.create_transfer_recarga(
+        db_session,
+        user,
+        company="Telcel",
+        phone="4121234567",
+        amount=Decimal("50.00"),
+        product_code="ITM050",
+        product_description="Internet Telcel $50",
+        product_kind="datos",
+    )
+    paid = await client.post(
+        f"/api/v1/admin/recargas/{recarga.id}/confirm-cash",
+        headers=_headers(admin_account),
+    )
+    assert paid.status_code == 200, paid.text
+    data = paid.json()
+    assert data["payment_method"] == "cash"
+    assert data["payment_status"] == "paid"
+    assert data["status"] == "pending"

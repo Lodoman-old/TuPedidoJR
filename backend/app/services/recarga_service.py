@@ -195,6 +195,28 @@ async def confirm_transfer_payment(db: AsyncSession, recarga: RecargaOrder) -> R
     return recarga
 
 
+async def confirm_cash_payment(
+    db: AsyncSession, recarga: RecargaOrder
+) -> RecargaOrder:
+    """Marca una recarga como pagada en efectivo desde el panel admin."""
+    if recarga.status in ("completed", "refunded", "cancelled"):
+        raise ValueError("La recarga ya está cerrada")
+    if recarga.payment_status == "paid":
+        return recarga
+    recarga.payment_method = "cash"
+    recarga.payment_status = "paid"
+    recarga.paid_at = _now()
+    if recarga.status == "requested":
+        recarga.status = "pending"
+    if recarga.delivery_person_id:
+        dp = await db.get(DeliveryPerson, recarga.delivery_person_id)
+        if dp is not None:
+            _apply_cash_accounting(dp, recarga)
+    await db.commit()
+    await db.refresh(recarga)
+    return recarga
+
+
 def apply_transfer_payment(
     recarga: RecargaOrder,
     *,

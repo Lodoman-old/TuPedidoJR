@@ -660,6 +660,22 @@ async def admin_confirm_payment(
     return _out(recarga)
 
 
+@admin_router.post("/recargas/{recarga_id}/confirm-cash", response_model=RecargaOut)
+async def admin_confirm_cash(
+    recarga_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    recarga = await recarga_service.get_recarga(db, _uuid(recarga_id))
+    if not recarga:
+        raise HTTPException(status_code=404, detail="Recarga no encontrada")
+    try:
+        recarga = await recarga_service.confirm_cash_payment(db, recarga)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _out(recarga)
+
+
 @admin_router.post("/recargas/{recarga_id}/complete", response_model=RecargaOut)
 async def admin_complete(
     recarga_id: str,

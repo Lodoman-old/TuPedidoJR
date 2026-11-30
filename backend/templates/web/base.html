@@ -317,6 +317,24 @@
     <span id="floatingCartCount" class="floating-cart-count">0</span>
   </a>
 
+  <div class="modal fade" id="iosPushModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h6 class="modal-title"><i class="bi bi-bell"></i> Activa tus notificaciones</h6>
+        </div>
+        <div class="modal-body">
+          <p class="small mb-2" id="iosPushText"></p>
+          <button class="btn btn-success w-100" id="iosPushActivate" type="button">
+            <i class="bi bi-bell"></i> Activar notificaciones
+          </button>
+          <button class="btn btn-link w-100 mt-1" type="button" data-bs-dismiss="modal">Ahora no</button>
+          <div id="iosPushMsg" class="small mt-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="documentPreviewModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
@@ -1562,6 +1580,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       if (token) initCapacitorPush();
       if (token) hydrateCartFromServer();
       updateCartBadge();
+      setTimeout(() => { maybePromptBrowserPush(); }, 700);
       document.getElementById('logoutBtn')?.addEventListener('click', (e) => {
         e.preventDefault();
         window.setCourierTracking?.(false);
@@ -1721,6 +1740,61 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       });
       return token;
     }
+
+    function maybePromptBrowserPush() {
+      if (window.__CAP) return;
+      if (sessionStorage.getItem('is_guest') !== 'true') return;
+      if (localStorage.getItem('tupedidojr_push_enabled') === '1') return;
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'granted') return;
+      const standalone = window.navigator.standalone === true
+        || window.matchMedia('(display-mode: standalone)').matches;
+      const path = window.location.pathname || '';
+      if (path.startsWith('/web/login') || path.startsWith('/web/register')
+        || path.startsWith('/web/cart') || path.startsWith('/web/verify-whatsapp')) {
+        return;
+      }
+      if (sessionStorage.getItem('browser_push_prompt_shown') === '1') return;
+      sessionStorage.setItem('browser_push_prompt_shown', '1');
+      const modalEl = document.getElementById('iosPushModal');
+      if (!modalEl) return;
+      const isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      const text = document.getElementById('iosPushText');
+      const activate = document.getElementById('iosPushActivate');
+      const msg = document.getElementById('iosPushMsg');
+      msg.textContent = '';
+      if (isiOS && !standalone) {
+        text.textContent = 'Para recibir avisos de tu pedido, agrega TuPedidoJR a tu pantalla de inicio: toca Compartir y luego “Agregar a pantalla de inicio”. Ábrelo desde el ícono y activa las notificaciones en Mi perfil.';
+        activate.classList.add('d-none');
+      } else if (Notification.permission === 'denied') {
+        text.textContent = 'Las notificaciones están bloqueadas en este navegador. Actívalas en la configuración del sitio para recibir avisos de tu pedido.';
+        activate.classList.add('d-none');
+      } else {
+        text.textContent = 'Activa las notificaciones para saber cuándo cambia tu pedido y cuándo va el repartidor.';
+        activate.classList.remove('d-none');
+      }
+      bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    document.getElementById('iosPushActivate')?.addEventListener('click', async () => {
+      const msg = document.getElementById('iosPushMsg');
+      msg.className = 'small mt-2 text-muted';
+      msg.textContent = 'Solicitando permiso...';
+      try {
+        await enablePushNotifications();
+        localStorage.setItem('tupedidojr_push_enabled', '1');
+        msg.className = 'small mt-2 text-success';
+        msg.textContent = 'Notificaciones activadas correctamente.';
+        setTimeout(() => {
+          bootstrap.Modal.getOrCreateInstance(
+            document.getElementById('iosPushModal')
+          ).hide();
+        }, 1200);
+      } catch (e) {
+        msg.className = 'small mt-2 text-danger';
+        msg.textContent = e.message;
+      }
+    });
   </script>
   <script src="/static/js/map_tiles.js"></script>
   <script src="/static/js/address_utils.js"></script>

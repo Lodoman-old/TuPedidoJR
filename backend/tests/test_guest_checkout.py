@@ -124,6 +124,15 @@ async def test_guest_profile_and_order_requires_whatsapp(
     data = created.json()
     assert data["flat_usage_fee"] == "6.00"
 
+    active = await client.get(
+        "/api/v1/orders/active", headers=_headers(guest)
+    )
+    assert active.status_code == 200, active.text
+    active_rows = active.json()
+    assert any(row["id"] == data["id"] for row in active_rows)
+    assert active_rows[0]["restaurant_name"] == "Invitados Resto"
+    assert active_rows[0]["status"] == "pending"
+
     order = await db_session.get(Order, uuid.UUID(data["id"]))
     assert order.guest_service_fee == 1
     assert order.flat_usage_fee == 6
@@ -430,3 +439,52 @@ async def test_manual_code_notifies_admin(
     )
     assert start.status_code == 202, start.text
     assert calls
+
+
+async def test_guest_email_is_skipped():
+    from app.services.email_service import send_email
+
+    sent, detail = await send_email(
+        None,
+        "invitado+abc123@guest.tupedidojr.com",
+        "Prueba",
+        "<p>No debe enviarse</p>",
+    )
+    assert sent is False
+    assert "invitado" in detail.lower()
+
+
+async def test_public_business_counts(client: AsyncClient, db_session):
+    owner = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Owner Counts",
+            "email": "guest-counts-owner@test.com",
+            "password": "pass1234",
+        },
+    )
+    owner_id = owner.json()["access_token"]
+    from app.core.security import decode_access_token
+
+    uid = decode_access_token(owner_id)["sub"]
+    types = ("restaurant", "store", "services", "rental")
+    for index, business_type in enumerate(types):
+        db_session.add(
+            Restaurant(
+                id=uuid.uuid4(),
+                name=f"Conteo {business_type}",
+                owner_id=uid,
+                location="SRID=4326;POINT(-99.13 19.43)",
+                address="Calle 1",
+                business_type=business_type,
+                status="active",
+                affiliation_expires_at=date.today() + timedelta(days=30),
+            )
+        )
+    await db_session.commit()
+
+    resp = await client.get("/api/v1/restaurants/counts")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    for business_type in types:
+        assert data[business_type] >= 1

@@ -15,6 +15,8 @@ from app.services.order_service import get_setting_value
 
 logger = logging.getLogger(__name__)
 
+GUEST_EMAIL_DOMAIN = "guest.tupedidojr.com"
+
 # Dominios que suelen escribirse mal y que no existen o no son de correo.
 COMMON_EMAIL_TYPOS = {
     "oulook.com": "outlook.com",
@@ -75,6 +77,9 @@ async def send_email(
     text: str | None = None,
     attachments: list[tuple[str, bytes, str]] | None = None,
 ) -> tuple[bool, str]:
+    recipient = (to or "").strip().lower()
+    if recipient.endswith(f"@{GUEST_EMAIL_DOMAIN}") or recipient.startswith("invitado+"):
+        return False, "El invitado no tiene un correo registrado"
     config = await email_config(db)
     if not config["enabled"]:
         return False, "El envío de correos está desactivado"

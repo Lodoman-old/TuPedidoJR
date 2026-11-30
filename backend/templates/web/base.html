@@ -261,7 +261,7 @@
             </a>
             <ul class="dropdown-menu dropdown-menu-end admin-menu-scroll">
               <li><h6 class="dropdown-header">Operación</h6></li>
-              <li><a class="dropdown-item" href="/web/admin/dashboard"><i class="bi bi-speedometer2"></i> Resumen operativo</a></li>
+              <li><a class="dropdown-item" href="/web/admin/dashboard"><i class="bi bi-speedometer2"></i> Operación en vivo</a></li>
               <li><a class="dropdown-item" href="/web/admin/restaurants"><i class="bi bi-shop"></i> Negocios <span id="pendingRestaurantsBadge" class="badge rounded-pill bg-danger d-none">0</span></a></li>
               <li><a class="dropdown-item" href="/web/admin/couriers"><i class="bi bi-bicycle"></i> Repartidores</a></li>
               <li><a class="dropdown-item" href="/web/admin/recargas"><i class="bi bi-phone"></i> Recargas</a></li>
@@ -303,6 +303,16 @@
   {% endblock %}
 
   <main class="container py-3">
+    <div id="activeOrderBanner" class="d-none" style="position:sticky;top:.5rem;z-index:1030">
+      <div class="alert alert-primary d-flex justify-content-between align-items-center gap-2 flex-wrap shadow-sm">
+        <div>
+          <i class="bi bi-bag-check"></i>
+          <strong id="activeOrderTitle">Tienes un pedido activo</strong>
+          <span class="small d-block d-sm-inline" id="activeOrderStatus"></span>
+        </div>
+        <a class="btn btn-sm btn-dark" id="activeOrderLink" href="/web/orders">Ver pedido</a>
+      </div>
+    </div>
     <div id="affiliationBanner" class="alert alert-warning d-none" role="alert"></div>
     <div id="emailVerifyBanner" class="alert alert-info d-none" role="alert"></div>
     <div id="phoneVerifyBanner" class="alert alert-warning d-none" role="alert"></div>
@@ -1514,6 +1524,60 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
     }
     window.refreshPendingPhoneVerifications = refreshPendingPhoneVerifications;
 
+    let _activeOrderTimer = null;
+
+    function hideActiveOrderBanner() {
+      document.getElementById('activeOrderBanner')?.classList.add('d-none');
+    }
+
+    async function refreshActiveOrderBanner() {
+      const box = document.getElementById('activeOrderBanner');
+      if (!box) return;
+      if (!sessionStorage.getItem('token')
+        || sessionStorage.getItem('is_superuser') === 'true') {
+        hideActiveOrderBanner();
+        return;
+      }
+      const path = window.location.pathname || '';
+      if (path === '/web/orders' || path.startsWith('/web/orders/')) {
+        hideActiveOrderBanner();
+        return;
+      }
+      try {
+        const rows = await apiRequest('GET', '/orders/active');
+        if (!Array.isArray(rows) || rows.length === 0) {
+          hideActiveOrderBanner();
+          return;
+        }
+        const latest = rows[0];
+        document.getElementById('activeOrderTitle').textContent =
+          rows.length === 1
+            ? `Tu pedido #${latest.short}`
+            : `Tienes ${rows.length} pedidos activos`;
+        document.getElementById('activeOrderStatus').textContent =
+          rows.length === 1
+            ? ` · ${latest.status_label}`
+            : ` · ${latest.status_label} (el más reciente)`;
+        const link = document.getElementById('activeOrderLink');
+        link.href = rows.length === 1
+          ? `/web/orders/${latest.id}`
+          : '/web/orders';
+        link.textContent = rows.length === 1 ? 'Ver pedido' : 'Ver pedidos';
+        box.classList.remove('d-none');
+      } catch (e) {
+        hideActiveOrderBanner();
+      }
+    }
+
+    function startActiveOrderWatch() {
+      refreshActiveOrderBanner();
+      if (_activeOrderTimer) return;
+      _activeOrderTimer = setInterval(refreshActiveOrderBanner, 30000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshActiveOrderBanner();
+      });
+    }
+
     let _pendingRestaurants = null;
     let _pendingRestaurantTimer = null;
 
@@ -1643,6 +1707,8 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       if (token) initCapacitorPush();
       if (token) hydrateCartFromServer();
       updateCartBadge();
+      if (token) startActiveOrderWatch();
+      setTimeout(() => { refreshActiveOrderBanner(); }, 1500);
       setTimeout(() => { maybePromptBrowserPush(); }, 700);
       document.getElementById('logoutBtn')?.addEventListener('click', (e) => {
         e.preventDefault();

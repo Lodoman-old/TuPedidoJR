@@ -58,7 +58,7 @@ from app.services.order_serialization import order_out
 from app.services.order_transfer_service import apply_preapproved_transfer
 from app.services import courier_availability, delivery_ops_service, recarga_service, sivetel_service
 from app.services.loyalty_service import apply_redemption, preview_redemption, award_on_delivery
-from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review
+from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
 from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
 from app.services.tracking_service import build_tracking
@@ -958,6 +958,7 @@ async def create_order(
             schedule_near_closing_order(str(order.id))
         if no_courier_hold:
             schedule_no_courier_wait(str(order.id))
+            schedule_admin_no_courier_hold(str(order.id))
         if scheduled_outside_hours:
             schedule_scheduled_outside_hours(str(order.id))
     return result.scalar_one()
@@ -992,6 +993,50 @@ async def update_refund_account(
     await db.commit()
     await db.refresh(order)
     return order
+
+
+@router.get("/active")
+async def active_orders(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Pedidos activos del cliente para el aviso global."""
+    labels = {
+        "pending": "Pedido recibido",
+        "confirmed": "Confirmado",
+        "awaiting_courier": "Esperando repartidor",
+        "preparing": "Preparando tu pedido",
+        "ready": "Listo",
+        "in_delivery": "En camino",
+        "picked_up": "Recogido",
+    }
+    statuses = tuple(labels.keys())
+    rows = (
+        await db.execute(
+            select(Order, Restaurant.name)
+            .join(Restaurant, Restaurant.id == Order.restaurant_id)
+            .where(
+                Order.user_id == current_user.id,
+                Order.status.in_(statuses),
+            )
+            .order_by(Order.placed_at.desc())
+            .limit(5)
+        )
+    ).all()
+    return [
+        {
+            "id": str(order.id),
+            "short": str(order.id)[:8].upper(),
+            "status": order.status,
+            "status_label": labels.get(order.status, order.status),
+            "restaurant_name": restaurant_name,
+            "total": str(order.total or 0),
+            "placed_at": order.placed_at.isoformat()
+            if order.placed_at
+            else None,
+        }
+        for order, restaurant_name in rows
+    ]
 
 
 @router.get("", response_model=list[OrderOut])

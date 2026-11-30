@@ -125,6 +125,40 @@ def _estimate_delivery_fee(item: RestaurantListItem, base: Decimal, free: float,
     return (base + extra_km * extra).quantize(Decimal("0.01"))
 
 
+@router.get("/counts")
+async def restaurant_counts(
+    db: AsyncSession = Depends(get_db),
+):
+    """Conteo público de negocios activos por tipo."""
+    today = await local_today(db)
+    rows = (
+        await db.execute(
+            select(
+                Restaurant.business_type,
+                Restaurant.appointments_enabled,
+                Restaurant.catalog_enabled,
+            ).where(
+                Restaurant.status == "active",
+                Restaurant.affiliation_expires_at.is_not(None),
+                Restaurant.affiliation_expires_at >= today,
+            )
+        )
+    ).all()
+    counts = {"restaurant": 0, "store": 0, "services": 0, "rental": 0}
+    for business_type, appointments_enabled, catalog_enabled in rows:
+        if business_type == "restaurant":
+            counts["restaurant"] += 1
+        if business_type == "store" or (
+            appointments_enabled and catalog_enabled
+        ):
+            counts["store"] += 1
+        if business_type == "services":
+            counts["services"] += 1
+        if business_type == "rental":
+            counts["rental"] += 1
+    return counts
+
+
 @router.get("", response_model=list[RestaurantListItem])
 async def list_restaurants(
     lat: float | None = None,

@@ -1761,7 +1761,7 @@ async def _send_customer_order_message(
         style,
     )
     customer = await db.get(User, order.user_id)
-    if not customer or not customer.email:
+    if not customer or customer.is_guest or not customer.email:
         return
     try:
         from app.services.email_service import send_email
@@ -1806,6 +1806,45 @@ def schedule_no_courier_wait(order_id: str) -> None:
         asyncio.create_task(notify_no_courier_wait(order_id))
     except RuntimeError:
         logger.debug("No event loop for no-courier customer notification")
+
+
+async def notify_admin_no_courier_hold(order_id: str) -> None:
+    """Avisa de inmediato que un pedido nuevo quedó retenido sin repartidor."""
+    try:
+        async with async_session() as db:
+            order = await db.get(Order, order_id)
+            if not order or not order.no_courier_hold:
+                return
+            admins = (
+                await db.execute(
+                    select(User).where(
+                        User.is_superuser.is_(True),
+                        User.is_active.is_(True),
+                    )
+                )
+            ).scalars().all()
+            short = str(order.id)[:8].upper()
+            for admin in admins:
+                await send_to_user(
+                    db,
+                    admin.id,
+                    "Pedido sin repartidor",
+                    (
+                        f"Nuevo pedido #{short} sin repartidor disponible. "
+                        "Está retenido; asigna uno o entrégalo tú."
+                    ),
+                    {"type": "no_courier", "order_id": str(order.id)},
+                    "red",
+                )
+    except Exception:
+        logger.exception("No se pudo avisar del pedido retenido sin repartidor")
+
+
+def schedule_admin_no_courier_hold(order_id: str) -> None:
+    try:
+        asyncio.create_task(notify_admin_no_courier_hold(order_id))
+    except RuntimeError:
+        logger.debug("No event loop for no-courier hold notification")
 
 
 async def notify_admin_no_courier(order_id: str, minutes: int) -> None:

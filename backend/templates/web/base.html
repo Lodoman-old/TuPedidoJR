@@ -1330,7 +1330,13 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         let perm = await Push.checkPermissions();
         if (perm.receive !== 'granted') perm = await Push.requestPermissions();
         info.perm = perm;
-        if (perm.receive !== 'granted') { await capLog('push: permiso denegado', JSON.stringify(info)); return; }
+        if (perm.receive !== 'granted') {
+          localStorage.setItem('tupedidojr_push_denied', '1');
+          localStorage.removeItem('tupedidojr_push_enabled');
+          window.dispatchEvent(new Event('push-status-changed'));
+          await capLog('push: permiso denegado', JSON.stringify(info));
+          return;
+        }
         Push.addListener('registration', async (t) => {
           const token = sessionStorage.getItem('token');
           try {
@@ -1339,6 +1345,9 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
               headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
               body: JSON.stringify({ token: t.value, platform: 'android', device_label: 'App Android' })
             });
+            localStorage.setItem('tupedidojr_push_enabled', '1');
+            localStorage.removeItem('tupedidojr_push_denied');
+            window.dispatchEvent(new Event('push-status-changed'));
             await capLog('push: token registrado', String(t.value).slice(0, 16));
           } catch (e) {
             await capLog('push: error al guardar token', String(e));
@@ -1389,6 +1398,9 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
           window.location.href = target;
         });
         await Push.register();
+        localStorage.setItem('tupedidojr_push_enabled', '1');
+        localStorage.removeItem('tupedidojr_push_denied');
+        window.dispatchEvent(new Event('push-status-changed'));
         await capLog('push: register llamado', JSON.stringify(info));
       } catch (e) {
         await capLog('push: excepcion', String(e) + ' ' + JSON.stringify(info));

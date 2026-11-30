@@ -321,3 +321,85 @@ async def test_returning_guest_resumes_history_by_phone(
     assert me.status_code == 200
     assert me.json()["id"] == first_id
     assert me.json()["name"] == "Invitado Primero"
+
+
+async def test_guest_registers_with_same_phone_keeps_history(
+    client: AsyncClient, db_session
+):
+    owner = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Owner Merge",
+            "email": "guest-merge-owner@test.com",
+            "password": "pass1234",
+        },
+    )
+    restaurant, item = await _seed_restaurant(
+        db_session, owner.json()["access_token"]
+    )
+    guest_token = await _guest_token(client)
+    phone = "4121234566"
+    await client.patch(
+        "/api/v1/auth/guest/profile",
+        json={"name": "Invitado Merge", "phone": phone},
+        headers=_headers(guest_token),
+    )
+    start = await client.post(
+        "/api/v1/verification/whatsapp/start",
+        json={"phone": phone},
+        headers=_headers(guest_token),
+    )
+    assert start.status_code == 202
+    record = await db_session.scalar(
+        select(PhoneVerification)
+        .where(PhoneVerification.phone == phone)
+        .order_by(PhoneVerification.created_at.desc())
+    )
+    confirm = await client.post(
+        "/api/v1/verification/whatsapp/confirm",
+        json={"phone": phone, "code": record.code_plain},
+        headers=_headers(guest_token),
+    )
+    assert confirm.status_code == 200, confirm.text
+
+    created = await client.post(
+        "/api/v1/orders",
+        json={
+            "restaurant_id": str(restaurant.id),
+            "items": [{"menu_item_id": str(item.id), "quantity": 1}],
+            "delivery_address": "Calle Principal 123",
+            "delivery_location": {"lat": 19.44, "lng": -99.14},
+        },
+        headers=_headers(guest_token),
+    )
+    assert created.status_code == 201, created.text
+    guest = await db_session.scalar(
+        select(User).where(User.email.like("invitado+%@guest.tupedidojr.com"))
+        .order_by(User.created_at.desc())
+    )
+    guest_id = guest.id
+    order_id = uuid.UUID(created.json()["id"])
+
+    registered = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Cliente Merge",
+            "email": "guest-merge@test.com",
+            "phone": phone,
+            "password": "pass1234",
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    data = registered.json()
+    assert data["is_guest"] is False
+    assert data["phone_verified"] is True
+
+    me = await client.get(
+        "/api/v1/auth/me", headers=_headers(data["access_token"])
+    )
+    assert me.status_code == 200
+    assert me.json()["id"] == str(guest_id)
+    assert me.json()["is_guest"] is False
+
+    order = await db_session.get(Order, order_id)
+    assert order.user_id == guest_id

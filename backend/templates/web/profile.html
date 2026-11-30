@@ -128,7 +128,10 @@
         <div class="card p-3 mb-3 border-success">
           <h6><i class="bi bi-bell"></i> Notificaciones</h6>
           <p class="small text-muted mb-2">Recibe avisos cuando tu pedido cambie de estado o cuando el repartidor vaya en camino.</p>
-          <div><button class="btn btn-success btn-sm" onclick="activatePushProfile()"><i class="bi bi-bell"></i> Activar notificaciones</button></div>
+          <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+            <span id="pushStatusBadge" class="badge bg-secondary">Revisando…</span>
+            <button class="btn btn-success btn-sm d-none" id="pushActivateBtn" onclick="activatePushProfile()"><i class="bi bi-bell"></i> Activar notificaciones</button>
+          </div>
           <div id="profilePushMsg" class="small mt-2"></div>
         </div>
         <div class="card p-3 mb-3">
@@ -201,6 +204,7 @@
       content.innerHTML = html;
       attachAddressEvents(addresses);
       attachBioToggle();
+      renderPushStatus();
     } catch (ex) { loading.classList.add('d-none'); showToast(ex.message, 'danger'); }
   }
 
@@ -551,6 +555,53 @@
     });
   }
 
+  function renderPushStatus() {
+    const badge = document.getElementById('pushStatusBadge');
+    const btn = document.getElementById('pushActivateBtn');
+    if (!badge || !btn) return;
+    const native = !!(window.__CAP || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
+    if (native) {
+      if (localStorage.getItem('tupedidojr_push_denied') === '1') {
+        badge.className = 'badge bg-danger';
+        badge.textContent = 'Bloqueadas en Ajustes de Android';
+      } else {
+        badge.className = 'badge bg-success';
+        badge.textContent = 'Activadas en la app';
+      }
+      btn.classList.add('d-none');
+      return;
+    }
+    const supported = 'Notification' in window;
+    const granted = supported && Notification.permission === 'granted';
+    const isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const standalone = window.navigator.standalone === true
+      || window.matchMedia('(display-mode: standalone)').matches;
+    if (granted && (!isiOS || standalone)) {
+      badge.className = 'badge bg-success';
+      badge.textContent = 'Activadas en este dispositivo';
+      btn.classList.add('d-none');
+      return;
+    }
+    if (isiOS && !standalone) {
+      badge.className = 'badge bg-warning text-dark';
+      badge.textContent = 'Abre desde pantalla de inicio';
+      btn.classList.remove('d-none');
+      btn.innerHTML = '<i class="bi bi-phone"></i> Cómo activarlas';
+      return;
+    }
+    if (supported && Notification.permission === 'denied') {
+      badge.className = 'badge bg-danger';
+      badge.textContent = 'Bloqueadas en este navegador';
+      btn.classList.remove('d-none');
+      btn.innerHTML = '<i class="bi bi-gear"></i> Cómo activarlas';
+      return;
+    }
+    badge.className = 'badge bg-secondary';
+    badge.textContent = 'Sin activar';
+    btn.classList.remove('d-none');
+    btn.innerHTML = '<i class="bi bi-bell"></i> Activar notificaciones';
+  }
+
   async function activatePushProfile() {
     const msg = document.getElementById('profilePushMsg');
     msg.className = 'small text-muted';
@@ -568,6 +619,8 @@
   }
 
   loadProfile();
+  window.addEventListener('push-status-changed', renderPushStatus);
+  setTimeout(renderPushStatus, 1500);
 </script>
 {% endblock %}
 

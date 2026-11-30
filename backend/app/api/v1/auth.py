@@ -69,6 +69,29 @@ def _token_response(user: User) -> TokenResponse:
     )
 
 
+async def _verified_guest_by_phone(
+    db: AsyncSession, phone: str | None
+) -> User | None:
+    """Encuentra un único invitado con ese teléfono ya verificado."""
+    normalized = normalize_phone(phone)
+    if len(normalized) != 10:
+        return None
+    rows = await db.execute(
+        select(User).where(
+            User.is_guest.is_(True),
+            User.is_active.is_(True),
+            User.phone_verified.is_(True),
+            User.phone.is_not(None),
+        )
+    )
+    matches = [
+        user
+        for user in rows.scalars().all()
+        if normalize_phone(user.phone) == normalized
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _check_second_factor(user: User, code: str) -> tuple[bool, bool]:
     """Devuelve (válido, usó_código_de_recuperación)."""
     return totp_service.check_second_factor(user, code)
@@ -85,7 +108,8 @@ async def register(
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email ya registrado")
-    duplicate_phone = (await phone_in_use(db, body.phone)) is not None
+    phone_owner = await phone_in_use(db, body.phone)
+    duplicate_phone = phone_owner is not None
     suggestion = email_typo_suggestion(body.email)
     if suggestion:
         raise HTTPException(
@@ -105,6 +129,33 @@ async def register(
         if not referrer:
             raise HTTPException(status_code=400, detail="Código de referido inválido")
         referred_by = referrer.id
+
+    guest = await _verified_guest_by_phone(db, body.phone)
+    if guest is not None and (
+        phone_owner is None or phone_owner.id == guest.id
+    ):
+        # El invitado ya compró y verificó su teléfono: se convierte en cuenta
+        # registrada conservando pedidos, carrito e historial.
+        guest.name = body.name
+        guest.email = body.email
+        guest.password_hash = hash_password(body.password)
+        guest.is_guest = False
+        guest.email_verified = False
+        guest.email_verified_at = None
+        if body.address:
+            guest.address = body.address
+        if referred_by:
+            guest.referred_by = referred_by
+        if not guest.referral_code:
+            guest.referral_code = uuid.uuid4().hex[:8].upper()
+        await db.commit()
+        await db.refresh(guest)
+        await touch_last_seen(db, guest, force=True)
+        try:
+            await email_verification_service.send_verification(db, guest)
+        except Exception:
+            pass
+        return _token_response(guest)
 
     user = User(
         name=body.name,
@@ -130,12 +181,7 @@ async def register(
         # El registro no debe fallar si el correo no está configurado.
         pass
 
-    token = create_access_token(
-        subject=str(user.id),
-        extra={"pv": password_fingerprint(user.password_hash)},
-    )
-    expires_in = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
-    return TokenResponse(access_token=token, expires_in=expires_in, is_superuser=user.is_superuser)
+    return _token_response(user)
 
 
 @router.post("/verify-email")

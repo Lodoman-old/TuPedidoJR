@@ -581,7 +581,7 @@
           <div class="small text-muted mb-1">${group.pricing_mode === 'replace'
             ? 'Elige el tamaño. El precio cambia según tu elección.'
             : (group.pricing_mode === 'max'
-              ? `Elige hasta ${group.max_selections} ingredientes. La pizza se divide en partes iguales.`
+              ? `Elige hasta ${group.max_selections} ingredientes. El precio de ${esc(item.name)} se divide en partes iguales.`
               : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`))}</div>
           ${(group.options || []).map((option, optionIndex) => `
             <div class="form-check">
@@ -703,7 +703,7 @@
       const preview = el.querySelector('#divisionPreview');
       if (preview) {
         preview.classList.toggle('d-none', !parts.length);
-        preview.textContent = parts.length ? `División de la pizza: ${parts.join(' | ')}` : '';
+        preview.textContent = parts.length ? `División de ${item.name}: ${parts.join(' | ')}` : '';
       }
     };
     el.querySelectorAll('.option-choice').forEach(input => input.addEventListener('change', updatePrice));

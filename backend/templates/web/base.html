@@ -612,6 +612,9 @@ async function listMyRestaurants() {
 async function createMenuCategory(restaurantId, name) {
   return await apiRequest('POST', `/restaurants/${restaurantId}/categories`, { name });
 }
+async function updateMenuCategory(restaurantId, categoryId, name) {
+  return await apiRequest('PATCH', `/restaurants/${restaurantId}/categories/${categoryId}`, { name });
+}
 async function createMenuItem(restaurantId, name, price, description, categoryId) {
   const data = { name, price, description: description || null };
   if (categoryId) data.category_id = categoryId;

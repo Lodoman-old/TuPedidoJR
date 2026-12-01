@@ -628,6 +628,30 @@ async def create_menu_category(
     return cat
 
 
+@router.patch("/{restaurant_id}/categories/{category_id}", response_model=MenuCategoryOut)
+async def update_menu_category(
+    restaurant_id: str,
+    category_id: str,
+    body: CategoryCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    category = await db.get(MenuCategory, category_id)
+    if not category or str(category.restaurant_id) != str(restaurant.id):
+        raise HTTPException(status_code=404, detail="Categoría no encontrada")
+    category.name = body.name.strip()
+    await db.commit()
+    await db.refresh(category)
+    return category
+
+
 @router.post("/{restaurant_id}/logo")
 async def upload_restaurant_logo(
     restaurant_id: str,

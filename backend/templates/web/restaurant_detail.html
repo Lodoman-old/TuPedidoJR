@@ -66,6 +66,14 @@
     }[c]));
   }
 
+  function normalizeMenuSearch(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
   function customerPrice(base) {
     const value = Number(base || 0);
     return roundHalfDown(value * (1 + commissionRate / 100));
@@ -461,29 +469,51 @@
         return;
       }
 
-      container.innerHTML = '';
+      container.innerHTML = `
+        <div class="card p-2 mb-3">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text"><i class="bi bi-search"></i></span>
+            <input type="search" id="menuSearch" class="form-control" placeholder="Buscar platillo o producto..." autocomplete="off">
+          </div>
+        </div>
+        <div id="menuSections"></div>`;
+      const searchInput = document.getElementById('menuSearch');
+      const sectionsBox = document.getElementById('menuSections');
       const cats = {};
       (r.categories || []).forEach(c => { cats[c.id] = c.name; });
-      const categorized = {};
-      (r.menu || []).forEach(item => {
-        const key = item.category_id || 'sin-categoria';
-        if (!categorized[key]) categorized[key] = { name: cats[key] || 'General', items: [] };
-        categorized[key].items.push(item);
-      });
 
-      Object.entries(categorized).forEach(([catId, cat]) => {
-        const sec = document.createElement('div');
-        sec.className = 'card p-3 mb-3';
-        sec.innerHTML = `<h6 class="mb-2">${esc(cat.name)}</h6>
-          <div class="menu-list">${cat.items.map(menuItemCard).join('')}</div>`;
-        container.appendChild(sec);
-      });
-
-      attachQuantityEvents(container);
-      attachItemImageEvents(container);
-      attachImageLightbox(container);
-      attachAvailabilityEvents(container);
-      attachCustomizeEvents(container);
+      const renderSections = () => {
+        const term = normalizeMenuSearch(searchInput.value);
+        const filtered = (r.menu || []).filter(item => {
+          if (!term) return true;
+          return [item.name, item.description, cats[item.category_id]]
+            .some(value => normalizeMenuSearch(value).includes(term));
+        });
+        const categorized = {};
+        filtered.forEach(item => {
+          const key = item.category_id || 'sin-categoria';
+          if (!categorized[key]) categorized[key] = { name: cats[key] || 'General', items: [] };
+          categorized[key].items.push(item);
+        });
+        const sections = Object.entries(categorized).map(([catId, cat]) => `
+          <div class="card p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+              <h6 class="mb-0">${esc(cat.name)}</h6>
+              ${isOwner && catId !== 'sin-categoria'
+                ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="showEditCategory('${catId}')" title="Editar categoría"><i class="bi bi-pencil"></i></button>`
+                : ''}
+            </div>
+            <div class="menu-list">${cat.items.map(menuItemCard).join('')}</div>
+          </div>`).join('');
+        sectionsBox.innerHTML = sections || `<div class="card p-4 text-center text-muted">No encontramos platillos con “${esc(searchInput.value.trim())}”.</div>`;
+        attachQuantityEvents(container);
+        attachItemImageEvents(container);
+        attachImageLightbox(container);
+        attachAvailabilityEvents(container);
+        attachCustomizeEvents(container);
+      };
+      searchInput.addEventListener('input', renderSections);
+      renderSections();
       updateCartBadge();
     } catch (ex) {
       loading.classList.add('d-none');
@@ -864,6 +894,27 @@
   }
 
   // ===== Categorías y platillos =====
+  function showEditCategory(categoryId) {
+    const category = (restaurantData?.categories || []).find(
+      c => String(c.id) === String(categoryId)
+    );
+    if (!category) return;
+    openFormModal({
+      title: 'Editar categoría',
+      body: `
+        <label class="form-label small mb-1">Nombre de la categoría</label>
+        <input type="text" id="catName" class="form-control" maxlength="100" value="${esc(category.name || '')}">`,
+      saveLabel: 'Guardar cambios',
+      onSave: async (el) => {
+        const name = el.querySelector('#catName').value.trim();
+        if (!name) { showToast('Ingresa un nombre', 'warning'); return false; }
+        await updateMenuCategory(RID, categoryId, name);
+        showToast('Categoría actualizada');
+        loadMenu();
+      },
+    });
+  }
+
   function showAddCategory() {
     openFormModal({
       title: 'Nueva categoría',

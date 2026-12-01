@@ -146,6 +146,33 @@ class TestGetRestaurant:
         assert resp.status_code == 404
 
 
+class TestMenuCategories:
+    async def test_owner_can_rename_category(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        category = detail.json()["categories"][0]
+        resp = await client.patch(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/categories/{category['id']}",
+            json={"name": "Tacos corregidos"},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["name"] == "Tacos corregidos"
+
+    async def test_non_owner_cannot_rename_category(
+        self, client: AsyncClient, seeded_restaurant, other_token,
+    ):
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        category = detail.json()["categories"][0]
+        resp = await client.patch(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/categories/{category['id']}",
+            json={"name": "Nombre ajeno"},
+            headers={"Authorization": f"Bearer {other_token}"},
+        )
+        assert resp.status_code == 403
+
+
 class TestCreateMenuItem:
     async def test_create_as_owner(self, client: AsyncClient, seeded_restaurant, owner_token):
         resp = await client.post(

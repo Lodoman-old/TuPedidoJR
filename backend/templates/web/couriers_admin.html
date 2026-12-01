@@ -7,7 +7,7 @@
 <div class="d-flex justify-content-between align-items-start mb-2 flex-wrap gap-2">
   <div>
     <h4 class="m-0"><i class="bi bi-bicycle"></i> Repartidores</h4>
-    <small class="text-muted">Mapa en vivo y acceso al listado completo.</small>
+    <small class="text-muted">Mapa en vivo y acceso al listado completo. Los puntos grises indican más de 2 minutos sin señal.</small>
   </div>
   <div class="d-flex gap-2 flex-wrap">
     <button class="btn btn-success btn-sm" onclick="openCourierModal()">
@@ -235,11 +235,20 @@
     } catch (e) { /* radio no disponible */ }
   }
 
+  function signalAgeMinutes(c) {
+    if (!c.updated_at) return null;
+    const t = new Date(c.updated_at).getTime();
+    if (!Number.isFinite(t)) return null;
+    return Math.max(0, (Date.now() - t) / 60000);
+  }
+
   function statusInfo(c) {
     if (!c.is_active) return { color: '#6c757d', label: 'Inactivo' };
+    if (!c.lat || !c.lng) return { color: '#adb5bd', label: 'Sin ubicación' };
+    const age = signalAgeMinutes(c);
+    if (age != null && age >= 2) return { color: '#6c757d', label: 'Sin señal' };
     if (c.current_order_id) return { color: '#fd7e14', label: 'En reparto' };
     if (!c.is_available) return { color: '#6c757d', label: 'No disponible' };
-    if (!c.lat || !c.lng) return { color: '#adb5bd', label: 'Sin ubicación' };
     return { color: '#198754', label: 'Disponible' };
   }
 
@@ -266,10 +275,16 @@
     couriers.forEach(c => {
       if (!c.lat || !c.lng) return;
       const info = statusInfo(c);
+      const age = signalAgeMinutes(c);
+      const ageLabel = age == null ? '' : (age < 1 ? 'hace menos de 1 min' : `hace ${Math.round(age)} min`);
+      const stale = age != null && age >= 2;
       points.push([c.lat, c.lng]);
       const popup = `<strong>${esc(c.name)}</strong><br>${info.label}<br>
         ${c.phone ? esc(c.phone) + '<br>' : ''}
-        ${c.updated_at ? 'Última señal: ' + new Date(c.updated_at).toLocaleString() : ''}`;
+        ${c.updated_at
+          ? 'Última señal: ' + new Date(c.updated_at).toLocaleString() + (ageLabel ? ` (${ageLabel})` : '')
+          : 'Sin señal registrada'}
+        ${stale ? '<br><span style="color:#dc3545">Ubicación desactualizada</span>' : ''}`;
       if (!markers[c.id]) {
         markers[c.id] = L.circleMarker([c.lat, c.lng], {
           radius: 9, color: '#fff', weight: 2, fillColor: info.color, fillOpacity: 1,

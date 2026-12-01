@@ -355,11 +355,15 @@ async function toggleAvailability() {
 }
 
 // ===== Ubicación del dispositivo =====
+function gpsIntervalMs() {
+  return (dpProfile && dpProfile.current_order_id) ? 20000 : 60000;
+}
+
 function startGps() {
   if (!navigator.geolocation || gpsWatchId != null) return;
   gpsWatchId = navigator.geolocation.watchPosition(
     (pos) => {
-      const { latitude, longitude, speed } = pos.coords;
+      const { latitude, longitude, speed, accuracy } = pos.coords;
       gpsCoords = { lat: latitude, lng: longitude };
       if (document.getElementById('tab-available')?.classList.contains('active')) {
         loadAvailable(true);
@@ -367,23 +371,22 @@ function startGps() {
       // El servicio nativo ya reporta al servidor; aquí solo se usa para distancias.
       if (window.courierTrackingActive && window.courierTrackingActive()) return;
 
+      // Evita enviar ubicaciones aproximadas por antena/Wi-Fi.
+      if (accuracy != null && accuracy > 120) return;
+
       const now = Date.now();
-      const moved = (gpsLastLat == null || gpsLastLng == null)
-        ? 999
-        : Math.abs(latitude - gpsLastLat) + Math.abs(longitude - gpsLastLng);
-      if (now - gpsLastSent > 10000 || moved > 0.0002) {
-        gpsLastSent = now;
-        gpsLastLat = latitude;
-        gpsLastLng = longitude;
-        apiRequest('PATCH', '/delivery/location', {
-          lat: latitude,
-          lng: longitude,
-          speed_kmh: speed != null ? Math.round(speed * 3.6) : null,
-        }).catch(() => {});
-      }
+      if (gpsLastSent && now - gpsLastSent < gpsIntervalMs()) return;
+      gpsLastSent = now;
+      gpsLastLat = latitude;
+      gpsLastLng = longitude;
+      apiRequest('PATCH', '/delivery/location', {
+        lat: latitude,
+        lng: longitude,
+        speed_kmh: speed != null ? Math.round(speed * 3.6) : null,
+      }).catch(() => {});
     },
     () => { /* el permiso se avisa al activar disponibilidad */ },
-    { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: 30000, timeout: 20000 }
   );
 }
 

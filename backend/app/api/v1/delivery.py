@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -430,6 +430,7 @@ async def fail_order(
 @router.patch("/location", status_code=status.HTTP_204_NO_CONTENT)
 async def update_location(
     body: LocationUpdate,
+    response: Response,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -469,6 +470,8 @@ async def update_location(
             order.arrival_notified = True
             await db.commit()
             schedule_arrival(str(order.id))
+
+    response.headers["X-Courier-Active-Order"] = "1" if dp.current_order_id else "0"
 
 
 async def _get_dp(current_user, db):

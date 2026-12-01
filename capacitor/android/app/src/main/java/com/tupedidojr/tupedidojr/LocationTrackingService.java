@@ -22,6 +22,7 @@ import androidx.core.app.ServiceCompat;
 
 import org.json.JSONObject;
 
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -43,15 +44,17 @@ public class LocationTrackingService extends Service implements LocationListener
 
     private static final String CHANNEL_ID = "courier_location";
     private static final int NOTIFICATION_ID = 7401;
+    private static final long ACTIVE_INTERVAL_MS = 20000L;
+    private static final long IDLE_INTERVAL_MS = 60000L;
+    private static final float MAX_ACCURACY_M = 120f;
     private static volatile boolean running = false;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
     private String token;
     private String baseUrl;
-    private long lastSent = 0L;
-    private double lastLat = 0d;
-    private double lastLng = 0d;
+    private volatile boolean activeOrder = false;
+    private volatile long lastSent = 0L;
 
     public static boolean isRunning() {
         return running;
@@ -94,17 +97,15 @@ public class LocationTrackingService extends Service implements LocationListener
             locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         }
         try {
+            // Solo GPS: evita que una ubicación aproximada por antena/Wi-Fi
+            // reemplace la posición real del repartidor.
             locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER, 15000L, 20f, this, Looper.getMainLooper()
-            );
-            locationManager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER, 30000L, 30f, this, Looper.getMainLooper()
+                    LocationManager.GPS_PROVIDER, 10000L, 0f, this, Looper.getMainLooper()
             );
             Location last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-            if (last == null) {
-                last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            if (last != null && System.currentTimeMillis() - last.getTime() <= 60000L) {
+                onLocationChanged(last);
             }
-            if (last != null) onLocationChanged(last);
         } catch (SecurityException | IllegalArgumentException ignored) {
             stopSelf();
         }
@@ -112,16 +113,17 @@ public class LocationTrackingService extends Service implements LocationListener
 
     @Override
     public void onLocationChanged(Location location) {
+        if (location == null) return;
+        if (LocationManager.NETWORK_PROVIDER.equals(location.getProvider())) return;
+        if (location.hasAccuracy() && location.getAccuracy() > MAX_ACCURACY_M) return;
+
         long now = System.currentTimeMillis();
-        boolean moved = lastLat == 0d
-                || Math.abs(location.getLatitude() - lastLat) + Math.abs(location.getLongitude() - lastLng) > 0.0002;
-        if (now - lastSent < 10000L && !moved) return;
+        long interval = activeOrder ? ACTIVE_INTERVAL_MS : IDLE_INTERVAL_MS;
+        if (lastSent != 0L && now - lastSent < interval) return;
 
         lastSent = now;
-        lastLat = location.getLatitude();
-        lastLng = location.getLongitude();
-        final double lat = lastLat;
-        final double lng = lastLng;
+        final double lat = location.getLatitude();
+        final double lng = location.getLongitude();
         final float speed = location.hasSpeed() ? location.getSpeed() : -1f;
         executor.execute(() -> sendLocation(lat, lng, speed));
     }
@@ -135,8 +137,10 @@ public class LocationTrackingService extends Service implements LocationListener
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
             connection.setDoOutput(true);
+            connection.setUseCaches(false);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Connection", "keep-alive");
 
             JSONObject body = new JSONObject();
             body.put("lat", lat);
@@ -146,13 +150,31 @@ public class LocationTrackingService extends Service implements LocationListener
             }
 
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(bytes.length);
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(bytes);
             }
-            connection.getResponseCode();
+            int code = connection.getResponseCode();
+            if (code >= 200 && code < 300) {
+                String active = connection.getHeaderField("X-Courier-Active-Order");
+                if ("1".equals(active)) {
+                    if (!activeOrder) {
+                        activeOrder = true;
+                        lastSent = 0L;
+                    }
+                } else if ("0".equals(active)) {
+                    activeOrder = false;
+                }
+                // Consumir y cerrar el stream permite reutilizar la conexión
+                // TLS y evitar un handshake nuevo en cada envío.
+                InputStream stream = connection.getInputStream();
+                if (stream != null) stream.close();
+            } else {
+                InputStream error = connection.getErrorStream();
+                if (error != null) error.close();
+            }
         } catch (Exception ignored) {
             // Si falla la red se reintenta en la siguiente actualización.
-        } finally {
             if (connection != null) connection.disconnect();
         }
     }

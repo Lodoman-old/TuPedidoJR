@@ -392,6 +392,7 @@ class TestUpdateLocation:
             headers={"Authorization": f"Bearer {delivery_token}"},
         )
         assert resp.status_code == 204
+        assert resp.headers.get("X-Courier-Active-Order") in ("0", "1")
 
     async def test_update_as_normal_user(self, client: AsyncClient, user_token):
         resp = await client.patch(

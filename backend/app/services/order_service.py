@@ -77,21 +77,41 @@ async def resolve_item_options(db: AsyncSession, menu_item, option_ids: list[str
             )
         if group.selection_type == "single" and len(chosen) > 1:
             raise ValueError(f"Solo puedes elegir una opción en '{group.name}'")
+        if (
+            group.selection_type == "multiple"
+            and len(chosen) == 1
+            and not chosen[0].can_be_alone
+        ):
+            raise ValueError(
+                f"'{chosen[0].name}' no puede pedirse solo en '{group.name}'. "
+                "Elige al menos dos opciones."
+            )
 
     unit_price = Decimal(menu_item.price or 0)
+    replace_price = None
+    for group in groups:
+        chosen = by_group.get(str(group.id), [])
+        if group.pricing_mode != "replace" or not chosen:
+            continue
+        price = max(Decimal(option.price_delta or 0) for option in chosen)
+        replace_price = price if replace_price is None else max(replace_price, price)
+    if replace_price is not None:
+        unit_price = replace_price
+
     selected = []
     for group in groups:
         chosen = by_group.get(str(group.id), [])
         if not chosen:
             continue
         is_max = group.pricing_mode == "max"
+        is_replace = group.pricing_mode == "replace"
         portion = (Decimal("1") / Decimal(len(chosen))) if is_max else Decimal("1")
         if is_max:
             unit_price = max(
                 unit_price,
                 max(Decimal(option.price_delta or 0) for option in chosen),
             )
-        else:
+        elif not is_replace:
             unit_price += sum(
                 (Decimal(option.price_delta or 0) for option in chosen),
                 Decimal("0"),
@@ -101,9 +121,14 @@ async def resolve_item_options(db: AsyncSession, menu_item, option_ids: list[str
                 "option_id": str(option.id),
                 "group_name": group.name,
                 "name": option.name,
-                "price_delta": Decimal(option.price_delta or 0),
+                "price_delta": (
+                    Decimal("0") if is_replace
+                    else Decimal(option.price_delta or 0)
+                ),
                 "portion": portion,
             })
+    if unit_price <= 0:
+        raise ValueError("Este producto no tiene un precio configurado")
     return unit_price, selected
 
 

@@ -223,7 +223,7 @@ class TestUpdateMenuItem:
         )
         assert resp.status_code == 404
 
-    async def test_update_invalid_price(
+    async def test_update_zero_price_allowed_for_size_based_items(
         self, client: AsyncClient, seeded_restaurant, owner_token,
     ):
         item = await self._first_item(client, seeded_restaurant)
@@ -232,7 +232,15 @@ class TestUpdateMenuItem:
             json={"price": 0},
             headers={"Authorization": f"Bearer {owner_token}"},
         )
-        assert resp.status_code == 422
+        assert resp.status_code == 200
+        assert float(resp.json()["price"]) == 0.0
+
+        negative = await client.patch(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/{item['id']}",
+            json={"price": -1},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert negative.status_code == 422
 
 
 class TestRestaurantLocation:

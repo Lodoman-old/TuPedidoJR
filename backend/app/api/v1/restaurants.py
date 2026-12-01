@@ -803,7 +803,18 @@ async def update_menu_item_options(
     for group_data in body.groups:
         selection_type = group_data.selection_type
         max_selections = 1 if selection_type == "single" else group_data.max_selections
-        min_selections = max(group_data.min_selections, 1 if group_data.is_required else 0)
+        is_required = group_data.is_required
+        min_selections = max(group_data.min_selections, 1 if is_required else 0)
+        if group_data.pricing_mode == "replace":
+            selection_type = "single"
+            max_selections = 1
+            is_required = True
+            min_selections = 1
+            if not any(Decimal(option.price_delta or 0) > 0 for option in group_data.options):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"'{group_data.name}': agrega al menos un precio",
+                )
         if min_selections > max_selections:
             raise HTTPException(
                 status_code=400,
@@ -814,7 +825,7 @@ async def update_menu_item_options(
             name=group_data.name,
             selection_type=selection_type,
             pricing_mode=group_data.pricing_mode,
-            is_required=group_data.is_required,
+            is_required=is_required,
             min_selections=min_selections,
             max_selections=max_selections,
             sort_order=group_data.sort_order,
@@ -827,6 +838,7 @@ async def update_menu_item_options(
                 name=option_data.name,
                 price_delta=option_data.price_delta,
                 is_available=option_data.is_available,
+                can_be_alone=option_data.can_be_alone,
                 sort_order=option_data.sort_order,
             ))
 

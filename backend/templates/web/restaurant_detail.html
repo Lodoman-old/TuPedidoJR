@@ -75,6 +75,20 @@
     return isOwner ? Number(item.price) : customerPrice(item.price);
   }
 
+  function replaceGroupOptions(item) {
+    const group = (item.option_groups || []).find(g => g.pricing_mode === 'replace');
+    return group ? (group.options || []).filter(o => o.is_available !== false) : [];
+  }
+
+  function menuPriceLabel(item) {
+    const options = replaceGroupOptions(item);
+    if (options.length) {
+      const min = Math.min(...options.map(o => Number(o.price_delta || 0)));
+      return `Desde ${money0(isOwner ? min : customerPrice(min))}`;
+    }
+    return money0(menuPrice(item));
+  }
+
   function cartQty(itemId) {
     const item = getCart().find(i => i.menu_item_id === String(itemId));
     return item ? item.quantity : 0;
@@ -144,7 +158,7 @@
         <div class="min-w-0">
           <strong>${esc(item.name)}</strong>
           <p class="mb-0 text-muted small">${esc(item.description || '')}</p>
-          <small class="text-muted">${money0(menuPrice(item))}</small>
+          <small class="text-muted">${menuPriceLabel(item)}</small>
         </div>
       </div>
       <div class="text-end menu-item-actions">${ownerActions}</div>
@@ -564,9 +578,11 @@
              data-type="${group.selection_type}" data-min="${group.min_selections}"
              data-max="${group.max_selections}" data-required="${group.is_required}">
           <strong>${esc(group.name)} ${group.is_required ? '<span class="text-danger">*</span>' : ''}</strong>
-          <div class="small text-muted mb-1">${group.pricing_mode === 'max'
-            ? `Elige hasta ${group.max_selections} ingredientes. La pizza se divide en partes iguales.`
-            : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`)}</div>
+          <div class="small text-muted mb-1">${group.pricing_mode === 'replace'
+            ? 'Elige el tamaño. El precio cambia según tu elección.'
+            : (group.pricing_mode === 'max'
+              ? `Elige hasta ${group.max_selections} ingredientes. La pizza se divide en partes iguales.`
+              : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`))}</div>
           ${(group.options || []).map((option, optionIndex) => `
             <div class="form-check">
               <input class="form-check-input option-choice" type="${group.selection_type === 'single' ? 'radio' : 'checkbox'}"
@@ -574,13 +590,16 @@
                      data-name="${esc(group.name + ': ' + option.name)}"
                      data-group-name="${esc(group.name)}"
                      data-price="${option.price_delta}"
-                     ${group.pricing_mode === 'max' && group.is_required && optionIndex === 0 ? 'checked' : ''}
+                     data-can-alone="${option.can_be_alone !== false}"
+                     ${(group.pricing_mode === 'max' || group.pricing_mode === 'replace') && group.is_required && optionIndex === 0 && option.is_available && option.can_be_alone !== false ? 'checked' : ''}
                      ${option.is_available ? '' : 'disabled'}>
               <label class="form-check-label ${option.is_available ? '' : 'text-muted'}">
                 ${esc(option.name)}
-                ${group.pricing_mode === 'max'
-                  ? ` ${money0(customerPrice(option.price_delta))} completo`
-                  : (parseFloat(option.price_delta) > 0 ? ` +${money0(customerPrice(option.price_delta))}` : '')}
+                ${group.pricing_mode === 'replace'
+                  ? ` ${money0(customerPrice(option.price_delta))}`
+                  : (group.pricing_mode === 'max'
+                    ? ` ${money0(customerPrice(option.price_delta))} completo`
+                    : (parseFloat(option.price_delta) > 0 ? ` +${money0(customerPrice(option.price_delta))}` : ''))}
                 ${option.is_available ? '' : ' (agotado)'}
               </label>
             </div>`).join('')}
@@ -589,16 +608,31 @@
       <div class="fw-bold fs-5">Precio unitario: <span id="customPrice">${money0(customerPrice(item.price))}</span></div>`;
     function readSelection(modalEl) {
       const selected = [...modalEl.querySelectorAll('.option-choice:checked')];
-      let unit = parseFloat(item.price);
+      const groupEls = [...modalEl.querySelectorAll('.option-group')];
+      let unit = parseFloat(item.price || 0);
+      let replacement = null;
+      for (const groupEl of groupEls) {
+        if (groupEl.dataset.pricing !== 'replace') continue;
+        const chosen = selected.filter(input => input.name === `group_${groupEl.dataset.group}`);
+        if (!chosen.length) continue;
+        const price = Math.max(...chosen.map(input => parseFloat(input.dataset.price || 0)));
+        replacement = replacement == null ? price : Math.max(replacement, price);
+      }
+      if (replacement != null) unit = replacement;
       const names = [];
       const ids = [];
-      for (const groupEl of modalEl.querySelectorAll('.option-group')) {
+      for (const groupEl of groupEls) {
         const chosen = selected.filter(input => input.name === `group_${groupEl.dataset.group}`);
         if (!chosen.length) continue;
         if (groupEl.dataset.pricing === 'max') {
           unit = Math.max(unit, ...chosen.map(input => parseFloat(input.dataset.price || 0)));
           chosen.forEach(input => {
             names.push(`${input.dataset.name} (1/${chosen.length})`);
+            ids.push(input.value);
+          });
+        } else if (groupEl.dataset.pricing === 'replace') {
+          chosen.forEach(input => {
+            names.push(input.dataset.name);
             ids.push(input.value);
           });
         } else {
@@ -632,6 +666,10 @@
           }
           if (chosen.length < min || chosen.length > max) {
             showToast(`Revisa las opciones de ${groupEl.querySelector('strong').textContent.trim()}`, 'warning');
+            return false;
+          }
+          if (groupEl.dataset.type === 'multiple' && chosen.length === 1 && chosen[0].dataset.canAlone === 'false') {
+            showToast(`Ese ingrediente no puede ir solo en ${groupEl.querySelector('strong').textContent.trim()}. Elige al menos dos.`, 'warning');
             return false;
           }
         }
@@ -861,6 +899,7 @@
           <div class="col-6">
             <label class="form-label small mb-1">Precio</label>
             <input type="number" id="itemPrice" class="form-control" min="0" step="0.01" placeholder="0.00">
+            <div class="form-text">Puedes dejarlo en 0 si el precio se define en los tamaños.</div>
           </div>
           <div class="col-6">
             <label class="form-label small mb-1">Categoría</label>
@@ -870,9 +909,10 @@
       onSave: async (el) => {
         const name = el.querySelector('#itemName').value.trim();
         const description = el.querySelector('#itemDesc').value.trim();
-        const price = parseFloat(el.querySelector('#itemPrice').value);
+        const rawPrice = el.querySelector('#itemPrice').value.trim();
+        const price = rawPrice === '' ? 0 : parseFloat(rawPrice);
         const categoryId = el.querySelector('#itemCategory').value || undefined;
-        if (!name || !price || price <= 0) {
+        if (!name || !Number.isFinite(price) || price < 0) {
           showToast('Nombre y precio válido requeridos', 'warning');
           return false;
         }
@@ -905,7 +945,7 @@
           <div class="col-6">
             <label class="form-label small mb-1" for="itemPrice">Precio</label>
             <input type="number" id="itemPrice" class="form-control" min="0" step="0.01" value="${Number(item.price || 0).toFixed(2)}">
-            <div class="form-text">Es tu precio base; la comisión se calcula aparte.</div>
+            <div class="form-text">Es tu precio base; la comisión se calcula aparte. Déjalo en 0 si el precio se define en los tamaños.</div>
           </div>
           <div class="col-6">
             <label class="form-label small mb-1" for="itemCategory">Categoría</label>
@@ -920,9 +960,10 @@
       onSave: async (el) => {
         const name = el.querySelector('#itemName').value.trim();
         const description = el.querySelector('#itemDesc').value.trim();
-        const price = parseFloat(el.querySelector('#itemPrice').value);
+        const rawPrice = el.querySelector('#itemPrice').value.trim();
+        const price = rawPrice === '' ? 0 : parseFloat(rawPrice);
         const categoryId = el.querySelector('#itemCategory').value || null;
-        if (!name || !price || price <= 0) {
+        if (!name || !Number.isFinite(price) || price < 0) {
           showToast('Nombre y precio válido requeridos', 'warning');
           return false;
         }
@@ -1040,6 +1081,7 @@
         name: option.name,
         price_delta: parseFloat(option.price_delta || 0),
         is_available: option.is_available !== false,
+        can_be_alone: option.can_be_alone !== false,
       }));
     });
     openFormModal({
@@ -1064,6 +1106,7 @@
                 name: option.name.trim(),
                 price_delta: Number(option.price_delta || 0),
                 is_available: option.is_available !== false,
+                can_be_alone: option.can_be_alone !== false,
                 sort_order: optionIndex,
               })),
           }));
@@ -1079,6 +1122,10 @@
     const body = document.getElementById('optionEditorBody');
     if (!body) return;
     body.innerHTML = `
+      <div class="alert alert-light border small py-2">
+        Para tamaños con precio propio, usa <strong>Precio final (tamaño)</strong> y deja el precio base del producto en 0.
+        Para ingredientes que no pueden pedirse solos, desmarca <strong>Puede ir solo</strong>.
+      </div>
       ${optionEditorState.map((group, gi) => `
         <div class="border rounded p-2 mb-2">
           <div class="row g-2 align-items-center">
@@ -1088,7 +1135,8 @@
             </div>
             <div class="col-6 col-md-3">
               <select class="form-select form-select-sm" onchange="updateOptionGroup(${gi}, 'pricing_mode', this.value)">
-                <option value="delta" ${group.pricing_mode !== 'max' ? 'selected' : ''}>Precio adicional</option>
+                <option value="delta" ${group.pricing_mode !== 'max' && group.pricing_mode !== 'replace' ? 'selected' : ''}>Precio adicional</option>
+                <option value="replace" ${group.pricing_mode === 'replace' ? 'selected' : ''}>Precio final (tamaño)</option>
                 <option value="max" ${group.pricing_mode === 'max' ? 'selected' : ''}>Ingredientes (precio máximo)</option>
               </select>
             </div>
@@ -1116,20 +1164,33 @@
                        oninput="updateOptionGroup(${gi}, 'max_selections', this.value)">
               </div>` : ''}
           </div>
+          <div class="small text-muted mt-1">
+            ${group.pricing_mode === 'replace'
+              ? 'Escribe el precio completo de cada tamaño. El precio base del producto puede quedar en 0.'
+              : (group.pricing_mode === 'max'
+                ? 'El precio final será el ingrediente más caro de los seleccionados.'
+                : 'El precio de cada opción se suma al precio base del producto.')}
+          </div>
           <div class="mt-2">
             ${(group.options || []).map((option, oi) => `
-              <div class="d-flex gap-2 align-items-center mb-1">
+              <div class="d-flex gap-2 align-items-center flex-wrap mb-1">
                 <input class="form-control form-control-sm" value="${esc(option.name || '')}" placeholder="Opción"
                        oninput="updateOption(${gi}, ${oi}, 'name', this.value)">
                 <div class="input-group input-group-sm" style="max-width:140px">
                   <span class="input-group-text">$</span>
                   <input type="number" step="0.5" min="0" class="form-control" value="${option.price_delta || 0}"
+                         title="${group.pricing_mode === 'replace' ? 'Precio completo del tamaño' : 'Precio adicional'}"
                          oninput="updateOption(${gi}, ${oi}, 'price_delta', this.value)">
                 </div>
                 <label class="form-check small mb-0 text-nowrap">
                   <input class="form-check-input" type="checkbox" ${option.is_available !== false ? 'checked' : ''}
                          onchange="updateOption(${gi}, ${oi}, 'is_available', this.checked)"> Disponible
                 </label>
+                ${group.selection_type === 'multiple' ? `
+                  <label class="form-check small mb-0 text-nowrap">
+                    <input class="form-check-input" type="checkbox" ${option.can_be_alone !== false ? 'checked' : ''}
+                           onchange="updateOption(${gi}, ${oi}, 'can_be_alone', this.checked)"> Puede ir solo
+                  </label>` : ''}
                 <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeOption(${gi}, ${oi})">&times;</button>
               </div>`).join('')}
             <button type="button" class="btn btn-sm btn-outline-secondary mt-1" onclick="addOption(${gi})">+ Opción</button>
@@ -1149,6 +1210,12 @@
       optionEditorState[gi].is_required = true;
       optionEditorState[gi].min_selections = 1;
       optionEditorState[gi].max_selections = 4;
+    }
+    if (field === 'pricing_mode' && value === 'replace') {
+      optionEditorState[gi].selection_type = 'single';
+      optionEditorState[gi].is_required = true;
+      optionEditorState[gi].min_selections = 1;
+      optionEditorState[gi].max_selections = 1;
     }
     if (field === 'selection_type' || field === 'is_required' || field === 'pricing_mode') renderOptionsEditor();
   }
@@ -1174,7 +1241,7 @@
   function addOption(gi) {
     if (!optionEditorState[gi]) return;
     optionEditorState[gi].options = optionEditorState[gi].options || [];
-    optionEditorState[gi].options.push({ name: '', price_delta: 0, is_available: true });
+    optionEditorState[gi].options.push({ name: '', price_delta: 0, is_available: true, can_be_alone: true });
     renderOptionsEditor();
   }
 

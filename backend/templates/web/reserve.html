@@ -362,7 +362,14 @@
   const byId = id => menuItems.find(item => String(item.id) === String(id));
   const qtyOf = id => Number(quantities[id] || 0);
   const hasOptions = item => (item.option_groups || []).length > 0;
-  const unitPrice = item => customizations[item.id]?.unit_price ?? Number(item.price || 0);
+  const replaceGroup = item => (item.option_groups || []).find(g => g.pricing_mode === 'replace');
+  const displayPrice = item => {
+    const prices = (replaceGroup(item)?.options || [])
+      .filter(o => o.is_available !== false)
+      .map(o => Number(o.price_delta || 0));
+    return prices.length ? Math.min(...prices) : Number(item.price || 0);
+  };
+  const unitPrice = item => customizations[item.id]?.unit_price ?? displayPrice(item);
 
   function categoryName(id) {
     const category = (restaurant?.categories || []).find(c => String(c.id) === String(id));
@@ -553,16 +560,31 @@
   function readCustomSelection(modalEl) {
     const item = activeCustomItem;
     const selected = [...modalEl.querySelectorAll('.option-choice:checked')];
+    const groupEls = [...modalEl.querySelectorAll('.option-group')];
     let unit = Number(item?.price || 0);
+    let replacement = null;
+    for (const groupEl of groupEls) {
+      if (groupEl.dataset.pricing !== 'replace') continue;
+      const chosen = selected.filter(input => input.name === `res_group_${groupEl.dataset.group}`);
+      if (!chosen.length) continue;
+      const price = Math.max(...chosen.map(input => Number(input.dataset.price || 0)));
+      replacement = replacement == null ? price : Math.max(replacement, price);
+    }
+    if (replacement != null) unit = replacement;
     const names = [];
     const ids = [];
-    for (const groupEl of modalEl.querySelectorAll('.option-group')) {
+    for (const groupEl of groupEls) {
       const chosen = selected.filter(input => input.name === `res_group_${groupEl.dataset.group}`);
       if (!chosen.length) continue;
       if (groupEl.dataset.pricing === 'max') {
         unit = Math.max(unit, ...chosen.map(input => Number(input.dataset.price || 0)));
         chosen.forEach(input => {
           names.push(`${input.dataset.name} (1/${chosen.length})`);
+          ids.push(input.value);
+        });
+      } else if (groupEl.dataset.pricing === 'replace') {
+        chosen.forEach(input => {
+          names.push(input.dataset.name);
           ids.push(input.value);
         });
       } else {
@@ -590,8 +612,8 @@
         ${item.image_url ? `<img src="${esc(item.image_url)}" alt="${esc(item.name)}" class="reserve-modal-img">` : ''}
         <div>
           ${item.description ? `<p class="small text-muted mb-1">${esc(item.description)}</p>` : ''}
-          <div class="fw-bold">${money(item.price)}</div>
-          <div class="small text-muted">Precio base</div>
+          <div class="fw-bold">${money(displayPrice(item))}</div>
+          <div class="small text-muted">${replaceGroup(item) ? 'Desde' : 'Precio base'}</div>
         </div>
       </div>
       <div class="mb-3">
@@ -604,31 +626,36 @@
              data-type="${group.selection_type}" data-min="${group.min_selections}"
              data-max="${group.max_selections}" data-required="${group.is_required}">
           <strong>${esc(group.name)} ${group.is_required ? '<span class="text-danger">*</span>' : ''}</strong>
-          <div class="small text-muted mb-1">${group.pricing_mode === 'max'
-            ? `Elige hasta ${group.max_selections} ingredientes. El precio se divide en partes iguales.`
-            : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`)}</div>
+          <div class="small text-muted mb-1">${group.pricing_mode === 'replace'
+            ? 'Elige el tamaño. El precio cambia según tu elección.'
+            : (group.pricing_mode === 'max'
+              ? `Elige hasta ${group.max_selections} ingredientes. El precio se divide en partes iguales.`
+              : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`))}</div>
           ${(group.options || []).map((option, optionIndex) => {
             const checked = existingIds.has(String(option.id)) ||
-              (!existing && group.pricing_mode === 'max' && group.is_required && optionIndex === 0);
+              (!existing && (group.pricing_mode === 'max' || group.pricing_mode === 'replace') && group.is_required && optionIndex === 0 && option.is_available && option.can_be_alone !== false);
             return `<div class="form-check">
               <input class="form-check-input option-choice" type="${group.selection_type === 'single' ? 'radio' : 'checkbox'}"
                      name="res_group_${group.id}" value="${option.id}"
                      data-name="${esc(group.name + ': ' + option.name)}"
                      data-group-name="${esc(group.name)}"
                      data-price="${option.price_delta}"
+                     data-can-alone="${option.can_be_alone !== false}"
                      ${checked ? 'checked' : ''}
                      ${option.is_available ? '' : 'disabled'}>
               <label class="form-check-label ${option.is_available ? '' : 'text-muted'}">
                 ${esc(option.name)}
-                ${group.pricing_mode === 'max'
-                  ? ` ${money(option.price_delta)} completo`
-                  : (parseFloat(option.price_delta) > 0 ? ` +${money(option.price_delta)}` : '')}
+                ${group.pricing_mode === 'replace'
+                  ? ` ${money(option.price_delta)}`
+                  : (group.pricing_mode === 'max'
+                    ? ` ${money(option.price_delta)} completo`
+                    : (parseFloat(option.price_delta) > 0 ? ` +${money(option.price_delta)}` : ''))}
                 ${option.is_available ? '' : ' (agotado)'}
               </label>
             </div>`;
           }).join('')}
         </div>`).join('')}
-      <div class="fw-bold fs-5">Precio unitario: <span id="reserveItemPrice">${money(item.price)}</span></div>`;
+      <div class="fw-bold fs-5">Precio unitario: <span id="reserveItemPrice">${money(displayPrice(item))}</span></div>`;
 
     const modalEl = document.getElementById('reserveItemModal');
     modalEl.querySelectorAll('.option-choice').forEach(input => {
@@ -638,7 +665,10 @@
         document.getElementById('reserveItemSave').textContent = `Agregar ${money(result.unit)}`;
       });
     });
-    document.getElementById('reserveItemSave').textContent = `Agregar ${money(existing?.unit_price ?? item.price)}`;
+    const initial = readCustomSelection(modalEl);
+    const initialUnit = existing?.unit_price ?? initial.unit;
+    document.getElementById('reserveItemPrice').textContent = money(initialUnit);
+    document.getElementById('reserveItemSave').textContent = `Agregar ${money(initialUnit)}`;
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
   }
 
@@ -662,6 +692,10 @@
       }
       if (chosen.length > max) {
         showToast(`Elige máximo ${max} opción(es) en ${groupEl.querySelector('strong').textContent.trim()}`, 'warning');
+        return;
+      }
+      if (groupEl.dataset.type === 'multiple' && chosen.length === 1 && chosen[0].dataset.canAlone === 'false') {
+        showToast(`Ese ingrediente no puede ir solo en ${groupEl.querySelector('strong').textContent.trim()}. Elige al menos dos.`, 'warning');
         return;
       }
     }

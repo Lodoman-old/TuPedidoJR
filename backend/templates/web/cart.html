@@ -143,11 +143,32 @@ let scheduleState = { enabled: false, value: '' };
         continue;
       }
       const names = [];
-      let baseUnit = Number(item.price || 0);
-      for (const group of groups) {
-        const chosen = availableOptions(group).filter(o => keptIds.includes(String(o.id)));
+      const chosenGroups = groups.map(group => ({
+        group,
+        chosen: availableOptions(group).filter(o => keptIds.includes(String(o.id))),
+      }));
+      const invalidCombo = chosenGroups.some(({ group, chosen }) => (
+        group.selection_type === 'multiple'
+        && chosen.length === 1
+        && chosen[0].can_be_alone === false
+      ));
+      if (invalidCombo) {
+        removedNames.push(line.name);
+        adjusted = true;
+        continue;
+      }
+      let replacement = null;
+      for (const { group, chosen } of chosenGroups) {
+        if (group.pricing_mode !== 'replace' || !chosen.length) continue;
+        const price = Math.max(...chosen.map(o => Number(o.price_delta || 0)));
+        replacement = replacement == null ? price : Math.max(replacement, price);
+      }
+      let baseUnit = replacement != null ? replacement : Number(item.price || 0);
+      for (const { group, chosen } of chosenGroups) {
         if (!chosen.length) continue;
-        if (group.pricing_mode === 'max') {
+        if (group.pricing_mode === 'replace') {
+          chosen.forEach(o => names.push(`${group.name}: ${o.name}`));
+        } else if (group.pricing_mode === 'max') {
           baseUnit = Math.max(baseUnit, ...chosen.map(o => Number(o.price_delta || 0)));
           chosen.forEach(o => names.push(`${group.name}: ${o.name} (1/${chosen.length})`));
         } else {

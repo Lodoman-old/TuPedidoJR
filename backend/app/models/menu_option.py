@@ -44,6 +44,7 @@ class MenuOption(TimestampMixin, Base):
     name = Column(String(100), nullable=False)
     price_delta = Column(DECIMAL(10, 2), default=0, nullable=False)
     is_available = Column(Boolean, default=True, nullable=False)
+    can_be_alone = Column(Boolean, default=True, nullable=False)
     sort_order = Column(Integer, default=0, nullable=False)
 
     group = relationship("MenuOptionGroup", back_populates="options")

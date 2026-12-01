@@ -1078,6 +1078,78 @@ class TestMenuModifiers:
         assert single.status_code == 201
         assert float(single.json()["items"][0]["unit_price"]) == 80.0
 
+    async def test_size_replaces_base_price_and_ingredient_cannot_be_alone(
+        self, client, restaurant, owner_token, customer_token, db_session,
+    ):
+        resto, item = restaurant
+        item.price = 0
+        await db_session.commit()
+
+        created_item = await client.post(
+            f"/api/v1/restaurants/{resto.id}/menu",
+            json={"name": "Coctel Mixto", "price": 0},
+            headers=_headers(owner_token),
+        )
+        assert created_item.status_code == 201
+        assert float(created_item.json()["price"]) == 0.0
+
+        payload = {
+            "groups": [
+                {
+                    "name": "Tamaño", "selection_type": "single",
+                    "pricing_mode": "replace", "is_required": True,
+                    "min_selections": 1, "max_selections": 1, "sort_order": 1,
+                    "options": [
+                        {"name": "Mediano", "price_delta": 180, "sort_order": 1},
+                        {"name": "Grande", "price_delta": 230, "sort_order": 2},
+                    ],
+                },
+                {
+                    "name": "Ingredientes", "selection_type": "multiple",
+                    "pricing_mode": "max", "is_required": True,
+                    "min_selections": 1, "max_selections": 4, "sort_order": 2,
+                    "options": [
+                        {"name": "Camarón", "price_delta": 0, "can_be_alone": True, "sort_order": 1},
+                        {"name": "Pulpo", "price_delta": 0, "can_be_alone": False, "sort_order": 2},
+                        {"name": "Callo de hacha", "price_delta": 0, "can_be_alone": False, "sort_order": 3},
+                    ],
+                },
+            ]
+        }
+        created = await client.put(
+            f"/api/v1/restaurants/{resto.id}/menu/{item.id}/options",
+            json=payload,
+            headers=_headers(owner_token),
+        )
+        assert created.status_code == 200, created.text
+        groups = created.json()
+        by_name = {
+            option["name"]: option["id"]
+            for group in groups for option in group["options"]
+        }
+        assert by_name["Pulpo"]
+
+        mediano_camaron = await _create_order(
+            client, customer_token, resto, item,
+            option_ids=[by_name["Mediano"], by_name["Camarón"]],
+        )
+        assert mediano_camaron.status_code == 201, mediano_camaron.text
+        assert float(mediano_camaron.json()["items"][0]["unit_price"]) == 180.0
+
+        grande_mixto = await _create_order(
+            client, customer_token, resto, item,
+            option_ids=[by_name["Grande"], by_name["Pulpo"], by_name["Callo de hacha"]],
+        )
+        assert grande_mixto.status_code == 201, grande_mixto.text
+        assert float(grande_mixto.json()["items"][0]["unit_price"]) == 230.0
+
+        solo_pulpo = await _create_order(
+            client, customer_token, resto, item,
+            option_ids=[by_name["Mediano"], by_name["Pulpo"]],
+        )
+        assert solo_pulpo.status_code == 400
+        assert "no puede pedirse solo" in solo_pulpo.json()["detail"]
+
     async def test_option_from_other_item_is_rejected(
         self, client, restaurant, owner_token, customer_token, db_session,
     ):

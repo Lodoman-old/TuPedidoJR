@@ -36,6 +36,7 @@ class MenuOptionOut(BaseModel):
     name: str
     price_delta: Decimal
     is_available: bool
+    can_be_alone: bool = True
     sort_order: int
 
     class Config:
@@ -61,13 +62,14 @@ class MenuOptionIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     price_delta: Decimal = Field(default=Decimal("0"), ge=0)
     is_available: bool = True
+    can_be_alone: bool = True
     sort_order: int = 0
 
 
 class MenuOptionGroupIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     selection_type: str = Field(default="single", pattern="^(single|multiple)$")
-    pricing_mode: str = Field(default="delta", pattern="^(delta|max)$")
+    pricing_mode: str = Field(default="delta", pattern="^(delta|max|replace)$")
     is_required: bool = False
     min_selections: int = Field(default=0, ge=0, le=20)
     max_selections: int = Field(default=1, ge=1, le=20)
@@ -83,7 +85,7 @@ class MenuItemCreate(BaseModel):
     category_id: str | None = None
     name: str = Field(..., min_length=1, max_length=150)
     description: str | None = None
-    price: Decimal = Field(..., gt=0)
+    price: Decimal = Field(..., ge=0)
     image_url: str | None = None
     preparation_time_min: int | None = None
 
@@ -96,7 +98,7 @@ class MenuItemUpdate(BaseModel):
     category_id: str | None = None
     name: str | None = Field(default=None, min_length=1, max_length=150)
     description: str | None = None
-    price: Decimal | None = Field(default=None, gt=0)
+    price: Decimal | None = Field(default=None, ge=0)
     preparation_time_min: int | None = None
     is_available: bool | None = None
 

@@ -63,6 +63,7 @@ class RentalBookingIn(BaseModel):
     lng: float | None = None
     payment_mode: str = Field(default="cash", pattern="^(cash|deposit|full)$")
     proof_url: str | None = None
+    coupon_code: str | None = Field(default=None, max_length=50)
     notes: str | None = None
 
 
@@ -102,6 +103,8 @@ class RentalBookingOut(BaseModel):
     address: str | None
     status: str
     is_block: bool = False
+    coupon_code: str | None = None
+    discount_amount: Decimal = Decimal("0")
     payment_mode: str
     payment_status: str
     deposit_amount: Decimal = Decimal("0")

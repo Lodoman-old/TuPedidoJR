@@ -53,6 +53,17 @@
 
   <div class="card mb-3">
     <div class="card-body">
+      <div class="fw-bold mb-2"><i class="bi bi-ticket-perforated"></i> Cupón de descuento</div>
+      <div class="input-group input-group-sm">
+        <input id="rentalCoupon" class="form-control" maxlength="50" placeholder="Escribe el código del cupón">
+        <button class="btn btn-outline-primary" type="button" onclick="applyRentalCoupon()">Aplicar</button>
+      </div>
+      <div id="rentalCouponMsg" class="small mt-1"></div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-body">
       <div class="fw-bold mb-2"><span class="badge text-bg-primary me-1">4</span> Confirma tu renta</div>
       <div id="rentalSummary" class="alert alert-light border small"></div>
       <div class="mb-2">
@@ -127,6 +138,8 @@
   let items = [];
   let selected = {};
   let itemTimes = {};
+  let appliedCoupon = null;
+  let couponDiscount = 0;
   let coords = { lat: null, lng: null };
 
   function esc(v) {
@@ -183,6 +196,14 @@
     if (next === 0) delete selected[id];
     else selected[id] = next;
     if (!selected[id]) delete itemTimes[id];
+    if (appliedCoupon) {
+      appliedCoupon = null;
+      couponDiscount = 0;
+      const input = document.getElementById('rentalCoupon');
+      const msg = document.getElementById('rentalCouponMsg');
+      if (input) input.value = '';
+      if (msg) { msg.className = 'small mt-1'; msg.textContent = ''; }
+    }
     renderItems();
     refreshTimes();
     updateSummary();
@@ -252,6 +273,48 @@
     updateSummary();
   }
 
+  async function applyRentalCoupon() {
+    const input = document.getElementById('rentalCoupon');
+    const msg = document.getElementById('rentalCouponMsg');
+    const code = input.value.trim().toUpperCase();
+    const base = subtotal();
+    if (!code) {
+      appliedCoupon = null;
+      couponDiscount = 0;
+      msg.className = 'small mt-1';
+      msg.textContent = '';
+      updateSummary();
+      return;
+    }
+    if (base <= 0) {
+      msg.className = 'small text-danger mt-1';
+      msg.textContent = 'Agrega al menos un artículo antes de aplicar el cupón.';
+      return;
+    }
+    try {
+      const res = await validateCoupon(code, base, RID);
+      if (!res.valid) {
+        appliedCoupon = null;
+        couponDiscount = 0;
+        msg.className = 'small text-danger mt-1';
+        msg.textContent = res.message || 'El cupón no es válido.';
+        updateSummary();
+        return;
+      }
+      appliedCoupon = code;
+      couponDiscount = Number(res.discount_amount || 0);
+      msg.className = 'small text-success mt-1';
+      msg.textContent = `Cupón aplicado: -${money(couponDiscount)}`;
+      updateSummary();
+    } catch (err) {
+      appliedCoupon = null;
+      couponDiscount = 0;
+      msg.className = 'small text-danger mt-1';
+      msg.textContent = err.message;
+      updateSummary();
+    }
+  }
+
   function updateSummary() {
     const box = document.getElementById('rentalSummary');
     if (!box) return;
@@ -261,20 +324,25 @@
       return;
     }
     const base = subtotal();
+    const discount = Math.min(couponDiscount, base);
+    const payable = Math.max(base - discount, 0);
     const clientFee = fees().client;
     const mode = selectedPayMode();
     const lines = chosen.map((item) => `${selected[item.id]} × ${esc(item.name)} — ${money(Number(item.price) * selected[item.id])}`);
     lines.push(`<div class="border-top pt-1 mt-1">Subtotal: <strong>${money(base)}</strong></div>`);
+    if (discount > 0) {
+      lines.push(`<div>Cupón ${esc(appliedCoupon || '')}: <strong class="text-success">-${money(discount)}</strong></div>`);
+    }
     lines.push(`<div>Cuota de servicio (cliente): <strong>${money(clientFee)}</strong></div>`);
     if (mode === 'deposit') {
-      const deposit = Math.round(base * fees().percent) / 100;
+      const deposit = Math.round(payable * fees().percent) / 100;
       lines.push(`<div>Anticipo ${fees().percent}%: <strong>${money(deposit)}</strong></div>`);
       lines.push(`<div>Pagas en línea: <strong>${money(deposit + clientFee)}</strong></div>`);
-      lines.push(`<div>Pagas al entregar: <strong>${money(base - deposit)}</strong></div>`);
+      lines.push(`<div>Pagas al entregar: <strong>${money(payable - deposit)}</strong></div>`);
     } else if (mode === 'full') {
-      lines.push(`<div>Pagas en línea: <strong>${money(base + clientFee)}</strong></div>`);
+      lines.push(`<div>Pagas en línea: <strong>${money(payable + clientFee)}</strong></div>`);
     } else {
-      lines.push(`<div>Total a pagar al entregar: <strong>${money(base + clientFee)}</strong></div>`);
+      lines.push(`<div>Total a pagar al entregar: <strong>${money(payable + clientFee)}</strong></div>`);
     }
     box.innerHTML = lines.join('');
   }
@@ -385,6 +453,7 @@
         lng: needsAddress ? coords.lng : null,
         payment_mode: mode,
         proof_url: proofUrl,
+        coupon_code: appliedCoupon,
         notes: document.getElementById('rentalNotes').value.trim() || null,
       };
       if (!payload.client_name) {
@@ -427,6 +496,11 @@
       }
       document.getElementById('rentalFlow').classList.remove('d-none');
       document.getElementById('rentalClientName').value = sessionStorage.getItem('user_name') || '';
+      const initialCoupon = new URLSearchParams(location.search).get('coupon')
+        || sessionStorage.getItem('coupon_code');
+      if (initialCoupon) {
+        document.getElementById('rentalCoupon').value = initialCoupon.trim().toUpperCase();
+      }
       fillBankInfo();
       const preselect = new URLSearchParams(location.search).get('item');
       if (preselect && items.some((item) => item.id === preselect)) {

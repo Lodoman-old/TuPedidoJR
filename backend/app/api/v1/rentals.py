@@ -12,6 +12,7 @@ from app.api.deps import get_current_user, get_optional_user
 from app.db.session import get_db
 from app.models.business_service import BusinessService
 from app.models.business_ledger import BusinessLedger
+from app.models.coupon import Coupon
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -25,6 +26,7 @@ from app.schemas.rental import (
     RentalStatusUpdate,
 )
 from app.services.appointment_payment_service import payment_plan
+from app.services.coupon_service import evaluate_coupon
 from app.services.order_service import get_setting_value
 from app.services.rental_payment_service import schedule_rental_validation
 from app.services.push_service import schedule_new_rental
@@ -124,6 +126,8 @@ def _booking_out(booking: RentalBooking, restaurant_name: str | None = None) -> 
         address=booking.address,
         status=booking.status,
         is_block=bool(booking.is_block),
+        coupon_code=booking.coupon_code,
+        discount_amount=booking.discount_amount or Decimal("0"),
         payment_mode=booking.payment_mode,
         payment_status=booking.payment_status,
         deposit_amount=booking.deposit_amount,
@@ -342,6 +346,17 @@ async def create_rental_booking(
             )
 
     subtotal = sum((item.price * quantity for item, quantity, _, _ in parsed), Decimal("0"))
+    coupon = None
+    discount = Decimal("0.00")
+    if body.coupon_code:
+        coupon, discount, coupon_error = await evaluate_coupon(
+            db, body.coupon_code, restaurant.id, subtotal
+        )
+        if coupon_error:
+            raise HTTPException(status_code=400, detail=coupon_error)
+        discount = min(discount, subtotal)
+        coupon.current_uses = (coupon.current_uses or 0) + 1
+    price_for_plan = max(subtotal - discount, Decimal("0.00"))
     client_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_CLIENT_FEE", "5.0"))
     guest_extra = Decimal("0.00")
     if current_user.is_guest:
@@ -351,7 +366,7 @@ async def create_rental_booking(
         client_fee += guest_extra
     business_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_BUSINESS_FEE", "5.0"))
     deposit_percent = Decimal(await get_setting_value(db, "APP_APPOINTMENT_DEPOSIT_PERCENT", "20"))
-    plan = payment_plan(subtotal, body.payment_mode, client_fee, business_fee, deposit_percent)
+    plan = payment_plan(price_for_plan, body.payment_mode, client_fee, business_fee, deposit_percent)
 
     start_local = min(row[2] for row in parsed)
     end_local = max(row[3] for row in parsed)
@@ -368,6 +383,10 @@ async def create_rental_booking(
             if body.lat is not None and body.lng is not None else None
         ),
         status="confirmed",
+        is_block=False,
+        coupon_id=coupon.id if coupon else None,
+        coupon_code=(body.coupon_code or "").strip().upper() or None,
+        discount_amount=discount,
         payment_mode=body.payment_mode,
         payment_status=plan["payment_status"],
         deposit_amount=plan["deposit_amount"],
@@ -527,6 +546,10 @@ async def update_rental_booking(
     if booking.status not in ("pending", "confirmed"):
         raise HTTPException(status_code=400, detail="La reserva ya está cerrada")
     if body.status == "cancelled":
+        if booking.coupon_id:
+            coupon = await db.get(Coupon, booking.coupon_id)
+            if coupon and (coupon.current_uses or 0) > 0:
+                coupon.current_uses -= 1
         if booking.payment_mode != "cash" and booking.payment_status in ("paid", "deposit_paid", "proof_review"):
             booking.refund_amount = max(
                 Decimal(booking.online_amount or 0)

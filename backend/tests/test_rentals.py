@@ -239,6 +239,83 @@ async def test_rental_item_custom_and_overnight_hours(
 
 
 @pytest.mark.asyncio
+async def test_rental_coupon_discount_and_usage(
+    client, owner_token, customer_token, business
+):
+    item = await _item(
+        client, owner_token, business,
+        name="Salón con cupón", duration_min=120, price=1000, stock=1,
+    )
+    coupon = await client.post(
+        f"/api/v1/restaurants/{business.id}/coupons",
+        headers=_headers(owner_token),
+        json={
+            "code": "RENTA495",
+            "discount_type": "fixed",
+            "discount_value": 495,
+            "min_order_amount": 0,
+        },
+    )
+    assert coupon.status_code == 201, coupon.text
+    target = (date.today() + timedelta(days=5)).isoformat()
+    booking = await client.post(
+        f"/api/v1/rentals/{business.id}/bookings",
+        headers=_headers(customer_token),
+        json={
+            "client_name": "Cliente Cupón",
+            "items": [{
+                "service_id": item["id"],
+                "quantity": 1,
+                "start_at": f"{target}T10:00:00",
+            }],
+            "payment_mode": "cash",
+            "coupon_code": "RENTA495",
+        },
+    )
+    assert booking.status_code == 201, booking.text
+    data = booking.json()
+    assert data["coupon_code"] == "RENTA495"
+    assert float(data["discount_amount"]) == 495.0
+    assert float(data["cash_due"]) == 510.0
+
+    coupons = await client.get(
+        f"/api/v1/restaurants/{business.id}/coupons",
+        headers=_headers(owner_token),
+    )
+    row = next(c for c in coupons.json() if c["code"] == "RENTA495")
+    assert row["current_uses"] == 1
+
+    cancelled = await client.patch(
+        f"/api/v1/rentals/{business.id}/bookings/{data['id']}",
+        headers=_headers(owner_token),
+        json={"status": "cancelled"},
+    )
+    assert cancelled.status_code == 200
+    coupons_after = await client.get(
+        f"/api/v1/restaurants/{business.id}/coupons",
+        headers=_headers(owner_token),
+    )
+    row_after = next(c for c in coupons_after.json() if c["code"] == "RENTA495")
+    assert row_after["current_uses"] == 0
+
+    invalid = await client.post(
+        f"/api/v1/rentals/{business.id}/bookings",
+        headers=_headers(customer_token),
+        json={
+            "client_name": "Cliente Sin Cupón",
+            "items": [{
+                "service_id": item["id"],
+                "quantity": 1,
+                "start_at": f"{target}T12:00:00",
+            }],
+            "payment_mode": "cash",
+            "coupon_code": "NOEXISTE",
+        },
+    )
+    assert invalid.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_rental_stock_blocks_overlap(
     client, owner_token, customer_token, business
 ):

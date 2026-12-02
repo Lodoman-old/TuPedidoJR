@@ -19,6 +19,9 @@
   <a href="/web/restaurants/{{ restaurant_id }}/rentals/book" class="btn btn-sm btn-warning ms-auto">
     <i class="bi bi-box2-heart"></i> Ver como cliente
   </a>
+  <a href="/web/restaurants/{{ restaurant_id }}/coupons" class="btn btn-sm btn-outline-primary">
+    <i class="bi bi-ticket-perforated"></i> Cupones
+  </a>
 </div>
 
 <div class="card mb-3">
@@ -312,12 +315,16 @@
         const paymentLine = booking.is_block
           ? '<div class="small text-muted">Fecha ocupada, no se cobra</div>'
           : `<div class="small">${paymentBadge(booking)} <span class="text-muted">Total: ${money(booking.payment_mode === 'cash' ? booking.cash_due : booking.online_amount)}</span></div>`;
+        const couponLine = Number(booking.discount_amount || 0) > 0
+          ? `<div class="small text-success">Cupón ${esc(booking.coupon_code || '')}: -${money(booking.discount_amount)}</div>`
+          : '';
         return `<div class="rental-row">
           <div class="flex-grow-1 min-w-0">
             <div class="fw-semibold">${booking.is_block ? '<i class="bi bi-lock"></i> ' : ''}${esc(booking.client_name)} ${badge}</div>
             <div class="small text-muted">${esc(itemsText)}</div>
             ${booking.address ? `<div class="small text-muted"><i class="bi bi-geo-alt"></i> ${esc(booking.address)}</div>` : ''}
             ${paymentLine}
+            ${couponLine}
             ${booking.notes && booking.notes !== booking.client_name ? `<div class="small text-muted">${esc(booking.notes)}</div>` : ''}
           </div>
           <div class="rental-actions ms-auto d-flex gap-1 flex-wrap">${actions.join('')}</div>

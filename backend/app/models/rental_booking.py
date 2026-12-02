@@ -31,6 +31,11 @@ class RentalBooking(TimestampMixin, Base):
     location = Column(Geography(geometry_type="POINT", srid=4326), nullable=True)
     status = Column(String(20), default="confirmed", nullable=False, index=True)
     is_block = Column(Boolean, default=False, nullable=False)
+    coupon_id = Column(
+        UUID(as_uuid=True), ForeignKey("coupons.id", ondelete="SET NULL"), nullable=True
+    )
+    coupon_code = Column(String(50), nullable=True)
+    discount_amount = Column(Numeric(10, 2), default=0, nullable=False)
     payment_mode = Column(String(20), default="cash", nullable=False)
     payment_status = Column(String(20), default="cash_pending", nullable=False)
     deposit_amount = Column(Numeric(10, 2), default=0, nullable=False)

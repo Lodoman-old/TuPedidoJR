@@ -42,11 +42,8 @@ async function createMenuCategory(restaurantId, name) {
 async function updateMenuCategory(restaurantId, categoryId, name) {
   return await apiRequest('PATCH', `/restaurants/${restaurantId}/categories/${categoryId}`, { name });
 }
-async function createMenuItem(restaurantId, name, price, description, categoryId, priceOnRequest = false) {
-  const data = {
-    name, price, description: description || null,
-    price_on_request: Boolean(priceOnRequest),
-  };
+async function createMenuItem(restaurantId, name, price, description, categoryId, extra = {}) {
+  const data = { name, price, description: description || null, ...extra };
   if (categoryId) data.category_id = categoryId;
   return await apiRequest('POST', `/restaurants/${restaurantId}/menu`, data);
 }

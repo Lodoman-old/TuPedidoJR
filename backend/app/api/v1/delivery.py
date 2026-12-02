@@ -301,6 +301,11 @@ async def pickup_order(
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
     if order.delivery_person_id != dp.id:
         raise HTTPException(status_code=400, detail="Este pedido no te pertenece")
+    if order.prices_pending:
+        raise HTTPException(
+            status_code=400,
+            detail="El negocio todavía no capturó el precio de este pedido.",
+        )
     if order.status not in ("ready", "in_delivery"):
         raise HTTPException(
             status_code=400,

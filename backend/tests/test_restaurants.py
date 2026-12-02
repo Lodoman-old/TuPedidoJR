@@ -185,6 +185,24 @@ class TestCreateMenuItem:
         assert data["name"] == "Quesadilla"
         assert float(data["price"]) == 30.0
 
+    async def test_create_open_price_item(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu",
+            json={
+                "name": "Pescado entero",
+                "price": 0,
+                "open_price": True,
+                "price_note": "Precio según tamaño",
+            },
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 201, resp.text
+        data = resp.json()
+        assert data["open_price"] is True
+        assert data["price_note"] == "Precio según tamaño"
+
     async def test_create_price_on_request_item(
         self, client: AsyncClient, seeded_restaurant, owner_token,
     ):

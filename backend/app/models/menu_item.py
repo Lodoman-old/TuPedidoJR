@@ -14,6 +14,8 @@ class MenuItem(TimestampMixin, Base):
     description = Column(Text, nullable=True)
     price = Column(DECIMAL(10, 2), nullable=False)
     price_on_request = Column(Boolean, default=False, nullable=False)
+    open_price = Column(Boolean, default=False, nullable=False)
+    price_note = Column(String(100), nullable=True)
     image_url = Column(Text, nullable=True)
     is_available = Column(Boolean, default=True, nullable=False)
     preparation_time_min = Column(Integer, nullable=True)

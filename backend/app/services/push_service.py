@@ -1662,6 +1662,32 @@ async def notify_courier_preparing(order_id: str) -> None:
         logger.exception("Push courier-preparing notification failed for %s", order_id)
 
 
+async def notify_order_price_update(order_id: str) -> None:
+    """Avisa al cliente que el negocio capturó el precio de su pedido."""
+    try:
+        async with async_session() as db:
+            order = await db.get(Order, order_id)
+            if not order:
+                return
+            await send_to_user(
+                db,
+                order.user_id,
+                "Precio actualizado",
+                f"El negocio capturó el precio. Total del pedido: ${order.total:.2f}.",
+                {"type": "order_price_update", "order_id": str(order.id)},
+                STATUS_STYLES.get(order.status),
+            )
+    except Exception:
+        logger.exception("Push price-update notification failed for %s", order_id)
+
+
+def schedule_order_price_update(order_id: str) -> None:
+    try:
+        asyncio.create_task(notify_order_price_update(order_id))
+    except RuntimeError:
+        logger.debug("No event loop for price-update notification")
+
+
 def schedule_order_status(order_id: str, status: str) -> None:
     try:
         asyncio.create_task(notify_order_status(order_id, status))

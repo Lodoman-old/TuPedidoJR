@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DECIMAL, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DECIMAL, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -14,6 +14,8 @@ class OrderItem(TimestampMixin, Base):
     quantity = Column(Integer, nullable=False)
     unit_price = Column(DECIMAL(10, 2), nullable=False)
     subtotal = Column(DECIMAL(10, 2), nullable=False)
+    price_pending = Column(Boolean, default=False, nullable=False)
+    open_price = Column(Boolean, default=False, nullable=False)
     notes = Column(Text, nullable=True)
 
     options = relationship(

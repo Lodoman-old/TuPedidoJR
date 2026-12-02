@@ -252,9 +252,13 @@
             <span>${i.name} x${i.quantity}
               ${(i.options || []).length ? `<br><span class="text-muted">${i.options.map(o => `${o.group_name}: ${o.name}${portionLabel(o.portion) ? ` (${portionLabel(o.portion)})` : ''}`).join(' · ')}</span>` : ''}
             </span>
-            <span>${money0(i.subtotal)}</span>
+            <span>${i.price_pending ? '<span class="text-warning">Por definir</span>' : money0(i.subtotal)}</span>
           </div>`).join('')}
       </div>
+      ${o.prices_pending ? `<div class="alert alert-warning py-2 small mb-3">
+        <i class="bi bi-cash-coin"></i> El negocio está capturando el precio de algunos productos.
+        El total se actualizará cuando lo confirme.
+      </div>` : ''}
       <div class="card p-3 mb-3">
         <div class="d-flex justify-content-between small"><span>Subtotal</span><span>${money0(o.subtotal)}</span></div>
         <div class="d-flex justify-content-between small"><span>Envío</span><span>${money0(o.delivery_fee)}</span></div>
@@ -488,8 +492,9 @@
       return {
         menu_item_id: item.menu_item_id,
         name: item.name,
-        price: parseFloat(item.unit_price),
+        price: item.open_price ? 0 : parseFloat(item.unit_price),
         base_price: parseFloat(item.unit_price) - (item.options || []).reduce((s, o) => s + parseFloat(o.price_delta || 0), 0),
+        open_price: Boolean(item.open_price),
         option_ids,
         option_names: (item.options || []).map(o => `${o.group_name}: ${o.name}`),
         line_key: `${item.menu_item_id}|${option_ids.slice().sort().join(',')}`,

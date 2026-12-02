@@ -85,6 +85,7 @@
 {% block scripts %}
 <script>
   let paymentConfig = { cash_enabled: true, mp_enabled: false, transfer_enabled: false, recharges_enabled: false };
+  let cartHasOpenPrice = false;
   let appliedCoupon = null;
   let bankDetails = null;
   let estimateState = { requires_courier_approval: false, approval_km: 8, approval_timeout_min: 30, distance_km: null, no_courier: false, no_courier_wait_min: 30, near_closing: false, minutes_to_close: null };
@@ -164,6 +165,7 @@ let scheduleState = { enabled: false, value: '' };
         replacement = replacement == null ? price : Math.max(replacement, price);
       }
       let baseUnit = replacement != null ? replacement : Number(item.price || 0);
+      if (item.open_price) baseUnit = 0;
       for (const { group, chosen } of chosenGroups) {
         if (!chosen.length) continue;
         if (group.pricing_mode === 'replace') {
@@ -184,7 +186,15 @@ let scheduleState = { enabled: false, value: '' };
         adjusted = true;
         if (priceChanged) priceNotes.push(`${item.name} (${money0(line.price)} → ${money0(newPrice)})`);
       }
-      kept.push({ ...line, name: item.name, option_ids: keptIds, option_names: names, price: newPrice });
+      kept.push({
+        ...line,
+        name: item.name,
+        option_ids: keptIds,
+        option_names: names,
+        open_price: Boolean(item.open_price),
+        price_note: item.price_note || null,
+        price: newPrice,
+      });
     }
     if (!adjusted) return;
     sessionStorage.setItem('cart', JSON.stringify(kept));
@@ -266,13 +276,14 @@ let scheduleState = { enabled: false, value: '' };
     }
     let subtotal = 0;
     let html = '';
+    cartHasOpenPrice = cart.some(item => item.open_price);
     if (cartNotice) {
       html += `<div class="alert alert-warning py-2">${esc(cartNotice)}</div>`;
       cartNotice = '';
     }
     html += '<div class="card p-3 mb-3">';
     cart.forEach((item, idx) => {
-      const st = item.price * item.quantity;
+      const st = item.open_price ? 0 : item.price * item.quantity;
       subtotal += st;
       const optionText = formatOptionNames(item.option_names);
       const options = optionText
@@ -283,18 +294,26 @@ let scheduleState = { enabled: false, value: '' };
           <div class="cart-item-main">
             <strong>${esc(item.name)}</strong>
             ${options}
-            <small class="text-muted">${money0(item.price)} c/u</small>
+            <small class="text-muted">${item.open_price
+              ? esc(item.price_note || 'Precio por definir')
+              : `${money0(item.price)} c/u`}</small>
           </div>
           <div class="cart-item-side">
             <button class="btn btn-sm btn-outline-secondary qty-minus" data-idx="${idx}">−</button>
             <span class="fw-bold">${item.quantity}</span>
             <button class="btn btn-sm btn-outline-secondary qty-plus" data-idx="${idx}">+</button>
-            <span class="cart-item-total">${money0(st)}</span>
+            <span class="cart-item-total">${item.open_price ? '—' : money0(st)}</span>
             <button class="btn btn-sm btn-outline-danger remove-btn" data-idx="${idx}"><i class="bi bi-trash"></i></button>
           </div>
         </div>`;
     });
     html += '</div>';
+    if (cartHasOpenPrice) {
+      html += `<div class="alert alert-warning py-2 small mb-3">
+        <i class="bi bi-cash-coin"></i> Este pedido tiene productos con <strong>precio abierto</strong>.
+        El negocio capturará el precio al cobrar y el total se actualizará. Se paga en efectivo.
+      </div>`;
+    }
 
     if (restaurantInfo && restaurantInfo.pickup_enabled) {
       html += `<div class="card p-3 mb-3">
@@ -368,13 +387,13 @@ let scheduleState = { enabled: false, value: '' };
 
     html += `<div class="card p-3 mb-3">
       <div class="mb-2"><strong>Método de pago</strong></div>`;
-    if (paymentConfig.mp_enabled) {
+    if (paymentConfig.mp_enabled && !cartHasOpenPrice) {
       html += `<div class="form-check mb-1">
         <input class="form-check-input" type="radio" name="paymentMethod" id="payMP" value="mp">
         <label class="form-check-label" for="payMP"><i class="bi bi-credit-card"></i> Mercado Pago</label>
       </div>`;
     }
-    if (paymentConfig.transfer_enabled) {
+    if (paymentConfig.transfer_enabled && !cartHasOpenPrice) {
       html += `<div class="form-check mb-1">
         <input class="form-check-input" type="radio" name="paymentMethod" id="payTransfer" value="transfer">
         <label class="form-check-label" for="payTransfer"><i class="bi bi-bank"></i> Transferencia</label>
@@ -385,6 +404,7 @@ let scheduleState = { enabled: false, value: '' };
         <input class="form-check-input" type="radio" name="paymentMethod" id="payCash" value="cash" checked>
         <label class="form-check-label" for="payCash"><i class="bi bi-cash"></i> Efectivo (pago al recibir)</label>
       </div>
+      ${cartHasOpenPrice ? '<div class="form-text text-warning">Los productos con precio abierto solo se pagan en efectivo.</div>' : ''}
     </div>`;
 
     html += `<div class="card p-3 mb-3" id="tipCard">

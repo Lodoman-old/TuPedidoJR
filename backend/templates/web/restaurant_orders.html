@@ -171,11 +171,12 @@
               ${o.near_closing ? '<span class="badge bg-warning text-dark">Cerca del cierre</span>' : ''}
               ${o.scheduled_outside_hours && o.scheduled_approval_status === 'pending' ? '<span class="badge bg-danger">Fuera de horario</span>' : ''}
               ${o.courier_support_requested ? '<span class="badge bg-info text-dark">Apoyo TuPedidoJR</span>' : ''}
+              ${o.prices_pending ? '<span class="badge bg-warning text-dark">Precio pendiente</span>' : ''}
             </h6>
             <small>${money0(o.total || 0)}</small>
           </div>
           <small class="text-muted">${(o.items || []).length} artículo(s)</small>
-          ${(o.items || []).map(i => `<small class="text-muted d-block">${i.quantity}x ${i.name}${(i.options || []).length ? ` — ${i.options.map(opt => `${opt.name}${portionLabel(opt.portion) ? ` (${portionLabel(opt.portion)})` : ''}`).join(', ')}` : ''}</small>`).join('')}
+          ${(o.items || []).map(i => `<small class="text-muted d-block">${i.quantity}x ${i.name}${i.price_pending ? ' — <span class="text-warning">Precio por definir</span>' : ''}${(i.options || []).length ? ` — ${i.options.map(opt => `${opt.name}${portionLabel(opt.portion) ? ` (${portionLabel(opt.portion)})` : ''}`).join(', ')}` : ''}</small>`).join('')}
           <small class="text-muted d-block">Pago: ${o.payment_method === 'transfer'
             ? (o.payment_status === 'approved' ? 'Transferencia confirmada a la plataforma' : 'Transferencia pendiente de confirmar')
             : 'Efectivo'}</small>
@@ -204,6 +205,9 @@
             : `<div class="alert alert-warning py-2 mt-2 mb-0 small"><i class="bi bi-hourglass-split"></i> <strong>No prepares este pedido todavía.</strong> Está lejos y espera a que un repartidor lo acepte. Cuando alguien lo tome, el pedido pasará solo a preparación y te avisaremos.${o.courier_approval_deadline ? ` Si no hay repartidor antes de las ${new Date(o.courier_approval_deadline).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}, se cancelará automáticamente.` : ''}</div>`) : ''}
           ${schedLine}
           <div class="mt-2 d-flex gap-2 flex-wrap">`;
+        if (o.prices_pending) {
+          html += `<button class="btn btn-sm btn-warning" onclick="openCapturePrices('${o.id}')"><i class="bi bi-cash-coin"></i> Capturar precio</button>`;
+        }
         if (canAdvance) {
           const advanceLabel = o.near_closing
             ? '<i class="bi bi-check2-circle"></i> Aceptar pedido'
@@ -232,6 +236,101 @@
     }
   }
 
+  async function openCapturePrices(oid, order = null) {
+    if (!order) {
+      try {
+        order = await getOrder(oid);
+      } catch (e) {
+        showToast(e.message, 'danger');
+        return;
+      }
+    }
+    const pending = (order.items || []).filter(item => item.price_pending);
+    if (!pending.length) {
+      showToast('Este pedido no tiene precios pendientes', 'warning');
+      return;
+    }
+    const baseTotal = parseFloat(order.total || 0);
+    const modal = document.createElement('div');
+    modal.className = 'modal fade';
+    modal.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Capturar precio</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <p class="small text-muted">Escribe el precio unitario de cada producto con precio abierto. El total del pedido se actualizará y el cliente lo verá.</p>
+            ${pending.map(item => `
+              <div class="border rounded p-2 mb-2">
+                <div class="d-flex justify-content-between">
+                  <strong>${esc(item.name)}</strong>
+                  <span>x${item.quantity}</span>
+                </div>
+                ${(item.options || []).length ? `<div class="small text-muted">${item.options.map(opt => `${opt.name}${portionLabel(opt.portion) ? ` (${portionLabel(opt.portion)})` : ''}`).join(' · ')}</div>` : ''}
+                <div class="input-group input-group-sm mt-1">
+                  <span class="input-group-text">$</span>
+                  <input type="number" class="form-control capture-price" data-item="${item.id}" min="0" step="0.01" placeholder="0.00">
+                </div>
+              </div>`).join('')}
+            <div class="d-flex justify-content-between fw-bold">
+              <span>Nuevo total</span>
+              <span id="captureTotal">${money0(baseTotal)}</span>
+            </div>
+            <div id="captureError" class="text-danger small mt-2"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-warning" id="captureSave">
+              <i class="bi bi-cash-coin"></i> Guardar precios
+            </button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    const bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+    const inputs = [...modal.querySelectorAll('.capture-price')];
+    const totalEl = modal.querySelector('#captureTotal');
+    const updateTotal = () => {
+      let extra = 0;
+      for (const input of inputs) {
+        const price = parseFloat(input.value);
+        const item = pending.find(row => String(row.id) === String(input.dataset.item));
+        if (Number.isFinite(price) && item) extra += price * item.quantity;
+      }
+      totalEl.textContent = money0(baseTotal + extra);
+    };
+    inputs.forEach(input => input.addEventListener('input', updateTotal));
+    modal.querySelector('#captureSave').addEventListener('click', async () => {
+      const error = modal.querySelector('#captureError');
+      error.textContent = '';
+      const items = [];
+      for (const input of inputs) {
+        const price = parseFloat(input.value);
+        if (!Number.isFinite(price) || price <= 0) {
+          error.textContent = 'Escribe un precio mayor a 0 en todos los productos.';
+          input.focus();
+          return;
+        }
+        items.push({ order_item_id: input.dataset.item, unit_price: price });
+      }
+      const button = modal.querySelector('#captureSave');
+      button.disabled = true;
+      try {
+        const updated = await apiRequest('PATCH', `/restaurants/${RID}/orders/${oid}/prices`, { items });
+        bsModal.hide();
+        showToast(`Precios capturados. Nuevo total: ${money0(updated.total)}`);
+        loadOrders(true);
+      } catch (e) {
+        error.textContent = e.message;
+        button.disabled = false;
+      }
+    });
+    modal.addEventListener('hidden.bs.modal', () => modal.remove());
+  }
+
   async function advanceOrder(oid) {
     let nextStatus = null;
     try {
@@ -255,6 +354,11 @@
       if (idx < 0 || idx >= flow.length - 1) return showToast('No se puede avanzar más', 'warning');
       const next = flow[idx + 1];
       nextStatus = next;
+      if (order.prices_pending && ['ready', 'in_delivery', 'picked_up', 'delivered'].includes(next)) {
+        showToast('Captura el precio del producto antes de avanzar', 'warning');
+        openCapturePrices(oid, order);
+        return;
+      }
       if (next === 'delivered' && isPickup) {
         openRestaurantDeliveryModal(order, isPickup);
         return;
@@ -313,6 +417,11 @@
   }
 
   function openRestaurantDeliveryModal(order, isPickup) {
+    if (order.prices_pending) {
+      showToast('Captura el precio del producto antes de cobrar', 'warning');
+      openCapturePrices(order.id, order);
+      return;
+    }
     const total = parseFloat(order.total || 0);
     const isCash = order.payment_method === 'cash';
     const isTransfer = order.payment_method === 'transfer';

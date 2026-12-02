@@ -23,6 +23,8 @@ class MenuItemOut(BaseModel):
     description: str | None
     price: Decimal
     price_on_request: bool = False
+    open_price: bool = False
+    price_note: str | None = None
     image_url: str | None
     is_available: bool
     preparation_time_min: int | None
@@ -88,6 +90,8 @@ class MenuItemCreate(BaseModel):
     description: str | None = None
     price: Decimal = Field(..., ge=0)
     price_on_request: bool = False
+    open_price: bool = False
+    price_note: str | None = Field(default=None, max_length=100)
     image_url: str | None = None
     preparation_time_min: int | None = None
 
@@ -102,6 +106,8 @@ class MenuItemUpdate(BaseModel):
     description: str | None = None
     price: Decimal | None = Field(default=None, ge=0)
     price_on_request: bool | None = None
+    open_price: bool | None = None
+    price_note: str | None = Field(default=None, max_length=100)
     preparation_time_min: int | None = None
     is_available: bool | None = None
 

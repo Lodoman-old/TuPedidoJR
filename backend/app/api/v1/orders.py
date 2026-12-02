@@ -701,6 +701,16 @@ async def create_order(
             "unit_price": unit_price, "options": selected,
         })
 
+    has_open_price = any(entry["menu_item"].open_price for entry in items_data)
+    if has_open_price and payment_method != "cash":
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Este pedido tiene productos con precio abierto. "
+                "El negocio captura el precio al cobrar, así que debe pagarse en efectivo."
+            ),
+        )
+
     subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, guest_service_fee = await calculate_order_totals(
         db, restaurant, items_data, body.coupon_code,
         delivery_lat=total_lat, delivery_lng=total_lng,
@@ -842,6 +852,7 @@ async def create_order(
         restaurant_id=restaurant.id,
         appointment_id=appointment_link,
         status="awaiting_courier" if no_courier_hold else "pending",
+        prices_pending=has_open_price,
         delivery_mode="pickup" if pickup else restaurant.delivery_mode,
         fulfillment_type=body.fulfillment_type,
         restaurant_owes_platform=(
@@ -929,6 +940,8 @@ async def create_order(
             quantity=item.quantity,
             unit_price=unit_price,
             subtotal=line_subtotal,
+            price_pending=bool(menu_item.open_price),
+            open_price=bool(menu_item.open_price),
             notes=item.notes,
         )
         db.add(order_item)

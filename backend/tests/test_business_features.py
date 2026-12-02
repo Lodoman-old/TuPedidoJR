@@ -977,6 +977,60 @@ class TestOwnDelivery:
         assert float(data["restaurant_debt"]) == 10.0
 
 
+class TestOpenPrice:
+    async def test_cash_order_captures_open_price(
+        self, client, restaurant, owner_token, customer_token, db_session,
+    ):
+        resto, item = restaurant
+        item.open_price = True
+        item.price = 0
+        item.price_note = "Precio según tamaño"
+        await db_session.commit()
+
+        order = await _create_order(client, customer_token, resto, item)
+        assert order.status_code == 201, order.text
+        data = order.json()
+        assert data["prices_pending"] is True
+        assert float(data["items"][0]["unit_price"]) == 0.0
+        assert data["items"][0]["price_pending"] is True
+
+        blocked = await client.patch(
+            f"/api/v1/restaurants/{resto.id}/orders/{data['id']}/prices",
+            json={"items": []},
+            headers=_headers(owner_token),
+        )
+        assert blocked.status_code == 400
+
+        captured = await client.patch(
+            f"/api/v1/restaurants/{resto.id}/orders/{data['id']}/prices",
+            json={"items": [{
+                "order_item_id": data["items"][0]["id"],
+                "unit_price": 250,
+            }]},
+            headers=_headers(owner_token),
+        )
+        assert captured.status_code == 200, captured.text
+        updated = captured.json()
+        assert updated["prices_pending"] is False
+        assert updated["items"][0]["price_pending"] is False
+        assert float(updated["items"][0]["unit_price"]) == 250.0
+        assert float(updated["subtotal"]) == 250.0
+        assert float(updated["total"]) > 250.0
+
+    async def test_open_price_requires_cash(
+        self, client, restaurant, customer_token, db_session,
+    ):
+        resto, item = restaurant
+        item.open_price = True
+        item.price = 0
+        await db_session.commit()
+        order = await _create_order(
+            client, customer_token, resto, item, payment_method="transfer",
+        )
+        assert order.status_code == 400
+        assert "efectivo" in order.json()["detail"].lower()
+
+
 class TestMenuModifiers:
     async def test_required_options_and_price_delta(
         self, client, restaurant, owner_token, customer_token,

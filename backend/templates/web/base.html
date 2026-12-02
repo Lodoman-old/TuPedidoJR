@@ -615,11 +615,8 @@ async function createMenuCategory(restaurantId, name) {
 async function updateMenuCategory(restaurantId, categoryId, name) {
   return await apiRequest('PATCH', `/restaurants/${restaurantId}/categories/${categoryId}`, { name });
 }
-async function createMenuItem(restaurantId, name, price, description, categoryId, priceOnRequest = false) {
-  const data = {
-    name, price, description: description || null,
-    price_on_request: Boolean(priceOnRequest),
-  };
+async function createMenuItem(restaurantId, name, price, description, categoryId, extra = {}) {
+  const data = { name, price, description: description || null, ...extra };
   if (categoryId) data.category_id = categoryId;
   return await apiRequest('POST', `/restaurants/${restaurantId}/menu`, data);
 }
@@ -986,12 +983,17 @@ function setCartQuantity(menuItemId, qty, meta) {
     cart = cart.filter(i => (i.line_key || cartLineKey(i)) !== key && i.menu_item_id !== menuItemId);
   } else if (existing) {
     existing.quantity = quantity;
+    existing.price = meta.price;
+    existing.open_price = Boolean(meta.open_price);
+    existing.price_note = meta.price_note || null;
   } else if (meta) {
     cart.push({
       menu_item_id: menuItemId,
       name: meta.name,
       price: meta.price,
       base_price: meta.base_price,
+      open_price: Boolean(meta.open_price),
+      price_note: meta.price_note || null,
       option_ids: meta.option_ids || [],
       option_names: meta.option_names || [],
       line_key: key,

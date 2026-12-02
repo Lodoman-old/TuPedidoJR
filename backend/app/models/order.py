@@ -16,6 +16,7 @@ class Order(TimestampMixin, Base):
     appointment_id = Column(UUID(as_uuid=True), ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True, index=True)
     delivery_person_id = Column(UUID(as_uuid=True), ForeignKey("delivery_persons.id"), nullable=True)
     status = Column(String(20), default="pending", nullable=False)
+    prices_pending = Column(Boolean, default=False, nullable=False)
     subtotal = Column(DECIMAL(10, 2), nullable=False)
     delivery_fee = Column(DECIMAL(10, 2), nullable=False)
     total = Column(DECIMAL(10, 2), nullable=False)

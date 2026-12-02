@@ -60,11 +60,22 @@ class OrderItemOut(BaseModel):
     quantity: int
     unit_price: Decimal
     subtotal: Decimal
+    price_pending: bool = False
+    open_price: bool = False
     notes: str | None
     options: list[OrderItemOptionOut] = []
 
     class Config:
         from_attributes = True
+
+
+class OrderItemPriceUpdate(BaseModel):
+    order_item_id: UUID
+    unit_price: Decimal = Field(..., ge=0)
+
+
+class OrderPricesUpdate(BaseModel):
+    items: list[OrderItemPriceUpdate]
 
 
 class OrderOut(BaseModel):
@@ -74,6 +85,7 @@ class OrderOut(BaseModel):
     appointment_id: UUID | None = None
     delivery_person_id: UUID | None
     status: str
+    prices_pending: bool = False
     subtotal: Decimal
     delivery_fee: Decimal
     total: Decimal

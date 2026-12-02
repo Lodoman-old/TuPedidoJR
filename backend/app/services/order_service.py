@@ -127,7 +127,9 @@ async def resolve_item_options(db: AsyncSession, menu_item, option_ids: list[str
                 ),
                 "portion": portion,
             })
-    if unit_price <= 0:
+    if getattr(menu_item, "open_price", False):
+        unit_price = Decimal("0")
+    elif unit_price <= 0:
         raise ValueError("Este producto no tiene un precio configurado")
     return unit_price, selected
 

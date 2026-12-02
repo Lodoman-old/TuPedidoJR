@@ -44,6 +44,7 @@ from app.services.geocode_service import geocode_structured
 from app.schemas.order import (
     CancelOrderRequest,
     OrderOut,
+    OrderPricesUpdate,
     OrderStatusUpdate,
     ScheduledApprovalRequest,
 )
@@ -52,7 +53,7 @@ from app.services.affiliation_qr_service import send_affiliation_qr_email
 from app.services.file_service import delete_upload, save_upload
 from app.services.geo_service import get_nearby_restaurants
 from app.services.loyalty_service import award_on_delivery
-from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_scheduled_approved, schedule_customer_scheduled_rejected, schedule_order_status, schedule_admin_payout_request
+from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_scheduled_approved, schedule_customer_scheduled_rejected, schedule_order_price_update, schedule_order_status, schedule_admin_payout_request
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
 from app.services.schedule_service import (
     get_schedules,
@@ -63,6 +64,7 @@ from app.services.schedule_service import (
 )
 from app.services.settlement_service import is_order_settleable
 from app.services.order_service import get_approval_timeout_min, get_commission_rate, get_setting_value
+from app.services.rounding import round_half_down
 from app.services.order_serialization import order_out
 from app.services.onboarding_service import business_onboarding
 from app.services.restaurant_access import (
@@ -606,6 +608,11 @@ async def create_menu_item(
             status_code=400,
             detail="Activa 'Pedidos especiales' en el perfil del negocio para usar Precio a cotizar.",
         )
+    if body.open_price and body.price_on_request:
+        raise HTTPException(
+            status_code=400,
+            detail="Un producto no puede tener Precio abierto y Precio a cotizar al mismo tiempo.",
+        )
 
     item = MenuItem(restaurant_id=restaurant.id, **body.model_dump())
     db.add(item)
@@ -773,6 +780,17 @@ async def update_menu_item(
         raise HTTPException(
             status_code=400,
             detail="Activa 'Pedidos especiales' en el perfil del negocio para usar Precio a cotizar.",
+        )
+    open_price = data.get("open_price")
+    price_on_request = data.get("price_on_request")
+    if open_price is None:
+        open_price = bool(item.open_price)
+    if price_on_request is None:
+        price_on_request = bool(item.price_on_request)
+    if open_price and price_on_request:
+        raise HTTPException(
+            status_code=400,
+            detail="Un producto no puede tener Precio abierto y Precio a cotizar al mismo tiempo.",
         )
     if "category_id" in data:
         category_id = data["category_id"]
@@ -945,6 +963,113 @@ async def list_restaurant_orders(
     ]
 
 
+@router.patch("/{restaurant_id}/orders/{order_id}/prices", response_model=OrderOut)
+async def capture_open_prices(
+    restaurant_id: str,
+    order_id: str,
+    body: OrderPricesUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, ORDER_ROLES):
+        raise HTTPException(status_code=403, detail="No puedes capturar precios de este negocio")
+
+    try:
+        order_uuid = UUID(order_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado") from None
+    result = await db.execute(
+        select(Order)
+        .where(Order.id == order_uuid, Order.restaurant_id == restaurant.id)
+        .options(selectinload(Order.items))
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    if not order.prices_pending:
+        raise HTTPException(status_code=400, detail="Este pedido no tiene precios pendientes")
+    if order.status in ("in_delivery", "picked_up", "delivered", "cancelled", "delivery_failed"):
+        raise HTTPException(status_code=400, detail="Ya no se puede capturar el precio de este pedido")
+    if order.payment_method != "cash":
+        raise HTTPException(
+            status_code=400,
+            detail="Los productos con precio abierto solo se cobran en efectivo.",
+        )
+
+    items_by_id = {str(item.id): item for item in (order.items or [])}
+    updates = list(body.items)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Captura al menos un precio")
+    for update in updates:
+        item = items_by_id.get(str(update.order_item_id))
+        if not item or not item.price_pending:
+            raise HTTPException(status_code=400, detail="El producto no tiene precio pendiente")
+        price = round_half_down(Decimal(update.unit_price))
+        if price <= 0:
+            raise HTTPException(status_code=400, detail="El precio debe ser mayor a 0")
+        item.unit_price = price
+        item.subtotal = round_half_down(price * item.quantity)
+        item.price_pending = False
+
+    order.prices_pending = any(item.price_pending for item in (order.items or []))
+    subtotal = round_half_down(sum(
+        (Decimal(item.subtotal or 0) for item in (order.items or [])),
+        Decimal("0"),
+    ))
+    fee_raw = restaurant.fixed_fee
+    if fee_raw is None:
+        fee_raw = await get_setting_value(db, "APP_FIXED_RESTAURANT_FEE", "5.0")
+    platform_commission = round_half_down(max(
+        Decimal("0"),
+        min(Decimal(str(fee_raw or 0)), subtotal),
+    ))
+    total = (
+        subtotal
+        + Decimal(order.delivery_fee or 0)
+        + Decimal(order.flat_usage_fee or 0)
+        - Decimal(order.discount_amount or 0)
+        - Decimal(order.loyalty_discount or 0)
+        + Decimal(order.tip_amount or 0)
+        + Decimal(order.debt_charged or 0)
+    )
+    order.subtotal = subtotal
+    order.platform_commission = platform_commission
+    order.total = round_half_down(max(total, Decimal("0")))
+    if order.payment_method == "cash" and order.delivery_mode in ("own", "pickup"):
+        order.restaurant_owes_platform = round_half_down(max(
+            platform_commission
+            + Decimal(order.flat_usage_fee or 0)
+            - Decimal(order.loyalty_discount or 0),
+            Decimal("0"),
+        ))
+    await log_action(
+        db, current_user.id, "order.prices_captured", "order", order.id,
+        {
+            "items": [
+                {
+                    "order_item_id": str(update.order_item_id),
+                    "unit_price": str(items_by_id[str(update.order_item_id)].unit_price),
+                }
+                for update in updates
+            ],
+            "subtotal": str(order.subtotal),
+            "total": str(order.total),
+        },
+    )
+    await db.commit()
+    result = await db.execute(
+        select(Order).where(Order.id == order.id).options(selectinload(Order.items))
+    )
+    order = result.scalar_one()
+    ws = _get_ws_manager()
+    await ws.notify_order_status(str(order.id), order.status)
+    schedule_order_price_update(str(order.id))
+    return order_out(order, can_see_refund=bool(current_user.is_superuser))
+
+
 @router.patch("/{restaurant_id}/orders/{order_id}/status", response_model=OrderOut)
 async def update_restaurant_order_status(
     restaurant_id: str,
@@ -1013,6 +1138,11 @@ async def update_restaurant_order_status(
         )
 
     requested = body.status
+    if order.prices_pending and requested in ("ready", "in_delivery", "picked_up", "delivered"):
+        raise HTTPException(
+            status_code=400,
+            detail="Captura el precio de los productos con precio abierto antes de avanzar el pedido.",
+        )
     try:
         await enforce_scheduled_rules(
             db,

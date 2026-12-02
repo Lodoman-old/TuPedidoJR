@@ -110,7 +110,9 @@
              class="form-control form-control-sm qty-input"
              data-mid="${item.id}"
              data-name="${esc(item.name)}"
-             data-price="${menuPrice(item)}"
+             data-price="${item.open_price ? 0 : menuPrice(item)}"
+             data-open-price="${Boolean(item.open_price)}"
+             data-price-note="${esc(item.price_note || '')}"
              value="${cartQty(item.id)}"
              aria-label="Cantidad de ${esc(item.name)}">
       <button type="button" class="btn btn-sm btn-outline-secondary qty-plus"
@@ -136,7 +138,10 @@
       : '';
     const hasOptions = (item.option_groups || []).length > 0;
     const quoteOnly = Boolean(item.price_on_request);
-    const priceLabel = quoteOnly ? 'Precio a cotizar' : menuPriceLabel(item);
+    const openPrice = Boolean(item.open_price);
+    const priceLabel = openPrice
+      ? esc(item.price_note || 'Precio por definir')
+      : (quoteOnly ? 'Precio a cotizar' : menuPriceLabel(item));
     const staffReadOnly = viewerIsStaff && !isOwner;
     const ownerActions = isOwner
       ? `<div class="d-flex align-items-center gap-1 flex-wrap justify-content-end menu-owner-actions">
@@ -528,10 +533,13 @@
   }
 
   function itemMeta(el) {
+    const openPrice = el.dataset.openPrice === 'true';
     return {
       menu_item_id: el.dataset.mid,
       name: el.dataset.name,
-      price: parseFloat(el.dataset.price),
+      price: openPrice ? 0 : parseFloat(el.dataset.price),
+      open_price: openPrice,
+      price_note: el.dataset.priceNote || null,
       restaurant_id: RID,
     };
   }
@@ -605,6 +613,7 @@
     if (!item) return;
     const groups = item.option_groups || [];
     const body = `
+      ${item.open_price ? `<div class="alert alert-warning py-2 small">Este producto tiene <strong>precio abierto</strong>. El negocio capturará el precio al cobrar; el pago es en efectivo.</div>` : ''}
       <div class="mb-3">
         <label class="form-label small mb-1">Cantidad</label>
         <input type="number" min="1" max="99" step="1" value="1" id="customQty" class="form-control" style="max-width:110px">
@@ -614,11 +623,13 @@
              data-type="${group.selection_type}" data-min="${group.min_selections}"
              data-max="${group.max_selections}" data-required="${group.is_required}">
           <strong>${esc(group.name)} ${group.is_required ? '<span class="text-danger">*</span>' : ''}</strong>
-          <div class="small text-muted mb-1">${group.pricing_mode === 'replace'
-            ? 'Elige el tamaño. El precio cambia según tu elección.'
-            : (group.pricing_mode === 'max'
-              ? `Elige hasta ${group.max_selections} ingredientes. El precio de ${esc(item.name)} se divide en partes iguales.`
-              : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`))}</div>
+          <div class="small text-muted mb-1">${item.open_price
+            ? 'Elige la presentación. El precio lo captura el negocio al cobrar.'
+            : (group.pricing_mode === 'replace'
+              ? 'Elige el tamaño. El precio cambia según tu elección.'
+              : (group.pricing_mode === 'max'
+                ? `Elige hasta ${group.max_selections} ingredientes. El precio de ${esc(item.name)} se divide en partes iguales.`
+                : (group.selection_type === 'single' ? 'Elige una opción' : `Puedes elegir hasta ${group.max_selections}`)))}</div>
           ${(group.options || []).map((option, optionIndex) => `
             <div class="form-check">
               <input class="form-check-input option-choice" type="${group.selection_type === 'single' ? 'radio' : 'checkbox'}"
@@ -631,17 +642,19 @@
                      ${option.is_available ? '' : 'disabled'}>
               <label class="form-check-label ${option.is_available ? '' : 'text-muted'}">
                 ${esc(option.name)}
-                ${group.pricing_mode === 'replace'
-                  ? ` ${money0(customerPrice(option.price_delta))}`
-                  : (group.pricing_mode === 'max'
-                    ? ` ${money0(customerPrice(option.price_delta))} completo`
-                    : (parseFloat(option.price_delta) > 0 ? ` +${money0(customerPrice(option.price_delta))}` : ''))}
+                ${item.open_price
+                  ? ''
+                  : (group.pricing_mode === 'replace'
+                    ? ` ${money0(customerPrice(option.price_delta))}`
+                    : (group.pricing_mode === 'max'
+                      ? ` ${money0(customerPrice(option.price_delta))} completo`
+                      : (parseFloat(option.price_delta) > 0 ? ` +${money0(customerPrice(option.price_delta))}` : '')))}
                 ${option.is_available ? '' : ' (agotado)'}
               </label>
             </div>`).join('')}
         </div>`).join('')}
       <div class="alert alert-light py-2 small d-none" id="divisionPreview"></div>
-      <div class="fw-bold fs-5">Precio unitario: <span id="customPrice">${money0(customerPrice(item.price))}</span></div>`;
+      <div class="fw-bold fs-5">${item.open_price ? 'Precio: ' : 'Precio unitario: '}<span id="customPrice">${item.open_price ? 'Precio por definir' : money0(customerPrice(item.price))}</span></div>`;
     function readSelection(modalEl) {
       const selected = [...modalEl.querySelectorAll('.option-choice:checked')];
       const groupEls = [...modalEl.querySelectorAll('.option-group')];
@@ -680,6 +693,7 @@
         }
       }
       unit = customerPrice(unit);
+      if (item.open_price) unit = 0;
       return { selected, unit, names, ids };
     }
 
@@ -715,6 +729,8 @@
           name: item.name,
           price: result.unit,
           base_price: parseFloat(item.price),
+          open_price: Boolean(item.open_price),
+          price_note: item.price_note || null,
           option_ids: result.ids,
           option_names: result.names,
           quantity,
@@ -727,7 +743,9 @@
     const updatePrice = () => {
       const qty = Math.max(1, parseInt(el.querySelector('#customQty').value, 10) || 1);
       const { unit } = readSelection(el);
-      el.querySelector('#customPrice').textContent = money0(unit * qty);
+      el.querySelector('#customPrice').textContent = item.open_price
+        ? 'Precio por definir'
+        : money0(unit * qty);
       const parts = [];
       for (const groupEl of el.querySelectorAll('.option-group')) {
         if (groupEl.dataset.pricing !== 'max') continue;
@@ -964,9 +982,20 @@
           </div>
         </div>
         <div class="form-check mt-3">
-          <input class="form-check-input" type="checkbox" id="itemPriceOnRequest">
+          <input class="form-check-input" type="checkbox" id="itemPriceOnRequest"
+                 onchange="if(this.checked){document.getElementById('itemOpenPrice').checked=false;document.getElementById('openPriceNoteWrap').classList.add('d-none');}">
           <label class="form-check-label" for="itemPriceOnRequest">Precio a cotizar</label>
           <div class="form-text">Para pescados o productos con precio según peso o mercado. El cliente solicita y tú capturas el precio. Requiere activar “Pedidos especiales” en el perfil del negocio.</div>
+        </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="itemOpenPrice"
+                 onchange="if(this.checked){document.getElementById('itemPriceOnRequest').checked=false;document.getElementById('openPriceNoteWrap').classList.remove('d-none');}else{document.getElementById('openPriceNoteWrap').classList.add('d-none');}">
+          <label class="form-check-label" for="itemOpenPrice">Precio abierto</label>
+          <div class="form-text">El cliente pide el producto y tú escribes el precio al cobrar. Solo se paga en efectivo.</div>
+        </div>
+        <div id="openPriceNoteWrap" class="mt-2 d-none">
+          <label class="form-label small mb-1" for="itemPriceNote">Leyenda para el cliente</label>
+          <input type="text" id="itemPriceNote" class="form-control" maxlength="100" placeholder="Ej. Precio según tamaño">
         </div>`,
       onSave: async (el) => {
         const name = el.querySelector('#itemName').value.trim();
@@ -975,11 +1004,17 @@
         const price = rawPrice === '' ? 0 : parseFloat(rawPrice);
         const categoryId = el.querySelector('#itemCategory').value || undefined;
         const priceOnRequest = el.querySelector('#itemPriceOnRequest').checked;
+        const openPrice = el.querySelector('#itemOpenPrice').checked;
+        const priceNote = el.querySelector('#itemPriceNote').value.trim();
         if (!name || !Number.isFinite(price) || price < 0) {
           showToast('Nombre y precio válido requeridos', 'warning');
           return false;
         }
-        await createMenuItem(RID, name, price, description, categoryId, priceOnRequest);
+        await createMenuItem(RID, name, price, description, categoryId, {
+          price_on_request: priceOnRequest,
+          open_price: openPrice,
+          price_note: openPrice ? (priceNote || null) : null,
+        });
         showToast(businessIsStore ? 'Producto creado' : 'Platillo creado');
         loadMenu();
       },
@@ -1020,9 +1055,20 @@
           <label class="form-check-label" for="itemAvailable">Disponible para pedir</label>
         </div>
         <div class="form-check mt-2">
-          <input class="form-check-input" type="checkbox" id="itemPriceOnRequest" ${item.price_on_request ? 'checked' : ''}>
+          <input class="form-check-input" type="checkbox" id="itemPriceOnRequest" ${item.price_on_request ? 'checked' : ''}
+                 onchange="if(this.checked){document.getElementById('itemOpenPrice').checked=false;document.getElementById('openPriceNoteWrap').classList.add('d-none');}">
           <label class="form-check-label" for="itemPriceOnRequest">Precio a cotizar</label>
           <div class="form-text">El cliente solicita y tú capturas el precio actual. Requiere activar “Pedidos especiales” en el perfil del negocio.</div>
+        </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="itemOpenPrice" ${item.open_price ? 'checked' : ''}
+                 onchange="if(this.checked){document.getElementById('itemPriceOnRequest').checked=false;document.getElementById('openPriceNoteWrap').classList.remove('d-none');}else{document.getElementById('openPriceNoteWrap').classList.add('d-none');}">
+          <label class="form-check-label" for="itemOpenPrice">Precio abierto</label>
+          <div class="form-text">El cliente pide el producto y tú escribes el precio al cobrar. Solo se paga en efectivo.</div>
+        </div>
+        <div id="openPriceNoteWrap" class="mt-2 ${item.open_price ? '' : 'd-none'}">
+          <label class="form-label small mb-1" for="itemPriceNote">Leyenda para el cliente</label>
+          <input type="text" id="itemPriceNote" class="form-control" maxlength="100" value="${esc(item.price_note || '')}" placeholder="Ej. Precio según tamaño">
         </div>`,
       saveLabel: 'Guardar cambios',
       onSave: async (el) => {
@@ -1031,6 +1077,8 @@
         const rawPrice = el.querySelector('#itemPrice').value.trim();
         const price = rawPrice === '' ? 0 : parseFloat(rawPrice);
         const categoryId = el.querySelector('#itemCategory').value || null;
+        const openPrice = el.querySelector('#itemOpenPrice').checked;
+        const priceNote = el.querySelector('#itemPriceNote').value.trim();
         if (!name || !Number.isFinite(price) || price < 0) {
           showToast('Nombre y precio válido requeridos', 'warning');
           return false;
@@ -1040,6 +1088,8 @@
           description: description || null,
           price,
           price_on_request: el.querySelector('#itemPriceOnRequest').checked,
+          open_price: openPrice,
+          price_note: openPrice ? (priceNote || null) : null,
           category_id: categoryId,
           is_available: el.querySelector('#itemAvailable').checked,
         });

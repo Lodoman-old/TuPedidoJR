@@ -16,6 +16,7 @@ from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.schemas.rental import (
+    RentalBlockIn,
     RentalBookingIn,
     RentalBookingOut,
     RentalItemIn,
@@ -105,6 +106,7 @@ def _booking_out(booking: RentalBooking, restaurant_name: str | None = None) -> 
         end_at=booking.end_at,
         address=booking.address,
         status=booking.status,
+        is_block=bool(booking.is_block),
         payment_mode=booking.payment_mode,
         payment_status=booking.payment_status,
         deposit_amount=booking.deposit_amount,
@@ -364,6 +366,87 @@ async def create_rental_booking(
     schedule_new_rental(str(booking.id))
     if booking.payment_mode != "cash":
         schedule_rental_validation(str(booking.id))
+    return _booking_out(booking, restaurant.name)
+
+
+@router.post("/{restaurant_id}/blocks", response_model=RentalBookingOut, status_code=201)
+async def create_rental_block(
+    restaurant_id: str,
+    body: RentalBlockIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        target = date.fromisoformat(body.date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Fecha inválida") from None
+    if target < _today():
+        raise HTTPException(status_code=400, detail="Esa fecha ya pasó")
+    try:
+        start_time = time.fromisoformat(body.start_time)
+        end_time = time.fromisoformat(body.end_time)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Horario inválido") from None
+    start_local = datetime.combine(target, start_time, tzinfo=LOCAL_TZ)
+    end_local = datetime.combine(target, end_time, tzinfo=LOCAL_TZ)
+    if end_local <= start_local:
+        raise HTTPException(status_code=400, detail="La hora final debe ser mayor a la inicial")
+
+    items = [
+        item for item in await _items(db, restaurant.id, only_active=True)
+        if int(item.stock or 0) > 0
+    ]
+    if body.service_id:
+        items = [item for item in items if str(item.id) == str(body.service_id)]
+        if not items:
+            raise HTTPException(status_code=404, detail="Artículo no disponible")
+    if not items:
+        raise HTTPException(status_code=400, detail="No hay artículos activos para bloquear")
+
+    notes = (body.notes or "Fecha ocupada").strip() or "Fecha ocupada"
+    booking = RentalBooking(
+        restaurant_id=restaurant.id,
+        client_user_id=None,
+        client_name=notes[:120],
+        start_at=_utc(start_local),
+        end_at=_utc(end_local),
+        status="confirmed",
+        is_block=True,
+        payment_mode="cash",
+        payment_status="cash_pending",
+        deposit_amount=Decimal("0"),
+        deposit_percent=Decimal("0"),
+        online_amount=Decimal("0"),
+        cash_due=Decimal("0"),
+        business_credit=Decimal("0"),
+        business_debt=Decimal("0"),
+        platform_fee=Decimal("0"),
+        guest_service_fee=Decimal("0"),
+        business_fee=Decimal("0"),
+        receipt_status="none",
+        notes=notes,
+    )
+    db.add(booking)
+    await db.flush()
+    for item in items:
+        stock = max(int(item.stock or 1), 1)
+        quantity = body.quantity if body.quantity is not None else stock
+        quantity = max(1, min(int(quantity), stock))
+        db.add(RentalBookingItem(
+            booking_id=booking.id,
+            service_id=item.id,
+            name=item.name,
+            quantity=quantity,
+            unit_price=Decimal("0"),
+            duration_min=item.duration_min,
+            start_at=_utc(start_local),
+            end_at=_utc(end_local),
+            subtotal=Decimal("0"),
+        ))
+    await db.commit()
+    await db.refresh(booking)
     return _booking_out(booking, restaurant.name)
 
 

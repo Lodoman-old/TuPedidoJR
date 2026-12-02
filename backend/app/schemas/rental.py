@@ -64,6 +64,15 @@ class RentalStatusUpdate(BaseModel):
     status: str = Field(pattern="^(confirmed|completed|cancelled|no_show)$")
 
 
+class RentalBlockIn(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start_time: str = Field(default="08:00", pattern=r"^\d{2}:\d{2}$")
+    end_time: str = Field(default="22:00", pattern=r"^\d{2}:\d{2}$")
+    service_id: UUID | None = None
+    quantity: int | None = Field(default=None, ge=1, le=999)
+    notes: str | None = Field(default=None, max_length=300)
+
+
 class RentalBookingItemOut(BaseModel):
     id: UUID
     service_id: UUID | None
@@ -86,6 +95,7 @@ class RentalBookingOut(BaseModel):
     end_at: datetime
     address: str | None
     status: str
+    is_block: bool = False
     payment_mode: str
     payment_status: str
     deposit_amount: Decimal = Decimal("0")

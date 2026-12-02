@@ -109,6 +109,65 @@ async def test_rental_items_and_multi_item_booking(
 
 
 @pytest.mark.asyncio
+async def test_manual_block_occupies_slots(
+    client, owner_token, customer_token, business
+):
+    item = await _item(
+        client, owner_token, business,
+        name="Salón bloqueado", duration_min=300, price=800, stock=2,
+    )
+    target = date.today() + timedelta(days=6)
+    block = await client.post(
+        f"/api/v1/rentals/{business.id}/blocks",
+        headers=_headers(owner_token),
+        json={
+            "date": target.isoformat(),
+            "start_time": "08:00",
+            "end_time": "22:00",
+            "notes": "Evento ya reservado",
+        },
+    )
+    assert block.status_code == 201, block.text
+    data = block.json()
+    assert data["is_block"] is True
+    assert data["items"][0]["quantity"] == 2
+
+    slots = await client.get(
+        f"/api/v1/rentals/{business.id}/items/{item['id']}/slots",
+        params={"date": target.isoformat()},
+    )
+    assert slots.status_code == 200
+    assert slots.json()["slots"] == []
+
+    blocked_booking = await client.post(
+        f"/api/v1/rentals/{business.id}/bookings",
+        headers=_headers(customer_token),
+        json={
+            "client_name": "Cliente Rentas",
+            "items": [{
+                "service_id": item["id"],
+                "quantity": 1,
+                "start_at": f"{target.isoformat()}T16:00:00",
+            }],
+            "payment_mode": "cash",
+        },
+    )
+    assert blocked_booking.status_code == 409
+
+    released = await client.patch(
+        f"/api/v1/rentals/{business.id}/bookings/{data['id']}",
+        headers=_headers(owner_token),
+        json={"status": "cancelled"},
+    )
+    assert released.status_code == 200
+    slots_after = await client.get(
+        f"/api/v1/rentals/{business.id}/items/{item['id']}/slots",
+        params={"date": target.isoformat()},
+    )
+    assert "16:00" in slots_after.json()["slots"]
+
+
+@pytest.mark.asyncio
 async def test_rental_stock_blocks_overlap(
     client, owner_token, customer_token, business
 ):

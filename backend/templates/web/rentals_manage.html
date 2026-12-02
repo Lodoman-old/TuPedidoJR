@@ -38,8 +38,59 @@
     <button class="btn btn-sm btn-outline-secondary" onclick="loadBookings()">
       <i class="bi bi-arrow-clockwise"></i>
     </button>
+    <button class="btn btn-sm btn-outline-dark" onclick="openBlockModal()">
+      <i class="bi bi-calendar-x"></i> Bloquear fechas
+    </button>
   </div>
   <div id="bookingsList" class="card-body p-0"></div>
+</div>
+
+<div class="modal fade" id="blockModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title">Bloquear fecha ocupada</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted">Marca una fecha que ya tienes ocupada por un evento externo. No se cobra ni se notifica a ningún cliente.</p>
+        <div class="mb-2">
+          <label class="form-label small mb-1" for="blockDate">Fecha</label>
+          <input type="date" id="blockDate" class="form-control">
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small mb-1" for="blockStart">Desde</label>
+            <input type="time" id="blockStart" class="form-control" value="08:00">
+          </div>
+          <div class="col-6">
+            <label class="form-label small mb-1" for="blockEnd">Hasta</label>
+            <input type="time" id="blockEnd" class="form-control" value="22:00">
+          </div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small mb-1" for="blockItem">Artículo</label>
+          <select id="blockItem" class="form-select">
+            <option value="">Todos los artículos</option>
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small mb-1" for="blockQuantity">Cantidad a bloquear (opcional)</label>
+          <input type="number" id="blockQuantity" class="form-control" min="1" step="1" placeholder="Toda la existencia">
+          <div class="form-text">Si lo dejas vacío, se bloquea toda la existencia del artículo.</div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small mb-1" for="blockNotes">Motivo</label>
+          <input type="text" id="blockNotes" class="form-control" maxlength="300" placeholder="Ej. Evento ya reservado con anticipación">
+        </div>
+        <div id="blockError" class="text-danger small d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-dark" id="saveBlockBtn" onclick="saveBlock()">Bloquear fecha</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="modal fade" id="itemModal" tabindex="-1" aria-hidden="true">
@@ -211,7 +262,8 @@
     if (!date) return;
     box.innerHTML = '<div class="p-3 text-center"><div class="spinner-border spinner-border-sm text-primary"></div></div>';
     try {
-      const rows = await apiRequest('GET', `/rentals/${RID}/bookings?date=${date}`);
+      const rows = (await apiRequest('GET', `/rentals/${RID}/bookings?date=${date}`))
+        .filter(booking => !(booking.is_block && booking.status === 'cancelled'));
       if (!rows.length) {
         box.innerHTML = '<div class="p-3 text-muted small">No hay reservas para ese día.</div>';
         return;
@@ -222,20 +274,28 @@
           return `${item.quantity} × ${item.name} (${time})`;
         }).join(' · ');
         const actions = [];
-        if (booking.status === 'confirmed') {
+        if (booking.is_block) {
+          if (booking.status === 'confirmed') {
+            actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="removeBlock('${booking.id}')">Quitar bloqueo</button>`);
+          }
+        } else if (booking.status === 'confirmed') {
           actions.push(`<button class="btn btn-sm btn-outline-success" onclick="setBookingStatus('${booking.id}', 'completed')">Completada</button>`);
           actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="setBookingStatus('${booking.id}', 'no_show')">No asistió</button>`);
           actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="setBookingStatus('${booking.id}', 'cancelled')">Cancelar</button>`);
         }
-        const total = booking.payment_mode === 'cash'
-          ? booking.cash_due
-          : booking.online_amount;
+        const badge = booking.is_block
+          ? '<span class="badge bg-dark">Bloqueado</span>'
+          : statusBadge(booking.status);
+        const paymentLine = booking.is_block
+          ? '<div class="small text-muted">Fecha ocupada, no se cobra</div>'
+          : `<div class="small">${paymentBadge(booking)} <span class="text-muted">Total: ${money(booking.payment_mode === 'cash' ? booking.cash_due : booking.online_amount)}</span></div>`;
         return `<div class="rental-row">
           <div class="flex-grow-1 min-w-0">
-            <div class="fw-semibold">${esc(booking.client_name)} ${statusBadge(booking.status)}</div>
+            <div class="fw-semibold">${booking.is_block ? '<i class="bi bi-lock"></i> ' : ''}${esc(booking.client_name)} ${badge}</div>
             <div class="small text-muted">${esc(itemsText)}</div>
             ${booking.address ? `<div class="small text-muted"><i class="bi bi-geo-alt"></i> ${esc(booking.address)}</div>` : ''}
-            <div class="small">${paymentBadge(booking)} <span class="text-muted">Total: ${money(total)}</span></div>
+            ${paymentLine}
+            ${booking.notes && booking.notes !== booking.client_name ? `<div class="small text-muted">${esc(booking.notes)}</div>` : ''}
           </div>
           <div class="rental-actions ms-auto d-flex gap-1 flex-wrap">${actions.join('')}</div>
         </div>`;
@@ -243,6 +303,73 @@
     } catch (err) {
       box.innerHTML = `<div class="p-3 text-danger small">${esc(err.message)}</div>`;
     }
+  }
+
+  function openBlockModal() {
+    const dateInput = document.getElementById('blockDate');
+    dateInput.value = document.getElementById('rentalsDate').value
+      || new Date().toISOString().slice(0, 10);
+    document.getElementById('blockStart').value = '08:00';
+    document.getElementById('blockEnd').value = '22:00';
+    document.getElementById('blockQuantity').value = '';
+    document.getElementById('blockNotes').value = '';
+    document.getElementById('blockError').classList.add('d-none');
+    document.getElementById('blockItem').innerHTML = '<option value="">Todos los artículos</option>' +
+      items.filter(item => item.is_active).map(item => (
+        `<option value="${item.id}">${esc(item.name)}</option>`
+      )).join('');
+    new bootstrap.Modal(document.getElementById('blockModal')).show();
+  }
+
+  async function saveBlock() {
+    const error = document.getElementById('blockError');
+    const button = document.getElementById('saveBlockBtn');
+    error.classList.add('d-none');
+    const dateValue = document.getElementById('blockDate').value;
+    const start = document.getElementById('blockStart').value;
+    const end = document.getElementById('blockEnd').value;
+    const serviceId = document.getElementById('blockItem').value;
+    const quantity = document.getElementById('blockQuantity').value;
+    const notes = document.getElementById('blockNotes').value.trim();
+    if (!dateValue || !start || !end) {
+      error.textContent = 'Completa la fecha y el horario.';
+      error.classList.remove('d-none');
+      return;
+    }
+    if (start >= end) {
+      error.textContent = 'La hora final debe ser mayor a la inicial.';
+      error.classList.remove('d-none');
+      return;
+    }
+    button.disabled = true;
+    try {
+      await apiRequest('POST', `/rentals/${RID}/blocks`, {
+        date: dateValue,
+        start_time: start,
+        end_time: end,
+        service_id: serviceId || null,
+        quantity: quantity ? Number(quantity) : null,
+        notes: notes || null,
+      });
+      bootstrap.Modal.getInstance(document.getElementById('blockModal')).hide();
+      document.getElementById('rentalsDate').value = dateValue;
+      await loadBookings();
+      showToast('Fecha bloqueada');
+    } catch (err) {
+      error.textContent = err.message;
+      error.classList.remove('d-none');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function removeBlock(id) {
+    if (!confirm('¿Quitar este bloqueo de fecha?')) return;
+    try {
+      await apiRequest('PATCH', `/rentals/${RID}/bookings/${id}`, { status: 'cancelled' });
+      await loadBookings();
+      showToast('Bloqueo eliminado');
+    } catch (err) { showToast(err.message, 'danger'); }
   }
 
   async function setBookingStatus(id, status) {

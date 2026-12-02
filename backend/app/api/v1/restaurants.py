@@ -3,6 +3,7 @@ from decimal import Decimal
 import io
 import re
 import unicodedata
+from uuid import UUID
 
 import segno
 
@@ -600,6 +601,12 @@ async def create_menu_item(
     if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
         raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
 
+    if body.price_on_request and not restaurant.accepts_custom_requests:
+        raise HTTPException(
+            status_code=400,
+            detail="Activa 'Pedidos especiales' en el perfil del negocio para usar Precio a cotizar.",
+        )
+
     item = MenuItem(restaurant_id=restaurant.id, **body.model_dump())
     db.add(item)
     await db.commit()
@@ -643,7 +650,11 @@ async def update_menu_category(
     if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
         raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
 
-    category = await db.get(MenuCategory, category_id)
+    try:
+        category_uuid = UUID(category_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Categoría no encontrada") from None
+    category = await db.get(MenuCategory, category_uuid)
     if not category or str(category.restaurant_id) != str(restaurant.id):
         raise HTTPException(status_code=404, detail="Categoría no encontrada")
     category.name = body.name.strip()
@@ -758,6 +769,11 @@ async def update_menu_item(
         raise HTTPException(status_code=404, detail="Platillo no encontrado")
 
     data = body.model_dump(exclude_unset=True)
+    if data.get("price_on_request") is True and not restaurant.accepts_custom_requests:
+        raise HTTPException(
+            status_code=400,
+            detail="Activa 'Pedidos especiales' en el perfil del negocio para usar Precio a cotizar.",
+        )
     if "category_id" in data:
         category_id = data["category_id"]
         if category_id:

@@ -135,6 +135,8 @@
          </button>`
       : '';
     const hasOptions = (item.option_groups || []).length > 0;
+    const quoteOnly = Boolean(item.price_on_request);
+    const priceLabel = quoteOnly ? 'Precio a cotizar' : menuPriceLabel(item);
     const staffReadOnly = viewerIsStaff && !isOwner;
     const ownerActions = isOwner
       ? `<div class="d-flex align-items-center gap-1 flex-wrap justify-content-end menu-owner-actions">
@@ -155,9 +157,11 @@
       : (staffReadOnly
           ? (item.is_available ? '' : '<span class="badge bg-secondary">Agotado</span>')
           : (item.is_available
-              ? (hasOptions
-                  ? `<button type="button" class="btn btn-sm btn-outline-dark customize-btn" data-id="${item.id}">Personalizar</button>`
-                  : qtyControl(item))
+              ? (quoteOnly
+                  ? `<button type="button" class="btn btn-sm btn-outline-dark" onclick="openQuoteForItem('${item.id}')">Cotizar</button>`
+                  : (hasOptions
+                      ? `<button type="button" class="btn btn-sm btn-outline-dark customize-btn" data-id="${item.id}">Personalizar</button>`
+                      : qtyControl(item)))
               : '<span class="badge bg-secondary">Agotado</span>'));
 
     return `<div class="menu-item d-flex justify-content-between align-items-center gap-2">
@@ -166,7 +170,7 @@
         <div class="min-w-0">
           <strong>${esc(item.name)}</strong>
           <p class="mb-0 text-muted small">${esc(item.description || '')}</p>
-          <small class="text-muted">${menuPriceLabel(item)}</small>
+          <small class="text-muted">${priceLabel}</small>
         </div>
       </div>
       <div class="text-end menu-item-actions">${ownerActions}</div>
@@ -356,9 +360,11 @@
               </div>
               <p class="text-muted mb-1">${esc(r.description || '')}</p>
               <small class="text-muted">${esc(r.open_message || '')}</small>
-              ${isStore && r.accepts_custom_requests && !r.viewer_role
+              ${r.accepts_custom_requests && !r.viewer_role
                 ? `<div class="mt-2"><button type="button" class="btn btn-sm btn-outline-primary" onclick="openStoreRequest()">
-                     <i class="bi bi-chat-square-text"></i> ¿No encuentras lo que buscas? Pídelo a esta tienda
+                     <i class="bi bi-chat-square-text"></i> ${isStore
+                       ? '¿No encuentras lo que buscas? Pídelo a esta tienda'
+                       : '¿No encuentras lo que buscas? Pide una cotización'}
                    </button></div>`
                 : ''}
               ${r.reservations_enabled && !r.viewer_role && !isStore
@@ -451,7 +457,7 @@
         container.innerHTML = `<div class="card p-4 text-center text-muted">
           Esta tienda todavía no publicó su catálogo.
           ${r.accepts_custom_requests && !r.viewer_role
-            ? '<br>Usa el botón <strong>“Pídelo a esta tienda”</strong> para solicitar un producto.'
+            ? `<br>Usa el botón <strong>“${isStore ? 'Pídelo a esta tienda' : 'Pide una cotización'}”</strong> para solicitar un producto.`
             : ''}
         </div>`;
         updateCartBadge();
@@ -956,6 +962,11 @@
             <label class="form-label small mb-1">Categoría</label>
             <select id="itemCategory" class="form-select">${options}</select>
           </div>
+        </div>
+        <div class="form-check mt-3">
+          <input class="form-check-input" type="checkbox" id="itemPriceOnRequest">
+          <label class="form-check-label" for="itemPriceOnRequest">Precio a cotizar</label>
+          <div class="form-text">Para pescados o productos con precio según peso o mercado. El cliente solicita y tú capturas el precio. Requiere activar “Pedidos especiales” en el perfil del negocio.</div>
         </div>`,
       onSave: async (el) => {
         const name = el.querySelector('#itemName').value.trim();
@@ -963,11 +974,12 @@
         const rawPrice = el.querySelector('#itemPrice').value.trim();
         const price = rawPrice === '' ? 0 : parseFloat(rawPrice);
         const categoryId = el.querySelector('#itemCategory').value || undefined;
+        const priceOnRequest = el.querySelector('#itemPriceOnRequest').checked;
         if (!name || !Number.isFinite(price) || price < 0) {
           showToast('Nombre y precio válido requeridos', 'warning');
           return false;
         }
-        await createMenuItem(RID, name, price, description, categoryId);
+        await createMenuItem(RID, name, price, description, categoryId, priceOnRequest);
         showToast(businessIsStore ? 'Producto creado' : 'Platillo creado');
         loadMenu();
       },
@@ -1006,6 +1018,11 @@
         <div class="form-check mt-3">
           <input class="form-check-input" type="checkbox" id="itemAvailable" ${item.is_available ? 'checked' : ''}>
           <label class="form-check-label" for="itemAvailable">Disponible para pedir</label>
+        </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="itemPriceOnRequest" ${item.price_on_request ? 'checked' : ''}>
+          <label class="form-check-label" for="itemPriceOnRequest">Precio a cotizar</label>
+          <div class="form-text">El cliente solicita y tú capturas el precio actual. Requiere activar “Pedidos especiales” en el perfil del negocio.</div>
         </div>`,
       saveLabel: 'Guardar cambios',
       onSave: async (el) => {
@@ -1022,6 +1039,7 @@
           name,
           description: description || null,
           price,
+          price_on_request: el.querySelector('#itemPriceOnRequest').checked,
           category_id: categoryId,
           is_available: el.querySelector('#itemAvailable').checked,
         });
@@ -1302,7 +1320,20 @@
     renderOptionsEditor();
   }
 
-  async function openStoreRequest() {
+  async function openQuoteForItem(itemId) {
+    const item = (restaurantData?.menu || []).find(i => String(i.id) === String(itemId));
+    if (!restaurantData?.accepts_custom_requests) {
+      showToast('Este negocio no acepta pedidos especiales por ahora', 'warning');
+      return;
+    }
+    await openStoreRequest({
+      description: [item?.name, item?.description].filter(Boolean).join(' — '),
+      quantity: 1,
+    });
+  }
+
+  async function openStoreRequest(prefill = {}) {
+    const isStoreRequest = Boolean(businessIsStore);
     document.querySelectorAll('[data-store-request-modal]').forEach((existing) => {
       bootstrap.Modal.getInstance(existing)?.hide();
       existing.remove();
@@ -1326,17 +1357,21 @@
     }).join('');
     const body = `
       <div class="alert alert-light border small mb-3">
-        La tienda revisará si tiene el producto, te enviará el precio y después podrás confirmar el pedido.
+        ${isStoreRequest
+          ? 'La tienda revisará si tiene el producto, te enviará el precio y después podrás confirmar el pedido.'
+          : 'El negocio revisará tu solicitud, te enviará el precio actual y después podrás confirmar el pedido.'}
       </div>
       <div class="mb-2">
         <label class="form-label small mb-1">¿Qué producto necesitas?</label>
         <textarea id="srDescription" class="form-control" rows="3" maxlength="500"
-                  placeholder="Ej: 2 kg de azúcar, 1 paquete de pañales tamaño G, 1 foco ahorrador..."></textarea>
+                  placeholder="${isStoreRequest
+                    ? 'Ej: 2 kg de azúcar, 1 paquete de pañales tamaño G, 1 foco ahorrador...'
+                    : 'Ej: Pescado entero grande, 1.5 kg, limpio y en filetes...'}">${esc(prefill.description || '')}</textarea>
       </div>
       <div class="row g-2 mb-2">
         <div class="col-6">
           <label class="form-label small mb-1">Cantidad</label>
-          <input id="srQuantity" type="number" class="form-control" min="1" max="50" value="1">
+          <input id="srQuantity" type="number" class="form-control" min="1" max="50" value="${Number(prefill.quantity || 1)}">
         </div>
         <div class="col-6">
           <label class="form-label small mb-1">Presupuesto aprox. (opcional)</label>
@@ -1365,7 +1400,7 @@
         </div>
       </div>`;
     const storeRequestModal = openFormModal({
-      title: 'Pedir producto a esta tienda',
+      title: isStoreRequest ? 'Pedir producto a esta tienda' : 'Solicitar cotización',
       size: 'modal-lg',
       saveLabel: 'Enviar solicitud',
       body,
@@ -1400,7 +1435,9 @@
           notes: modalEl.querySelector('#srNotes').value.trim() || null,
         };
         const request = await apiRequest('POST', `/restaurants/${RID}/requests`, payload);
-        showToast('Solicitud enviada. La tienda te responderá.');
+        showToast(isStoreRequest
+          ? 'Solicitud enviada. La tienda te responderá.'
+          : 'Solicitud enviada. El negocio te enviará el precio.');
         window.location.href = `/web/store-requests/${request.id}`;
         return false;
       },

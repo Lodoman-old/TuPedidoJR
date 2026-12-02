@@ -185,6 +185,32 @@ class TestCreateMenuItem:
         assert data["name"] == "Quesadilla"
         assert float(data["price"]) == 30.0
 
+    async def test_create_price_on_request_item(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu",
+            json={"name": "Pescado entero", "price": 0, "price_on_request": True},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 201, resp.text
+        data = resp.json()
+        assert data["price_on_request"] is True
+        assert float(data["price"]) == 0.0
+
+    async def test_price_on_request_requires_special_orders(
+        self, client: AsyncClient, seeded_restaurant, owner_token, db_session,
+    ):
+        seeded_restaurant.accepts_custom_requests = False
+        await db_session.commit()
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu",
+            json={"name": "Pescado entero", "price": 0, "price_on_request": True},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 400
+        assert "Pedidos especiales" in resp.json()["detail"]
+
     async def test_create_as_non_owner(self, client: AsyncClient, seeded_restaurant, other_token):
         resp = await client.post(
             f"/api/v1/restaurants/{seeded_restaurant.id}/menu",

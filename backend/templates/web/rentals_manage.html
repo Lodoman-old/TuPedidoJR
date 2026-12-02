@@ -54,6 +54,10 @@
       </div>
       <div class="modal-body">
         <p class="small text-muted">Marca una fecha que ya tienes ocupada por un evento externo. No se cobra ni se notifica a ningún cliente.</p>
+        <div class="alert alert-light border small py-2">
+          Para bloquear <strong>solo el salón</strong>, elige el artículo <strong>Salón</strong>.
+          Las sillas y mesas seguirán disponibles. No elijas “Todos los artículos” si solo se ocupa el salón.
+        </div>
         <div class="mb-2">
           <label class="form-label small mb-1" for="blockDate">Fecha</label>
           <input type="date" id="blockDate" class="form-control">
@@ -71,7 +75,7 @@
         <div class="mb-2">
           <label class="form-label small mb-1" for="blockItem">Artículo</label>
           <select id="blockItem" class="form-select">
-            <option value="">Todos los artículos</option>
+            <option value="">Todos los artículos (bloquea todo)</option>
           </select>
         </div>
         <div class="mb-2">
@@ -314,7 +318,7 @@
     document.getElementById('blockQuantity').value = '';
     document.getElementById('blockNotes').value = '';
     document.getElementById('blockError').classList.add('d-none');
-    document.getElementById('blockItem').innerHTML = '<option value="">Todos los artículos</option>' +
+    document.getElementById('blockItem').innerHTML = '<option value="">Todos los artículos (bloquea todo)</option>' +
       items.filter(item => item.is_active).map(item => (
         `<option value="${item.id}">${esc(item.name)}</option>`
       )).join('');

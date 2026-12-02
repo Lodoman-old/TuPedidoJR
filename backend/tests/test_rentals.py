@@ -87,8 +87,8 @@ async def test_rental_items_and_multi_item_booking(
             "client_name": "Cliente Rentas",
             "client_phone": "4121234567",
             "items": [
-                {"service_id": salon["id"], "quantity": 1, "start_at": f"{target.isoformat()}T16:00:00"},
-                {"service_id": sound["id"], "quantity": 1, "start_at": f"{target.isoformat()}T16:00:00"},
+                {"service_id": salon["id"], "quantity": 1, "start_at": f"{target.isoformat()}T10:00:00"},
+                {"service_id": sound["id"], "quantity": 1, "start_at": f"{target.isoformat()}T10:00:00"},
             ],
             "payment_mode": "cash",
         },
@@ -165,6 +165,77 @@ async def test_manual_block_occupies_slots(
         params={"date": target.isoformat()},
     )
     assert "16:00" in slots_after.json()["slots"]
+
+
+@pytest.mark.asyncio
+async def test_rental_item_custom_and_overnight_hours(
+    client, owner_token, customer_token, business
+):
+    target = date.today() + timedelta(days=7)
+    salon = await _item(
+        client, owner_token, business,
+        name="Salón horario", duration_min=120, price=1000, stock=1,
+        rental_start_time="09:00", rental_end_time="23:00",
+    )
+    slots = await client.get(
+        f"/api/v1/rentals/{business.id}/items/{salon['id']}/slots",
+        params={"date": target.isoformat()},
+    )
+    assert slots.status_code == 200, slots.text
+    salon_slots = slots.json()["slots"]
+    assert "09:00" in salon_slots
+    assert "21:00" in salon_slots
+    assert "08:00" not in salon_slots
+    assert "22:00" not in salon_slots
+
+    night = await _item(
+        client, owner_token, business,
+        name="Salón nocturno", duration_min=60, price=1000, stock=1,
+        rental_start_time="20:00", rental_end_time="02:00",
+    )
+    night_slots = await client.get(
+        f"/api/v1/rentals/{business.id}/items/{night['id']}/slots",
+        params={"date": target.isoformat()},
+    )
+    assert night_slots.status_code == 200, night_slots.text
+    night_data = night_slots.json()
+    assert "20:00" in night_data["slots"]
+    assert "01:00" in night_data["slots"]
+    next_day = (target + timedelta(days=1)).isoformat()
+    assert any(
+        option["date"] == next_day and "día siguiente" in option["label"]
+        for option in night_data["slot_options"]
+    )
+
+    booking = await client.post(
+        f"/api/v1/rentals/{business.id}/bookings",
+        headers=_headers(customer_token),
+        json={
+            "client_name": "Cliente nocturno",
+            "items": [{
+                "service_id": night["id"],
+                "quantity": 1,
+                "start_at": f"{next_day}T01:00:00",
+            }],
+            "payment_mode": "cash",
+        },
+    )
+    assert booking.status_code == 201, booking.text
+
+    outside = await client.post(
+        f"/api/v1/rentals/{business.id}/bookings",
+        headers=_headers(customer_token),
+        json={
+            "client_name": "Cliente fuera",
+            "items": [{
+                "service_id": night["id"],
+                "quantity": 1,
+                "start_at": f"{target.isoformat()}T03:00:00",
+            }],
+            "payment_mode": "cash",
+        },
+    )
+    assert outside.status_code == 400
 
 
 @pytest.mark.asyncio

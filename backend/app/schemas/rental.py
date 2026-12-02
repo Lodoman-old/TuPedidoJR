@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from uuid import UUID
 
@@ -11,6 +11,8 @@ class RentalItemIn(BaseModel):
     duration_min: int = Field(default=240, ge=15, le=1440)
     price: Decimal = Field(default=Decimal("0"), ge=0)
     stock: int = Field(default=1, ge=0, le=9999)
+    rental_start_time: time = time(8, 0)
+    rental_end_time: time = time(22, 0)
     requires_address: bool = False
     is_active: bool = True
     sort_order: int = 0
@@ -22,6 +24,8 @@ class RentalItemUpdate(BaseModel):
     duration_min: int | None = Field(default=None, ge=15, le=1440)
     price: Decimal | None = Field(default=None, ge=0)
     stock: int | None = Field(default=None, ge=0, le=9999)
+    rental_start_time: time | None = None
+    rental_end_time: time | None = None
     requires_address: bool | None = None
     is_active: bool | None = None
     sort_order: int | None = None
@@ -34,6 +38,8 @@ class RentalItemOut(BaseModel):
     duration_min: int
     price: Decimal
     stock: int
+    rental_start_time: time
+    rental_end_time: time
     requires_address: bool
     is_active: bool
     sort_order: int

@@ -72,6 +72,7 @@
             <input type="time" id="blockEnd" class="form-control" value="22:00">
           </div>
         </div>
+        <div class="form-text mt-0 mb-2">Si la hora final es menor a la inicial, se toma como el día siguiente. Ej. 20:00 a 02:00.</div>
         <div class="mb-2">
           <label class="form-label small mb-1" for="blockItem">Artículo</label>
           <select id="blockItem" class="form-select">
@@ -134,6 +135,17 @@
             </div>
           </div>
         </div>
+        <div class="row g-2 mt-1">
+          <div class="col-6">
+            <label class="form-label small mb-1" for="itemStartTime">Hora de apertura</label>
+            <input type="time" class="form-control" id="itemStartTime" value="08:00">
+          </div>
+          <div class="col-6">
+            <label class="form-label small mb-1" for="itemEndTime">Hora de cierre</label>
+            <input type="time" class="form-control" id="itemEndTime" value="22:00">
+          </div>
+        </div>
+        <div class="form-text">Si la hora de cierre es menor a la de apertura, se toma como el día siguiente. Ej. 20:00 a 02:00.</div>
         <div class="text-danger small mt-2 d-none" id="itemError"></div>
       </div>
       <div class="modal-footer">
@@ -172,6 +184,7 @@
         <div class="flex-grow-1 min-w-0">
           <div class="fw-semibold ${item.is_active ? '' : 'text-muted text-decoration-line-through'}">${esc(item.name)}</div>
           <div class="small text-muted">${Math.round(item.duration_min / 6) / 10} h · ${money(item.price)} · ${item.stock} disponible(s)${item.requires_address ? ' · entrega a domicilio' : ' · en el salón'}</div>
+          <div class="small text-muted"><i class="bi bi-clock"></i> ${item.rental_start_time ? String(item.rental_start_time).slice(0, 5) : '08:00'} a ${item.rental_end_time ? String(item.rental_end_time).slice(0, 5) : '22:00'}</div>
         </div>
         <div class="rental-actions ms-auto d-flex gap-1">
           <button class="btn btn-sm btn-outline-secondary" onclick="openItemForm('${item.id}')"><i class="bi bi-pencil"></i></button>
@@ -191,6 +204,10 @@
     document.getElementById('itemHours').value = item ? item.duration_min / 60 : 5;
     document.getElementById('itemPrice').value = item ? Number(item.price) : 0;
     document.getElementById('itemStock').value = item ? item.stock : 1;
+    document.getElementById('itemStartTime').value = item?.rental_start_time
+      ? String(item.rental_start_time).slice(0, 5) : '08:00';
+    document.getElementById('itemEndTime').value = item?.rental_end_time
+      ? String(item.rental_end_time).slice(0, 5) : '22:00';
     document.getElementById('itemRequiresAddress').checked = item ? item.requires_address : false;
     document.getElementById('itemError').classList.add('d-none');
     new bootstrap.Modal(document.getElementById('itemModal')).show();
@@ -211,6 +228,8 @@
       duration_min: Math.max(15, Math.round(Number(document.getElementById('itemHours').value || 1) * 60)),
       price: Number(document.getElementById('itemPrice').value || 0),
       stock: Number(document.getElementById('itemStock').value || 0),
+      rental_start_time: document.getElementById('itemStartTime').value || '08:00',
+      rental_end_time: document.getElementById('itemEndTime').value || '22:00',
       requires_address: document.getElementById('itemRequiresAddress').checked,
     };
     const button = document.getElementById('saveItemBtn');
@@ -340,8 +359,8 @@
       error.classList.remove('d-none');
       return;
     }
-    if (start >= end) {
-      error.textContent = 'La hora final debe ser mayor a la inicial.';
+    if (start === end) {
+      error.textContent = 'La hora final no puede ser igual a la inicial.';
       error.classList.remove('d-none');
       return;
     }

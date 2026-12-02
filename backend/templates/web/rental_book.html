@@ -162,6 +162,7 @@
           </div>
           ${item.description ? `<div class="small text-muted">${esc(item.description)}</div>` : ''}
           <div class="small text-muted">${item.duration_min} min · ${item.stock} disponible(s)${item.requires_address ? ' · a domicilio' : ' · en el salón'}</div>
+          <div class="small text-muted"><i class="bi bi-clock"></i> Horario: ${item.rental_start_time ? String(item.rental_start_time).slice(0, 5) : '08:00'} a ${item.rental_end_time ? String(item.rental_end_time).slice(0, 5) : '22:00'}</div>
           <div class="d-flex align-items-center gap-2 mt-2">
             <div class="btn-group btn-group-sm">
               <button class="btn btn-outline-secondary" onclick="changeQty('${item.id}', -1)">−</button>
@@ -213,8 +214,13 @@
         const res = await apiRequest('GET', `/rentals/${RID}/items/${item.id}/slots?date=${date}&quantity=${qty}`);
         const select = document.querySelector(`.rental-time[data-id="${item.id}"]`);
         if (!select) continue;
+        const slotOptions = res.slot_options || res.slots.map((slot) => ({
+          time: slot, date, label: slot,
+        }));
         select.innerHTML = '<option value="">Elige hora</option>' +
-          res.slots.map((slot) => `<option value="${slot}">${slot}</option>`).join('');
+          slotOptions.map((slot) => (
+            `<option value="${slot.date}T${slot.time}">${esc(slot.label)}</option>`
+          )).join('');
         if (itemTimes[item.id]) select.value = itemTimes[item.id];
         select.onchange = () => {
           itemTimes[item.id] = select.value;
@@ -372,7 +378,7 @@
         items: chosen.map((item) => ({
           service_id: item.id,
           quantity: selected[item.id],
-          start_at: `${date}T${itemTimes[item.id]}:00`,
+          start_at: itemTimes[item.id],
         })),
         address: needsAddress ? address : null,
         lat: needsAddress ? coords.lat : null,

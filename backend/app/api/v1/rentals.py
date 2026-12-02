@@ -58,6 +58,21 @@ def _parse_local(value: str) -> datetime:
     return parsed.astimezone(LOCAL_TZ)
 
 
+def _inside_rental_hours(
+    item: BusinessService, value: datetime, end_value: datetime | None = None
+) -> bool:
+    start_clock = item.rental_start_time or time(8, 0)
+    end_clock = item.rental_end_time or time(22, 0)
+    for anchor in (value.date(), value.date() - timedelta(days=1)):
+        window_start = datetime.combine(anchor, start_clock, tzinfo=LOCAL_TZ)
+        window_end = datetime.combine(anchor, end_clock, tzinfo=LOCAL_TZ)
+        if window_end <= window_start:
+            window_end += timedelta(days=1)
+        if window_start <= value < window_end:
+            return end_value is None or end_value <= window_end
+    return False
+
+
 async def _restaurant(db: AsyncSession, restaurant_id: str) -> Restaurant:
     restaurant = await db.get(Restaurant, restaurant_id)
     if not restaurant:
@@ -89,6 +104,8 @@ def _item_out(item: BusinessService) -> RentalItemOut:
         duration_min=item.duration_min,
         price=item.price,
         stock=item.stock,
+        rental_start_time=item.rental_start_time,
+        rental_end_time=item.rental_end_time,
         requires_address=item.requires_address,
         is_active=item.is_active,
         sort_order=item.sort_order,
@@ -235,20 +252,37 @@ async def rental_slots(
     if target < _today():
         raise HTTPException(status_code=400, detail="Esa fecha ya pasó")
     slots = []
-    start = datetime.combine(target, time(OPEN_HOUR, 0), tzinfo=LOCAL_TZ)
-    close = datetime.combine(target, time(CLOSE_HOUR, 0), tzinfo=LOCAL_TZ)
+    slot_options = []
+    start_clock = item.rental_start_time or time(OPEN_HOUR, 0)
+    end_clock = item.rental_end_time or time(CLOSE_HOUR, 0)
+    start = datetime.combine(target, start_clock, tzinfo=LOCAL_TZ)
+    close = datetime.combine(target, end_clock, tzinfo=LOCAL_TZ)
+    if close <= start:
+        close += timedelta(days=1)
     candidate = start
     while candidate + timedelta(minutes=item.duration_min) <= close:
         end = candidate + timedelta(minutes=item.duration_min)
         if candidate > datetime.now(LOCAL_TZ):
             if await _has_stock(db, item, quantity, _utc(candidate), _utc(end)):
+                label = candidate.strftime("%H:%M")
+                slot_date = candidate.date()
+                if slot_date != target:
+                    label += " (día siguiente)"
                 slots.append(candidate.strftime("%H:%M"))
+                slot_options.append({
+                    "time": candidate.strftime("%H:%M"),
+                    "date": slot_date.isoformat(),
+                    "label": label,
+                })
         candidate += timedelta(minutes=SLOT_STEP_MIN)
     return {
         "date": target.isoformat(),
         "duration_min": item.duration_min,
         "stock": item.stock,
+        "available_from": start_clock.strftime("%H:%M"),
+        "available_to": end_clock.strftime("%H:%M"),
         "slots": slots,
+        "slot_options": slot_options,
     }
 
 
@@ -281,6 +315,11 @@ async def create_rental_booking(
         if start_local.date() < _today():
             raise HTTPException(status_code=400, detail="Esa fecha ya pasó")
         end_local = start_local + timedelta(minutes=item.duration_min)
+        if not _inside_rental_hours(item, start_local, end_local):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Ese horario está fuera del horario de renta de {item.name}",
+            )
         parsed.append((item, int(line.quantity), start_local, end_local))
 
     needs_address = any(item.requires_address for item, _, _, _ in parsed)
@@ -392,7 +431,7 @@ async def create_rental_block(
     start_local = datetime.combine(target, start_time, tzinfo=LOCAL_TZ)
     end_local = datetime.combine(target, end_time, tzinfo=LOCAL_TZ)
     if end_local <= start_local:
-        raise HTTPException(status_code=400, detail="La hora final debe ser mayor a la inicial")
+        end_local += timedelta(days=1)
 
     items = [
         item for item in await _items(db, restaurant.id, only_active=True)

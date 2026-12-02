@@ -42,6 +42,10 @@ async function createMenuCategory(restaurantId, name) {
 async function updateMenuCategory(restaurantId, categoryId, name) {
   return await apiRequest('PATCH', `/restaurants/${restaurantId}/categories/${categoryId}`, { name });
 }
+async function deleteMenuCategory(restaurantId, categoryId, moveTo = null) {
+  const query = moveTo ? `?move_to=${encodeURIComponent(moveTo)}` : '';
+  return await apiRequest('DELETE', `/restaurants/${restaurantId}/categories/${categoryId}${query}`);
+}
 async function createMenuItem(restaurantId, name, price, description, categoryId, extra = {}) {
   const data = { name, price, description: description || null, ...extra };
   if (categoryId) data.category_id = categoryId;

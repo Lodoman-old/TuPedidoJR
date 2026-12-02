@@ -511,7 +511,10 @@
             <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
               <h6 class="mb-0">${esc(cat.name)}</h6>
               ${isOwner && catId !== 'sin-categoria'
-                ? `<button type="button" class="btn btn-sm btn-outline-secondary" onclick="showEditCategory('${catId}')" title="Editar categoría"><i class="bi bi-pencil"></i></button>`
+                ? `<div class="d-flex gap-1">
+                     <button type="button" class="btn btn-sm btn-outline-secondary" onclick="showEditCategory('${catId}')" title="Editar categoría"><i class="bi bi-pencil"></i></button>
+                     <button type="button" class="btn btn-sm btn-outline-danger" onclick="showDeleteCategory('${catId}')" title="Eliminar categoría"><i class="bi bi-trash"></i></button>
+                   </div>`
                 : ''}
             </div>
             <div class="menu-list">${cat.items.map(menuItemCard).join('')}</div>
@@ -934,6 +937,45 @@
         if (!name) { showToast('Ingresa un nombre', 'warning'); return false; }
         await updateMenuCategory(RID, categoryId, name);
         showToast('Categoría actualizada');
+        loadMenu();
+      },
+    });
+  }
+
+  function showDeleteCategory(categoryId) {
+    const category = (restaurantData?.categories || []).find(
+      c => String(c.id) === String(categoryId)
+    );
+    if (!category) return;
+    const items = (restaurantData?.menu || []).filter(
+      item => String(item.category_id) === String(categoryId)
+    );
+    if (!items.length) {
+      if (!confirm(`¿Eliminar la categoría “${category.name}”?`)) return;
+      deleteMenuCategory(RID, categoryId)
+        .then(() => { showToast('Categoría eliminada'); loadMenu(); })
+        .catch(error => showToast(error.message, 'danger'));
+      return;
+    }
+    const destinations = (restaurantData?.categories || [])
+      .filter(c => String(c.id) !== String(categoryId))
+      .map(c => `<option value="${c.id}">${esc(c.name)}</option>`)
+      .join('');
+    openFormModal({
+      title: 'Eliminar categoría',
+      body: `
+        <p>La categoría <strong>${esc(category.name)}</strong> tiene
+          <strong>${items.length}</strong> producto(s). ¿Qué hago con ellos?</p>
+        <label class="form-label small mb-1">Mover los productos a</label>
+        <select id="deleteCatMove" class="form-select">
+          <option value="none">Dejar sin categoría</option>
+          ${destinations}
+        </select>`,
+      saveLabel: 'Eliminar categoría',
+      onSave: async (el) => {
+        const moveTo = el.querySelector('#deleteCatMove').value;
+        await deleteMenuCategory(RID, categoryId, moveTo === 'none' ? null : moveTo);
+        showToast('Categoría eliminada');
         loadMenu();
       },
     });

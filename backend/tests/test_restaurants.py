@@ -172,6 +172,43 @@ class TestMenuCategories:
         )
         assert resp.status_code == 403
 
+    async def test_owner_can_delete_category_and_move_items(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        category = detail.json()["categories"][0]
+        created = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/categories",
+            json={"name": "Snacks 2"},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        destination = created.json()
+        resp = await client.delete(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/categories/{category['id']}",
+            params={"move_to": destination["id"]},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 204
+        after = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        data = after.json()
+        assert [c["id"] for c in data["categories"]] == [destination["id"]]
+        assert data["menu"][0]["category_id"] == destination["id"]
+
+    async def test_owner_can_delete_category_leaving_items_uncategorized(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        category = detail.json()["categories"][0]
+        resp = await client.delete(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/categories/{category['id']}",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 204
+        after = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        data = after.json()
+        assert data["categories"] == []
+        assert data["menu"][0]["category_id"] is None
+
 
 class TestCreateMenuItem:
     async def test_create_as_owner(self, client: AsyncClient, seeded_restaurant, owner_token):

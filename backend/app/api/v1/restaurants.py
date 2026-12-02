@@ -8,7 +8,7 @@ from uuid import UUID
 import segno
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -668,6 +668,56 @@ async def update_menu_category(
     await db.commit()
     await db.refresh(category)
     return category
+
+
+@router.delete("/{restaurant_id}/categories/{category_id}", status_code=204)
+async def delete_menu_category(
+    restaurant_id: str,
+    category_id: str,
+    move_to: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    try:
+        category_uuid = UUID(category_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Categoría no encontrada") from None
+    category = await db.get(MenuCategory, category_uuid)
+    if not category or str(category.restaurant_id) != str(restaurant.id):
+        raise HTTPException(status_code=404, detail="Categoría no encontrada")
+
+    destination_id = None
+    if move_to and move_to != "none":
+        try:
+            destination_uuid = UUID(move_to)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Categoría destino inválida") from None
+        if destination_uuid == category.id:
+            raise HTTPException(status_code=400, detail="Elige otra categoría destino")
+        destination = await db.get(MenuCategory, destination_uuid)
+        if not destination or str(destination.restaurant_id) != str(restaurant.id):
+            raise HTTPException(status_code=400, detail="Categoría destino inválida")
+        destination_id = destination.id
+
+    await db.execute(
+        update(MenuItem)
+        .where(MenuItem.category_id == category.id)
+        .values(category_id=destination_id)
+    )
+    await log_action(
+        db, current_user.id, "menu.category.delete", "restaurant", restaurant.id,
+        {"category": category.name, "moved_to": str(destination_id) if destination_id else None},
+    )
+    await db.delete(category)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{restaurant_id}/logo")

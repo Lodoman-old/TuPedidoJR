@@ -101,6 +101,27 @@
   </div>
 </div>
 
+<div class="modal fade" id="tempPasswordModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title"><i class="bi bi-key"></i> Contraseña temporal</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-muted">Comparte esta contraseña con <strong id="tempPasswordEmail"></strong>. Pídele que la cambie al iniciar sesión.</p>
+        <div class="input-group">
+          <input id="tempPasswordValue" class="form-control" readonly>
+          <button type="button" class="btn btn-outline-secondary" onclick="copyTempPassword()">Copiar</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendido</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="newAdminModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
@@ -317,9 +338,10 @@
       ${courier}`;
     const actions = document.getElementById('userAdminActions');
     if (actions) {
-      actions.innerHTML = row.is_superuser
+      const roleButton = row.is_superuser
         ? `<button class="btn btn-sm btn-outline-danger" onclick="setAdmin('${row.id}', false)">Quitar administrador</button>`
         : `<button class="btn btn-sm btn-success" onclick="setAdmin('${row.id}', true)">Hacer administrador</button>`;
+      actions.innerHTML = `${roleButton} <button class="btn btn-sm btn-outline-warning" onclick="resetUserPassword('${row.id}')"><i class="bi bi-key"></i> Restablecer contraseña</button>`;
     }
     bootstrap.Modal.getOrCreateInstance(document.getElementById('userDetailModal')).show();
   }
@@ -368,6 +390,26 @@
     } catch (ex) {
       showToast(ex.message, 'danger');
     }
+  }
+
+  async function resetUserPassword(id) {
+    if (!confirm('¿Generar una contraseña temporal para este usuario?')) return;
+    try {
+      const res = await apiRequest('POST', `/admin/users/${id}/reset-password`, {});
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('userDetailModal')).hide();
+      document.getElementById('tempPasswordEmail').textContent = res.email || '';
+      document.getElementById('tempPasswordValue').value = res.password;
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('tempPasswordModal')).show();
+    } catch (ex) {
+      showToast(ex.message, 'danger');
+    }
+  }
+
+  function copyTempPassword() {
+    const input = document.getElementById('tempPasswordValue');
+    input.select();
+    if (navigator.clipboard) navigator.clipboard.writeText(input.value);
+    showToast('Contraseña copiada');
   }
 
   document.addEventListener('DOMContentLoaded', loadUsers);

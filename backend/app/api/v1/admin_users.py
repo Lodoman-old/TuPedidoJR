@@ -1,5 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, timezone
+import secrets
+import string
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr, Field
@@ -14,6 +16,7 @@ from app.models.order import Order
 from app.models.restaurant import Restaurant
 from app.models.restaurant_user import RestaurantUser
 from app.models.user import User
+from app.services.audit_service import log_action
 
 router = APIRouter()
 
@@ -80,6 +83,30 @@ async def update_admin_user(
         "id": str(user.id),
         "is_superuser": bool(user.is_superuser),
         "is_active": bool(user.is_active),
+    }
+
+
+@router.post("/{user_id}/reset-password")
+async def reset_user_password(
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    alphabet = string.ascii_letters + string.digits
+    temporary = "".join(secrets.choice(alphabet) for _ in range(10))
+    user.password_hash = hash_password(temporary)
+    await log_action(
+        db, current_user.id, "user.password_reset_admin", "user", user.id,
+        {"email": user.email},
+    )
+    await db.commit()
+    return {
+        "user_id": str(user.id),
+        "email": user.email,
+        "password": temporary,
     }
 
 

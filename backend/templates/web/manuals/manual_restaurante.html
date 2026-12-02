@@ -150,7 +150,7 @@
 <p>Si tu giro es renta, elige el tipo de negocio <strong>Renta</strong> al registrar tu negocio.</p>
 <ol>
   <li>En el panel entra a <strong>Rentas</strong>.</li>
-  <li>Agrega cada artículo o paquete: nombre, duración, precio y existencia.</li>
+  <li>Agrega cada artículo o paquete: nombre, duración, precio, existencia y horario de renta.</li>
   <li>Marca si el artículo se entrega a domicilio o se usa en el salón.</li>
   <li>Comparte el botón <strong>Rentar</strong> de tu página pública.</li>
 </ol>
@@ -164,6 +164,21 @@
   <tr><td>Flete</td><td>La plataforma no cobra flete; solo agenda. La entrega la coordina el negocio.</td></tr>
 </table>
 <div class="note">No hay profesionales en rentas: el recurso es el artículo (salón, inflable, sillas, sonido).</div>
+<div class="note">
+  <strong>Horario por artículo.</strong> En cada artículo defines <strong>hora de apertura</strong> y <strong>hora de cierre</strong>.
+  Si el cierre es menor a la apertura, se interpreta como el día siguiente: por ejemplo
+  <strong>20:00 a 02:00</strong>. El cliente solo verá horas que permitan terminar la renta antes del cierre.
+</div>
+<div class="note">
+  <strong>Bloquear fechas ocupadas.</strong> En <strong>Rentas → Bloquear fechas</strong> puedes marcar días que ya tienes
+  ocupados por eventos externos. Elige fecha, horario, artículo y motivo. Para bloquear solo el salón, elige el artículo
+  <strong>Salón</strong>; las sillas y mesas siguen disponibles. No se cobra ni se notifica a ningún cliente.
+</div>
+<div class="note">
+  <strong>Cupones en rentas.</strong> En <strong>Rentas → Cupones</strong> (o en Perfil del negocio → Cupones y promociones)
+  crea el descuento. El cliente escribe el código antes de confirmar la reserva y se descuenta del monto de la renta.
+  La cuota de servicio de $5 no se descuenta. Si la reserva se cancela, el uso del cupón se libera.
+</div>
 
 <h3>3.4 Pagos y cobros</h3>
 <p>En <strong>Pagos de negocios y repartidores</strong> puedes revisar lo que la plataforma te debe y lo que tú debes. La pantalla tiene pestañas:</p>

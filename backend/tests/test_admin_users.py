@@ -128,6 +128,36 @@ async def test_create_admin_user(client: AsyncClient, admin_token):
     assert duplicate.status_code == 409
 
 
+async def test_admin_resets_user_password(client: AsyncClient, admin_token, people):
+    resp = await client.post(
+        f"/api/v1/admin/users/{people['client']}/reset-password",
+        headers=_headers(admin_token),
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["email"] == "client-users@test.com"
+    assert len(data["password"]) >= 8
+
+    old_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "client-users@test.com", "password": "pass1234"},
+    )
+    assert old_login.status_code == 401
+    new_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "client-users@test.com", "password": data["password"]},
+    )
+    assert new_login.status_code == 200
+
+
+async def test_reset_password_requires_superuser(client: AsyncClient, people):
+    resp = await client.post(
+        f"/api/v1/admin/users/{people['client']}/reset-password",
+        headers=_headers(people["client_token"]),
+    )
+    assert resp.status_code == 403
+
+
 async def test_promote_and_demote_user(client: AsyncClient, admin_token, people):
     headers = _headers(admin_token)
     promote = await client.patch(

@@ -29,13 +29,12 @@ async def main():
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
 
-    if not await storage_service.public_enabled(db):
-        raise SystemExit("Configura las credenciales de R2 en Administración → Configuración → Imágenes")
-
     uploaded: dict[str, str] = {}
     rows = 0
 
     async with async_session() as db:
+        if not await storage_service.public_enabled(db):
+            raise SystemExit("Configura las credenciales de R2 en Administración → Configuración → Imágenes")
         restaurants = (
             await db.execute(select(Restaurant).where(Restaurant.logo_url.isnot(None)))
         ).scalars().all()

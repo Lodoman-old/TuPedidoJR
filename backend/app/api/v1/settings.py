@@ -17,6 +17,7 @@ from app.db.session import get_db
 from app.models.setting import Setting
 from app.models.user import User
 from app.services.audit_service import log_action
+from app.services import storage_service
 
 router = APIRouter()
 
@@ -684,6 +685,36 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Se usa en enlaces de correos y manuales.",
         "type": "text", "default": "http://localhost:8080",
     },
+    "R2_ACCOUNT_ID": {
+        "group": "Imágenes (R2)", "label": "Cloudflare Account ID",
+        "description": "Identificador de la cuenta de Cloudflare. Un bucket por proyecto.",
+        "type": "text", "default": "",
+    },
+    "R2_ACCESS_KEY_ID": {
+        "group": "Imágenes (R2)", "label": "Access Key ID de R2",
+        "description": "Se genera en R2 → Manage R2 API Tokens. Se guarda oculta.",
+        "type": "password", "default": "",
+    },
+    "R2_SECRET_ACCESS_KEY": {
+        "group": "Imágenes (R2)", "label": "Secret Access Key de R2",
+        "description": "Se genera una sola vez al crear el token. Se guarda oculta.",
+        "type": "password", "default": "",
+    },
+    "R2_PUBLIC_BUCKET": {
+        "group": "Imágenes (R2)", "label": "Bucket público",
+        "description": "Ej. tupedidojr-media. Usa un bucket distinto para cada proyecto.",
+        "type": "text", "default": "",
+    },
+    "R2_PUBLIC_URL": {
+        "group": "Imágenes (R2)", "label": "URL pública del bucket",
+        "description": "URL r2.dev o dominio propio, sin barra final. Ej. https://media.tupedidojr.com",
+        "type": "text", "default": "",
+    },
+    "R2_PRIVATE_BUCKET": {
+        "group": "Imágenes (R2)", "label": "Bucket privado (opcional)",
+        "description": "Para comprobantes y documentos privados. Se usará en una siguiente fase.",
+        "type": "text", "default": "",
+    },
 }
 
 
@@ -843,4 +874,6 @@ async def update_settings(
         {"values": audit_values},
     )
     await db.commit()
+    if any(key.startswith("R2_") for key in body.values):
+        storage_service.reset_cache()
     return {"updated": audit_values}

@@ -5,6 +5,9 @@ from pathlib import Path
 
 from fastapi import UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services import storage_service
 
 UPLOAD_DIR = Path(__file__).parent.parent.parent / "static" / "uploads"
 ALLOWED_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
@@ -86,6 +89,7 @@ async def save_upload(
     file: UploadFile,
     size: int = 800,
     quality: int = DEFAULT_QUALITY,
+    db: AsyncSession | None = None,
 ) -> str:
     """Optimize and store an image, returning its public URL.
 
@@ -102,6 +106,11 @@ async def save_upload(
     processed = await asyncio.to_thread(_compress, content, size, quality)
 
     filename = f"{uuid.uuid4().hex}.webp"
+    remote = await storage_service.upload_public(
+        processed, f"uploads/{filename}", "image/webp", db=db
+    )
+    if remote:
+        return remote
     destination = UPLOAD_DIR / filename
     destination.write_bytes(processed)
     return f"/static/uploads/{filename}"
@@ -141,9 +150,15 @@ async def save_document(file: UploadFile) -> str:
     return f"/static/uploads/{filename}"
 
 
-def delete_upload(url: str | None) -> None:
-    """Remove a previously stored local upload (best effort)."""
-    if not url or not url.startswith("/static/uploads/"):
+async def delete_upload(
+    url: str | None, db: AsyncSession | None = None
+) -> None:
+    """Remove a previously stored upload (R2 or local, best effort)."""
+    if not url:
+        return
+    if await storage_service.delete_public(url, db=db):
+        return
+    if not url.startswith("/static/uploads/"):
         return
     filename = Path(url).name
     if not filename or filename in (".", ".."):

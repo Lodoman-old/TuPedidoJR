@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     MERCADO_PAGO_FAILURE_URL: str = "https://tupedidojr.app/pago-fallido"
     MERCADO_PAGO_PENDING_URL: str = "https://tupedidojr.app/pago-pendiente"
     APP_URL: str = "http://localhost:8080"
+    R2_ACCOUNT_ID: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_PUBLIC_BUCKET: str = ""
+    R2_PUBLIC_URL: str = ""
+    R2_PRIVATE_BUCKET: str = ""
 
     class Config:
         env_file = ".env"

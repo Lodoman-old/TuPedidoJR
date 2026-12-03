@@ -43,7 +43,7 @@ async def main():
                 continue
             new_path = _normalize(path)
             restaurant.logo_url = f"/static/uploads/{new_path.name}"
-            delete_upload(old)
+            await delete_upload(old, db=db)
             normalized += 1
 
         items = (
@@ -58,7 +58,7 @@ async def main():
                 continue
             new_path = _normalize(path)
             item.image_url = f"/static/uploads/{new_path.name}"
-            delete_upload(old)
+            await delete_upload(old, db=db)
             normalized += 1
 
         await db.commit()

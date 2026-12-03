@@ -1936,6 +1936,46 @@ class TestSettingsApi:
         assert logs
         assert all("super-secret-prod" not in str(log.detail) for log in logs)
 
+    async def test_r2_settings_are_masked_and_loaded(
+        self, client, superuser_token, db_session,
+    ):
+        from app.services import storage_service
+
+        storage_service.reset_cache()
+        resp = await client.patch(
+            "/api/v1/settings",
+            json={"values": {
+                "R2_ACCOUNT_ID": "acc-123",
+                "R2_ACCESS_KEY_ID": "access-123",
+                "R2_SECRET_ACCESS_KEY": "secret-123",
+                "R2_PUBLIC_BUCKET": "tupedidojr-media",
+                "R2_PUBLIC_URL": "https://media.example.com",
+            }},
+            headers=_headers(superuser_token),
+        )
+        assert resp.status_code == 200
+        updated = resp.json()["updated"]
+        assert updated["R2_ACCESS_KEY_ID"] == "***"
+        assert updated["R2_SECRET_ACCESS_KEY"] == "***"
+
+        listed = await client.get(
+            "/api/v1/settings", headers=_headers(superuser_token)
+        )
+        items = {
+            row["key"]: row
+            for group in listed.json()["groups"]
+            for row in group["settings"]
+        }
+        assert items["R2_ACCESS_KEY_ID"]["value"] == ""
+        assert items["R2_ACCESS_KEY_ID"]["has_value"] is True
+        assert items["R2_PUBLIC_BUCKET"]["value"] == "tupedidojr-media"
+
+        storage_service.reset_cache()
+        config = await storage_service.load_public_config(db_session, force=True)
+        assert config["R2_PUBLIC_BUCKET"] == "tupedidojr-media"
+        assert config["R2_PUBLIC_URL"] == "https://media.example.com"
+        assert await storage_service.public_enabled(db_session) is True
+
     async def test_rejects_out_of_range(self, client, superuser_token):
         resp = await client.patch(
             "/api/v1/settings",

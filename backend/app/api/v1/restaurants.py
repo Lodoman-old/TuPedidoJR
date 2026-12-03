@@ -735,10 +735,10 @@ async def upload_restaurant_logo(
         raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
 
     try:
-        url = await save_upload(file, size=800)
+        url = await save_upload(file, size=800, db=db)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    delete_upload(restaurant.logo_url)
+    await delete_upload(restaurant.logo_url, db=db)
     restaurant.logo_url = url
     await db.commit()
     return {"logo_url": url}
@@ -767,10 +767,10 @@ async def upload_menu_item_image(
         raise HTTPException(status_code=404, detail="Platillo no encontrado")
 
     try:
-        url = await save_upload(file, size=800)
+        url = await save_upload(file, size=800, db=db)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    delete_upload(item.image_url)
+    await delete_upload(item.image_url, db=db)
     item.image_url = url
     await db.commit()
     return {"image_url": url}

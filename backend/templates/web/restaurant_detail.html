@@ -126,6 +126,7 @@
                  data-src="${esc(item.image_url)}" data-title="${esc(item.name)}"
                  title="Ver foto de ${esc(item.name)}">
            <img src="${esc(item.image_url)}" alt="${esc(item.name)}" class="menu-thumb"
+                loading="lazy" decoding="async"
                 onerror="this.parentElement.style.display='none'">
          </button>`
       : `<div class="menu-thumb menu-thumb-empty"><i class="bi bi-image"></i></div>`;

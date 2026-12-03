@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from sqladmin import Admin
 
@@ -113,6 +114,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 if settings.ALLOWED_HOSTS and settings.ALLOWED_HOSTS.strip() != "*":
     from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -128,8 +130,20 @@ if settings.ALLOWED_HOSTS and settings.ALLOWED_HOSTS.strip() != "*":
 @app.middleware("http")
 async def no_cache_pages(request: Request, call_next):
     response = await call_next(request)
-    if request.method == "GET" and not request.url.path.startswith(("/static", "/tiles")):
-        response.headers.setdefault("Cache-Control", "no-store, max-age=0")
+    if request.method == "GET":
+        path = request.url.path
+        if path.startswith("/static/vendor/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+        elif path.startswith("/static/uploads/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=2592000")
+        elif path.startswith(("/static/web/", "/static/js/", "/static/css/")):
+            response.headers.setdefault("Cache-Control", "public, max-age=604800")
+        elif path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=86400")
+        elif path.startswith("/tiles/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=604800")
+        else:
+            response.headers.setdefault("Cache-Control", "no-store, max-age=0")
     return response
 
 

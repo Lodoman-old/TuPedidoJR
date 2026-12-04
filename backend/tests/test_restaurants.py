@@ -829,3 +829,22 @@ class TestMenuImport:
         )
         assert resp.status_code == 400
         assert "no existe" in resp.json()["detail"]
+
+    async def test_inspect_suggests_data_start_for_pos_style_file(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["REPORTE DE PRODUCTOS", "", "", ""],
+            ["Campo A", "Campo B", "Campo C", "Campo D"],
+            ["Taco al Pastor", "30.00", "Tacos", "Con piña"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import/inspect",
+            files={"file": ("pos.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200
+        suggested = resp.json()["sheets"][0]["suggested"]
+        assert suggested["header_row"] == 2
+        assert suggested["data_start_row"] == 3
+        assert suggested["columns"] == {}

@@ -271,6 +271,22 @@ def _detect_header(rows: list[list[object]]) -> tuple[int, dict[str, int]]:
     )
 
 
+def _looks_like_data_row(row: list[object]) -> bool:
+    """Heuristica para detectar la primera fila con datos y precios."""
+    has_price = False
+    has_text = False
+    for cell in row:
+        text = _cell_text(cell)
+        if not text:
+            continue
+        try:
+            _parse_price(cell)
+            has_price = True
+        except ValueError:
+            has_text = True
+    return has_price and has_text
+
+
 def _sheet_info(
     name: str,
     rows: list[list[object]],
@@ -307,7 +323,18 @@ def _sheet_info(
             "columns": columns,
         }
     else:
+        # Aunque los encabezados no se llamen como los nuestros, intentamos
+        # detectar donde empiezan los datos para no obligar al usuario a
+        # ajustar la fila inicial a mano.
         suggested = {"header_row": None, "data_start_row": 1, "columns": {}}
+        for index, row in enumerate(scan[:20]):
+            if _looks_like_data_row(row):
+                suggested = {
+                    "header_row": index if index > 0 else None,
+                    "data_start_row": index + 1,
+                    "columns": {},
+                }
+                break
 
     sample = []
     for row in rows[:INSPECT_ROWS]:

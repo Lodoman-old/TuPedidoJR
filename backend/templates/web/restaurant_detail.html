@@ -1254,6 +1254,8 @@
               Sube el archivo que exporta tu sistema (Eleventa, otro POS o un Excel propio).
               No importa el orden ni los nombres de las columnas: después de leerlo,
               <strong>tú eliges qué columna es el producto, cuál es el precio</strong>, etc.
+              Por ejemplo: <strong>Precio → Columna A</strong>, <strong>Nombre → Columna B</strong>,
+              <strong>Categoría → Columna C</strong>.
               Luego ves una vista previa y nada se guarda hasta que confirmes.
             </div>
             <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
@@ -1341,7 +1343,7 @@
         for (let index = 0; index < columnCount; index += 1) {
           const header = headerCells[index];
           const optionLabel = header
-            ? `${columnLetter(index)} — ${shortText(header, 35)}`
+            ? `Columna ${columnLetter(index)} — ${shortText(header, 35)}`
             : `Columna ${columnLetter(index)}`;
           options.push(`<option value="${index}" ${String(selected) === String(index) ? 'selected' : ''}>${esc(optionLabel)}</option>`);
         }
@@ -1387,22 +1389,7 @@
       mappingBox.innerHTML = `
         ${savedNotice}
         <div class="border rounded p-3 mb-2">
-          <div class="row g-2 mb-2">
-            <div class="col-12 col-md-4">
-              <label class="form-label small mb-1">Hoja del archivo</label>
-              <select id="importSheet" class="form-select form-select-sm">${sheetOptions}</select>
-            </div>
-            <div class="col-6 col-md-4">
-              <label class="form-label small mb-1">Fila de encabezados</label>
-              <input type="number" id="importHeaderRow" class="form-control form-control-sm"
-                     min="1" value="${state.mapping.header_row || ''}" placeholder="Sin encabezados">
-            </div>
-            <div class="col-6 col-md-4">
-              <label class="form-label small mb-1">Los datos empiezan en la fila</label>
-              <input type="number" id="importStartRow" class="form-control form-control-sm"
-                     min="1" value="${state.mapping.data_start_row || 1}">
-            </div>
-          </div>
+          <div class="fw-semibold small mb-2">¿En qué columna está cada dato?</div>
           <div class="row g-2">
             ${fieldSelect('name', 'Producto / nombre', true)}
             ${fieldSelect('price', 'Precio', true)}
@@ -1411,9 +1398,29 @@
             ${fieldSelect('available', 'Disponible', false)}
           </div>
           <div class="form-text mt-2">
-            Elige la columna donde está cada dato. Las filas verdes muestran dónde empezarán a leerse los productos.
-            La fila amarilla es la de encabezados, si la hay.
+            Ejemplo: si el precio está en la columna A, elige <strong>Precio → Columna A</strong>.
+            Se leerán los datos desde la fila <strong>${state.mapping.data_start_row || 1}</strong>
+            de la hoja <strong>${esc(sheet.name)}</strong>.
           </div>
+          <details class="mt-3">
+            <summary class="small text-muted">Opciones avanzadas del archivo (hoja, encabezados y fila inicial)</summary>
+            <div class="row g-2 mt-1">
+              <div class="col-12 col-md-4">
+                <label class="form-label small mb-1">Hoja del archivo</label>
+                <select id="importSheet" class="form-select form-select-sm">${sheetOptions}</select>
+              </div>
+              <div class="col-6 col-md-4">
+                <label class="form-label small mb-1">Fila de encabezados</label>
+                <input type="number" id="importHeaderRow" class="form-control form-control-sm"
+                       min="1" value="${state.mapping.header_row || ''}" placeholder="Sin encabezados">
+              </div>
+              <div class="col-6 col-md-4">
+                <label class="form-label small mb-1">Los datos empiezan en la fila</label>
+                <input type="number" id="importStartRow" class="form-control form-control-sm"
+                       min="1" value="${state.mapping.data_start_row || 1}">
+              </div>
+            </div>
+          </details>
         </div>
         <div class="table-responsive border rounded mb-2" style="max-height:240px;overflow:auto">
           <table class="table table-sm table-bordered mb-0">

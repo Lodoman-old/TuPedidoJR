@@ -2,13 +2,14 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import csv
 import io
+import json
 import re
 import unicodedata
 from uuid import UUID
 
 import segno
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -57,7 +58,10 @@ from app.services.loyalty_service import award_on_delivery
 from app.services.menu_import_service import (
     MenuImportError,
     apply_import,
+    inspect_import_file,
+    load_import_mapping,
     preview_import,
+    save_import_mapping,
 )
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_scheduled_approved, schedule_customer_scheduled_rejected, schedule_order_price_update, schedule_order_status, schedule_admin_payout_request
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
@@ -779,11 +783,38 @@ async def export_menu_file(
     )
 
 
+@router.post("/{restaurant_id}/menu/import/inspect")
+async def inspect_menu_file(
+    restaurant_id: str,
+    file: UploadFile,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Lee el archivo y devuelve hojas, columnas y filas para mapearlas."""
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    data = await file.read()
+    try:
+        inspected = inspect_import_file(file.filename or "", data)
+    except MenuImportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    inspected["saved_mapping"] = await load_import_mapping(db, str(restaurant.id))
+    return inspected
+
+
 @router.post("/{restaurant_id}/menu/import")
 async def import_menu_file(
     restaurant_id: str,
     file: UploadFile,
+    mapping: str | None = Form(None),
     dry_run: bool = True,
+    save_mapping: bool = True,
     create_missing: bool = True,
     create_categories: bool = True,
     update_existing: bool = True,
@@ -793,7 +824,8 @@ async def import_menu_file(
     """Importa o actualiza el menu desde un archivo Excel o CSV.
 
     Con ``dry_run=true`` (predeterminado) solo valida y muestra la vista previa.
-    Con ``dry_run=false`` aplica los cambios validos.
+    Con ``dry_run=false`` aplica los cambios validos. El parametro ``mapping``
+    permite indicar que columna del archivo corresponde a cada campo.
     """
     result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
     restaurant = result.scalar_one_or_none()
@@ -801,6 +833,16 @@ async def import_menu_file(
         raise HTTPException(status_code=404, detail="Restaurante no encontrado")
     if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
         raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    mapping_data = None
+    if mapping:
+        try:
+            mapping_data = json.loads(mapping)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="La configuración de columnas no es válida.",
+            ) from exc
 
     data = await file.read()
     try:
@@ -813,6 +855,7 @@ async def import_menu_file(
                 create_missing=create_missing,
                 create_categories=create_categories,
                 update_existing=update_existing,
+                mapping=mapping_data,
             )
             return preview
 
@@ -824,7 +867,10 @@ async def import_menu_file(
             create_missing=create_missing,
             create_categories=create_categories,
             update_existing=update_existing,
+            mapping=mapping_data,
         )
+        if mapping_data and save_mapping:
+            await save_import_mapping(db, str(restaurant.id), mapping_data)
     except MenuImportError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -841,6 +887,7 @@ async def import_menu_file(
             "updated": summary.get("update"),
             "unchanged": summary.get("unchanged"),
             "errors": summary.get("error"),
+            "mapped": bool(mapping_data),
         },
     )
     await db.commit()

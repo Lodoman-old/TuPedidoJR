@@ -1140,9 +1140,9 @@
       const [label, color] = labels[detail.action] || [detail.action, 'secondary'];
       let price = '—';
       if (detail.action === 'update' && detail.old_price !== null && detail.old_price !== detail.price) {
-        price = `${money0(detail.old_price)} → <strong>${money0(detail.price)}</strong>`;
+        price = `${money2(detail.old_price)} → <strong>${money2(detail.price)}</strong>`;
       } else if (detail.price !== null && detail.price !== undefined) {
-        price = money0(detail.price);
+        price = money2(detail.price);
       }
       const extraChanged = (detail.changed_fields || [])
         .filter(field => field !== 'price')
@@ -1173,100 +1173,399 @@
       </div>`;
   }
 
+  function columnLetter(index) {
+    let n = Number(index) + 1;
+    let letters = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      letters = String.fromCharCode(65 + rem) + letters;
+      n = Math.floor((n - 1) / 26);
+    }
+    return letters;
+  }
+
+  function importSheetByName(inspect, name) {
+    return (inspect.sheets || []).find(sheet => sheet.name === name) || inspect.sheets?.[0];
+  }
+
+  function suggestedImportMapping(sheet) {
+    const suggested = sheet.suggested || {};
+    const columns = {};
+    ['name', 'price', 'category', 'description', 'available'].forEach(field => {
+      const value = suggested.columns ? suggested.columns[field] : undefined;
+      if (value !== undefined && value !== null && value !== '') {
+        const index = Number(value);
+        if (Number.isInteger(index) && index >= 0 && index < sheet.total_columns) {
+          columns[field] = index;
+        }
+      }
+    });
+    return {
+      sheet: sheet.name,
+      header_row: suggested.header_row || null,
+      data_start_row: suggested.data_start_row || 1,
+      columns,
+    };
+  }
+
+  function normalizeImportMapping(saved, sheet) {
+    const base = suggestedImportMapping(sheet);
+    if (!saved || saved.sheet !== sheet.name) return base;
+    const header = saved.header_row ? Number(saved.header_row) : null;
+    const mapping = {
+      sheet: sheet.name,
+      header_row: header && header >= 1 ? header : null,
+      data_start_row: Math.max(1, Number(saved.data_start_row) || ((header || 0) + 1)),
+      columns: {},
+    };
+    ['name', 'price', 'category', 'description', 'available'].forEach(field => {
+      const value = saved.columns ? saved.columns[field] : undefined;
+      if (value !== undefined && value !== null && value !== '') {
+        const index = Number(value);
+        if (Number.isInteger(index) && index >= 0 && index < sheet.total_columns) {
+          mapping.columns[field] = index;
+        }
+      }
+    });
+    if (mapping.columns.name === undefined && base.columns.name !== undefined) {
+      mapping.columns.name = base.columns.name;
+    }
+    if (mapping.columns.price === undefined && base.columns.price !== undefined) {
+      mapping.columns.price = base.columns.price;
+    }
+    if (mapping.header_row && mapping.data_start_row <= mapping.header_row) {
+      mapping.data_start_row = mapping.header_row + 1;
+    }
+    return mapping;
+  }
+
   function showImportMenu() {
-    const state = { key: null, preview: null, options: null };
-    const modal = openFormModal({
-      title: 'Importar menú desde Excel',
-      size: 'modal-xl',
-      body: `
-        <div class="alert alert-info small mb-3">
-          Sube un archivo <strong>.xlsx</strong> o <strong>.csv</strong> con las columnas
-          <strong>nombre</strong>, <strong>precio</strong>, <strong>categoría</strong>,
-          <strong>descripción</strong> y <strong>disponible</strong>.
-          Los productos se identifican por su nombre: si ya existe, se actualiza;
-          si no existe, se crea. Primero verás una vista previa y nada se guarda hasta que confirmes.
-        </div>
-        <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
-          <input type="file" id="menuImportFile" class="form-control" style="max-width:360px"
-                 accept=".xlsx,.xlsm,.csv">
-          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadMenuTemplate()">
-            <i class="bi bi-download"></i> Descargar plantilla
-          </button>
-          <button type="button" class="btn btn-outline-primary btn-sm" onclick="downloadCurrentMenu()">
-            <i class="bi bi-file-earmark-arrow-down"></i> Descargar mi menú actual
-          </button>
-        </div>
-        <div class="mb-2 small">
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" id="impCreateMissing" checked>
-            <label class="form-check-label" for="impCreateMissing">Crear productos nuevos</label>
+    const el = document.createElement('div');
+    el.className = 'modal fade';
+    el.innerHTML = `
+      <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Importar menú desde Excel</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
           </div>
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" id="impCreateCategories" checked>
-            <label class="form-check-label" for="impCreateCategories">Crear categorías nuevas</label>
+          <div class="modal-body">
+            <div class="alert alert-info small mb-3">
+              Sube el archivo que exporta tu sistema (Eleventa, otro POS o un Excel propio).
+              No importa el orden ni los nombres de las columnas: después de leerlo,
+              <strong>tú eliges qué columna es el producto, cuál es el precio</strong>, etc.
+              Luego ves una vista previa y nada se guarda hasta que confirmes.
+            </div>
+            <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+              <input type="file" id="menuImportFile" class="form-control" style="max-width:360px"
+                     accept=".xlsx,.xlsm,.csv">
+              <button type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadMenuTemplate()">
+                <i class="bi bi-download"></i> Descargar plantilla
+              </button>
+              <button type="button" class="btn btn-outline-primary btn-sm" onclick="downloadCurrentMenu()">
+                <i class="bi bi-file-earmark-arrow-down"></i> Descargar mi menú actual
+              </button>
+            </div>
+            <div class="mb-2 small">
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="impCreateMissing" checked>
+                <label class="form-check-label" for="impCreateMissing">Crear productos nuevos</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="impCreateCategories" checked>
+                <label class="form-check-label" for="impCreateCategories">Crear categorías nuevas</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="impUpdateExisting" checked>
+                <label class="form-check-label" for="impUpdateExisting">Actualizar productos existentes</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="impSaveMapping" checked>
+                <label class="form-check-label" for="impSaveMapping">Recordar estas columnas</label>
+              </div>
+            </div>
+            <div id="menuImportMapping"></div>
+            <div id="menuImportPreview"></div>
           </div>
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" id="impUpdateExisting" checked>
-            <label class="form-check-label" for="impUpdateExisting">Actualizar productos existentes</label>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-outline-primary" id="importPreviewBtn" disabled>Vista previa</button>
+            <button type="button" class="btn btn-success" id="importApplyBtn" disabled>Aplicar cambios</button>
           </div>
         </div>
-        <div id="menuImportPreview"></div>`,
-      saveLabel: 'Vista previa',
-      onSave: async (el) => {
-        const input = el.querySelector('#menuImportFile');
-        const file = input.files && input.files[0];
-        const btn = el.querySelector('#formSaveBtn');
-        const previewBox = el.querySelector('#menuImportPreview');
-        if (!file) {
-          showToast('Selecciona un archivo de Excel o CSV', 'warning');
-          return false;
-        }
-        const options = {
-          createMissing: el.querySelector('#impCreateMissing').checked,
-          createCategories: el.querySelector('#impCreateCategories').checked,
-          updateExisting: el.querySelector('#impUpdateExisting').checked,
-        };
-        const key = [file.name, file.size, file.lastModified,
-          options.createMissing, options.createCategories, options.updateExisting].join('|');
+      </div>`;
+    document.body.appendChild(el);
+    const modal = new bootstrap.Modal(el);
+    const state = { inspect: null, sheetName: null, mapping: null, preview: null };
+    const fileInput = el.querySelector('#menuImportFile');
+    const mappingBox = el.querySelector('#menuImportMapping');
+    const previewBox = el.querySelector('#menuImportPreview');
+    const previewBtn = el.querySelector('#importPreviewBtn');
+    const applyBtn = el.querySelector('#importApplyBtn');
 
-        if (!state.preview || state.key !== key) {
-          btn.textContent = 'Analizando...';
-          try {
-            const preview = await importMenuFile(RID, file, true, options);
-            state.key = key;
-            state.preview = preview;
-            state.options = options;
-            renderImportPreview(previewBox, preview);
-            btn.textContent = 'Aplicar cambios';
-          } catch (ex) {
-            previewBox.innerHTML = `<div class="alert alert-danger small mb-0">${esc(ex.message)}</div>`;
-            btn.textContent = 'Vista previa';
-            showToast(ex.message, 'danger');
-          }
-          return false;
-        }
+    function currentOptions() {
+      return {
+        createMissing: el.querySelector('#impCreateMissing').checked,
+        createCategories: el.querySelector('#impCreateCategories').checked,
+        updateExisting: el.querySelector('#impUpdateExisting').checked,
+        saveMapping: el.querySelector('#impSaveMapping').checked,
+      };
+    }
 
-        const summary = state.preview.summary || {};
-        if ((summary.create || 0) + (summary.update || 0) === 0) return true;
-        try {
-          const result = await importMenuFile(RID, file, false, state.options);
-          const applied = result.summary || {};
-          showToast(`Importación aplicada: ${applied.update || 0} actualizados, ${applied.create || 0} nuevos${applied.error ? `, ${applied.error} con error` : ''}`);
-          loadMenu();
-          return true;
-        } catch (ex) {
-          showToast(ex.message, 'danger');
-          return false;
-        }
-      },
-    });
-    const el = modal.el;
-    el.querySelector('#menuImportFile').addEventListener('change', () => {
+    function invalidatePreview() {
       state.preview = null;
-      state.key = null;
-      el.querySelector('#formSaveBtn').textContent = 'Vista previa';
-      el.querySelector('#menuImportPreview').innerHTML = '';
+      previewBox.innerHTML = '';
+      applyBtn.disabled = true;
+      applyBtn.textContent = 'Aplicar cambios';
+      previewBtn.disabled = !state.mapping;
+    }
+
+    function shortText(value, max = 45) {
+      const text = String(value === null || value === undefined ? '' : value);
+      return text.length > max ? `${text.slice(0, max)}…` : text;
+    }
+
+    function renderMapping() {
+      if (!state.inspect || !state.mapping) return;
+      const sheet = importSheetByName(state.inspect, state.sheetName);
+      if (!sheet) return;
+      state.sheetName = sheet.name;
+      const columnCount = Math.max(1, sheet.total_columns || 1);
+      const headerCells = state.mapping.header_row && sheet.rows[state.mapping.header_row - 1]
+        ? sheet.rows[state.mapping.header_row - 1]
+        : [];
+
+      const fieldSelect = (field, label, required) => {
+        const selected = state.mapping.columns[field];
+        const options = [`<option value="">${required ? 'Selecciona una columna' : '— No usar —'}</option>`];
+        for (let index = 0; index < columnCount; index += 1) {
+          const header = headerCells[index];
+          const optionLabel = header
+            ? `${columnLetter(index)} — ${shortText(header, 35)}`
+            : `Columna ${columnLetter(index)}`;
+          options.push(`<option value="${index}" ${String(selected) === String(index) ? 'selected' : ''}>${esc(optionLabel)}</option>`);
+        }
+        return `<div class="col-12 col-sm-6 col-lg-4">
+          <label class="form-label small mb-1">${label}${required ? ' *' : ''}</label>
+          <select class="form-select form-select-sm import-col" data-field="${field}">${options.join('')}</select>
+        </div>`;
+      };
+
+      const sheetOptions = state.inspect.sheets.map(item =>
+        `<option value="${esc(item.name)}" ${item.name === state.sheetName ? 'selected' : ''}>${esc(item.name)} (${item.total_rows} filas)</option>`
+      ).join('');
+
+      const maxPreviewRows = Math.min(8, sheet.rows.length);
+      const gridRows = [];
+      for (let index = 0; index < maxPreviewRows; index += 1) {
+        const row = sheet.rows[index] || [];
+        const rowNumber = index + 1;
+        let rowClass = '';
+        if (state.mapping.header_row === rowNumber) rowClass = 'table-warning';
+        else if (state.mapping.data_start_row === rowNumber) rowClass = 'table-success';
+        const cells = [];
+        for (let column = 0; column < columnCount; column += 1) {
+          cells.push(`<td class="small text-nowrap">${esc(shortText(row[column]))}</td>`);
+        }
+        gridRows.push(`<tr class="${rowClass}"><th class="small text-muted">${rowNumber}</th>${cells.join('')}</tr>`);
+      }
+
+      const headerCellsHtml = [];
+      for (let column = 0; column < columnCount; column += 1) {
+        headerCellsHtml.push(`<th class="small text-muted">${columnLetter(column)}</th>`);
+      }
+
+      const savedNotice = state.inspect.saved_mapping
+        ? `<div class="d-flex align-items-center gap-2 mb-2">
+             <span class="badge bg-secondary">Configuración guardada</span>
+             <button type="button" class="btn btn-outline-secondary btn-sm" id="importUseSaved">
+               Volver a usar la configuración guardada
+             </button>
+           </div>`
+        : '';
+
+      mappingBox.innerHTML = `
+        ${savedNotice}
+        <div class="border rounded p-3 mb-2">
+          <div class="row g-2 mb-2">
+            <div class="col-12 col-md-4">
+              <label class="form-label small mb-1">Hoja del archivo</label>
+              <select id="importSheet" class="form-select form-select-sm">${sheetOptions}</select>
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-1">Fila de encabezados</label>
+              <input type="number" id="importHeaderRow" class="form-control form-control-sm"
+                     min="1" value="${state.mapping.header_row || ''}" placeholder="Sin encabezados">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small mb-1">Los datos empiezan en la fila</label>
+              <input type="number" id="importStartRow" class="form-control form-control-sm"
+                     min="1" value="${state.mapping.data_start_row || 1}">
+            </div>
+          </div>
+          <div class="row g-2">
+            ${fieldSelect('name', 'Producto / nombre', true)}
+            ${fieldSelect('price', 'Precio', true)}
+            ${fieldSelect('category', 'Categoría', false)}
+            ${fieldSelect('description', 'Descripción', false)}
+            ${fieldSelect('available', 'Disponible', false)}
+          </div>
+          <div class="form-text mt-2">
+            Elige la columna donde está cada dato. Las filas verdes muestran dónde empezarán a leerse los productos.
+            La fila amarilla es la de encabezados, si la hay.
+          </div>
+        </div>
+        <div class="table-responsive border rounded mb-2" style="max-height:240px;overflow:auto">
+          <table class="table table-sm table-bordered mb-0">
+            <thead class="table-light"><tr><th></th>${headerCellsHtml.join('')}</tr></thead>
+            <tbody>${gridRows.join('')}</tbody>
+          </table>
+        </div>
+        <div class="small text-muted mb-2">
+          El archivo tiene ${sheet.total_rows} fila(s) y ${sheet.total_columns} columna(s).
+        </div>`;
+
+      el.querySelector('#importSheet')?.addEventListener('change', event => {
+        const name = event.target.value;
+        const nextSheet = importSheetByName(state.inspect, name);
+        state.sheetName = name;
+        const saved = state.inspect.saved_mapping;
+        state.mapping = saved && saved.sheet === name
+          ? normalizeImportMapping(saved, nextSheet)
+          : suggestedImportMapping(nextSheet);
+        renderMapping();
+        invalidatePreview();
+      });
+
+      el.querySelector('#importHeaderRow')?.addEventListener('change', event => {
+        const value = event.target.value.trim();
+        state.mapping.header_row = value ? Number(value) : null;
+        if (state.mapping.header_row && state.mapping.data_start_row <= state.mapping.header_row) {
+          state.mapping.data_start_row = state.mapping.header_row + 1;
+        }
+        renderMapping();
+        invalidatePreview();
+      });
+
+      el.querySelector('#importStartRow')?.addEventListener('change', event => {
+        const value = Number(event.target.value);
+        if (Number.isInteger(value) && value >= 1) state.mapping.data_start_row = value;
+        invalidatePreview();
+      });
+
+      el.querySelectorAll('.import-col').forEach(select => {
+        select.addEventListener('change', event => {
+          const field = event.target.dataset.field;
+          if (event.target.value === '') delete state.mapping.columns[field];
+          else state.mapping.columns[field] = Number(event.target.value);
+          invalidatePreview();
+        });
+      });
+
+      el.querySelector('#importUseSaved')?.addEventListener('click', () => {
+        const saved = state.inspect.saved_mapping;
+        if (!saved) return;
+        const targetSheet = importSheetByName(state.inspect, saved.sheet);
+        if (!targetSheet) return;
+        state.sheetName = targetSheet.name;
+        state.mapping = normalizeImportMapping(saved, targetSheet);
+        renderMapping();
+        invalidatePreview();
+      });
+    }
+
+    async function loadFile() {
+      const file = fileInput.files && fileInput.files[0];
+      state.inspect = null;
+      state.sheetName = null;
+      state.mapping = null;
+      invalidatePreview();
+      mappingBox.innerHTML = '';
+      if (!file) return;
+      mappingBox.innerHTML = '<div class="text-muted small p-2"><span class="spinner-border spinner-border-sm me-2"></span>Leyendo el archivo...</div>';
+      try {
+        const inspected = await inspectMenuFile(RID, file);
+        state.inspect = inspected;
+        const saved = inspected.saved_mapping;
+        let sheetName = saved && saved.sheet ? saved.sheet : inspected.sheets[0].name;
+        if (!inspected.sheets.some(sheet => sheet.name === sheetName)) {
+          sheetName = inspected.sheets[0].name;
+        }
+        state.sheetName = sheetName;
+        const sheet = importSheetByName(inspected, sheetName);
+        state.mapping = saved ? normalizeImportMapping(saved, sheet) : suggestedImportMapping(sheet);
+        renderMapping();
+        previewBtn.disabled = false;
+      } catch (ex) {
+        mappingBox.innerHTML = `<div class="alert alert-danger small mb-0">${esc(ex.message)}</div>`;
+        showToast(ex.message, 'danger');
+      }
+    }
+
+    fileInput.addEventListener('change', loadFile);
+    ['impCreateMissing', 'impCreateCategories', 'impUpdateExisting', 'impSaveMapping'].forEach(id => {
+      el.querySelector(`#${id}`)?.addEventListener('change', invalidatePreview);
     });
+
+    previewBtn.addEventListener('click', async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file || !state.mapping) {
+        showToast('Selecciona un archivo primero', 'warning');
+        return;
+      }
+      if (state.mapping.columns.name === undefined || state.mapping.columns.price === undefined) {
+        showToast('Selecciona las columnas de producto y precio', 'warning');
+        return;
+      }
+      if (state.mapping.header_row && state.mapping.data_start_row <= state.mapping.header_row) {
+        showToast('La fila de datos debe ser mayor que la fila de encabezados', 'warning');
+        return;
+      }
+      previewBtn.disabled = true;
+      previewBtn.textContent = 'Analizando...';
+      try {
+        const preview = await importMenuFile(RID, file, true, currentOptions(), state.mapping);
+        state.preview = preview;
+        renderImportPreview(previewBox, preview);
+        const summary = preview.summary || {};
+        const pending = (summary.create || 0) + (summary.update || 0);
+        applyBtn.disabled = false;
+        applyBtn.textContent = pending > 0 ? 'Aplicar cambios' : 'Cerrar';
+      } catch (ex) {
+        previewBox.innerHTML = `<div class="alert alert-danger small mb-0">${esc(ex.message)}</div>`;
+        showToast(ex.message, 'danger');
+      } finally {
+        previewBtn.disabled = false;
+        previewBtn.textContent = 'Vista previa';
+      }
+    });
+
+    applyBtn.addEventListener('click', async () => {
+      if (!state.preview) return;
+      const summary = state.preview.summary || {};
+      if ((summary.create || 0) + (summary.update || 0) === 0) {
+        modal.hide();
+        return;
+      }
+      const file = fileInput.files && fileInput.files[0];
+      if (!file || !state.mapping) return;
+      applyBtn.disabled = true;
+      applyBtn.textContent = 'Aplicando...';
+      try {
+        const result = await importMenuFile(RID, file, false, currentOptions(), state.mapping);
+        const applied = result.summary || {};
+        showToast(`Importación aplicada: ${applied.update || 0} actualizados, ${applied.create || 0} nuevos${applied.error ? `, ${applied.error} con error` : ''}`);
+        modal.hide();
+        loadMenu();
+      } catch (ex) {
+        showToast(ex.message, 'danger');
+        applyBtn.disabled = false;
+        applyBtn.textContent = 'Aplicar cambios';
+      }
+    });
+
+    el.addEventListener('hidden.bs.modal', () => el.remove());
+    modal.show();
   }
 
   function showEditItem(itemId) {

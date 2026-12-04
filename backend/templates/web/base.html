@@ -472,6 +472,13 @@ function roundHalfDown(value) {
 function money0(value) {
   return '$' + roundHalfDown(value).toLocaleString('es-MX');
 }
+function money2(value) {
+  const n = Number(value || 0);
+  return '$' + (Number.isFinite(n) ? n : 0).toLocaleString('es-MX', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 async function login(email, password) {
   const res = await apiRequest('POST', '/auth/login', { email, password });
   if (res && res.requires_2fa) return res;
@@ -627,17 +634,34 @@ async function createMenuItem(restaurantId, name, price, description, categoryId
 async function updateMenuItem(restaurantId, itemId, data) {
   return await apiRequest('PATCH', `/restaurants/${restaurantId}/menu/${itemId}`, data);
 }
-async function importMenuFile(restaurantId, file, dryRun = true, options = {}) {
+async function importMenuFile(restaurantId, file, dryRun = true, options = {}, mapping = null) {
   const params = new URLSearchParams({ dry_run: dryRun ? 'true' : 'false' });
   if (options.createMissing !== undefined) params.set('create_missing', options.createMissing ? 'true' : 'false');
   if (options.createCategories !== undefined) params.set('create_categories', options.createCategories ? 'true' : 'false');
   if (options.updateExisting !== undefined) params.set('update_existing', options.updateExisting ? 'true' : 'false');
+  if (options.saveMapping !== undefined) params.set('save_mapping', options.saveMapping ? 'true' : 'false');
   const headers = {};
   const token = sessionStorage.getItem('token');
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const form = new FormData();
   form.append('file', file);
+  if (mapping) form.append('mapping', JSON.stringify(mapping));
   const r = await fetch(`${API_BASE}/restaurants/${restaurantId}/menu/import?${params}`, {
+    method: 'POST', headers, body: form,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${r.status}`);
+  }
+  return data;
+}
+async function inspectMenuFile(restaurantId, file) {
+  const headers = {};
+  const token = sessionStorage.getItem('token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const form = new FormData();
+  form.append('file', file);
+  const r = await fetch(`${API_BASE}/restaurants/${restaurantId}/menu/import/inspect`, {
     method: 'POST', headers, body: form,
   });
   const data = await r.json().catch(() => ({}));

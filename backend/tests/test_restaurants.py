@@ -1,6 +1,7 @@
 """Tests for restaurants endpoints: list, detail, create menu item."""
 
 import io
+import json
 import uuid
 from datetime import date, timedelta
 
@@ -694,3 +695,137 @@ class TestMenuImport:
             headers={"Authorization": f"Bearer {other_token}"},
         )
         assert resp.status_code == 403
+
+    async def test_inspect_returns_sheets_and_rows(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        workbook = Workbook()
+        first = workbook.active
+        first.title = "Reporte"
+        first.append(["REPORTE ELEVENTA"])
+        first.append(["Campo1", "Campo2", "Campo3"])
+        first.append(["Taco al Pastor", "25.00", "Tacos"])
+        second = workbook.create_sheet("Catalogo")
+        second.append(["nombre", "precio", "categoria"])
+        second.append(["Quesadilla", "30.00", "Bebidas"])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import/inspect",
+            files={
+                "file": (
+                    "reporte.xlsx", buffer.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert [sheet["name"] for sheet in body["sheets"]] == ["Reporte", "Catalogo"]
+        assert body["sheets"][0]["rows"][1][0] == "Campo1"
+        assert body["sheets"][1]["suggested"]["header_row"] == 1
+        assert body["sheets"][1]["suggested"]["columns"]["name"] == 0
+        assert body["saved_mapping"] is None
+
+    async def test_import_with_custom_mapping_and_saved_mapping(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Reporte"
+        sheet.append(["REPORTE DE PRODUCTOS"])
+        sheet.append(["Campo A", "Campo B", "Campo C", "Campo D"])
+        sheet.append(["Taco al Pastor", "30.00", "Tacos", "Con piña"])
+        buffer = io.BytesIO()
+
+        workbook.save(buffer)
+        mapping = {
+            "sheet": "Reporte",
+            "header_row": 2,
+            "data_start_row": 3,
+            "columns": {
+                "name": 0,
+                "price": 1,
+                "category": 2,
+                "description": 3,
+            },
+        }
+        headers = {"Authorization": f"Bearer {owner_token}"}
+        url = f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import"
+
+        resp = await client.post(
+            url,
+            params={"dry_run": "false"},
+            data={"mapping": json.dumps(mapping)},
+            files={
+                "file": (
+                    "reporte.xlsx", buffer.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            headers=headers,
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["summary"]["update"] == 1
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        item = next(i for i in detail.json()["menu"] if i["name"] == "Taco al Pastor")
+        assert float(item["price"]) == 30.0
+        assert item["description"] == "Con piña"
+
+        inspected = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import/inspect",
+            files={
+                "file": (
+                    "reporte.xlsx", buffer.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            headers=headers,
+        )
+        assert inspected.status_code == 200
+        assert inspected.json()["saved_mapping"] == mapping
+
+    async def test_custom_mapping_requires_name_and_price(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["A", "B", "C"],
+            ["Taco al Pastor", "25.00", "Tacos"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "true"},
+            data={"mapping": json.dumps({
+                "header_row": None,
+                "data_start_row": 2,
+                "columns": {"name": 0},
+            })},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 400
+        assert "producto y precio" in resp.json()["detail"]
+
+    async def test_custom_mapping_rejects_missing_column(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["A", "B"],
+            ["Taco al Pastor", "25.00"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "true"},
+            data={"mapping": json.dumps({
+                "header_row": None,
+                "data_start_row": 2,
+                "columns": {"name": 0, "price": 99},
+            })},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 400
+        assert "no existe" in resp.json()["detail"]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -24,12 +25,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.menu_category import MenuCategory
 from app.models.menu_item import MenuItem
+from app.models.setting import Setting
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 5000
 PREVIEW_LIMIT = 500
+INSPECT_ROWS = 12
+INSPECT_SCAN_ROWS = 30
+INSPECT_MAX_COLUMNS = 60
+INSPECT_MAX_SHEETS = 10
 
 SUPPORTED_EXTENSIONS = (".xlsx", ".xlsm", ".csv", ".txt")
+
+FIELD_LABELS = {
+    "name": "producto",
+    "price": "precio",
+    "category": "categoria",
+    "description": "descripcion",
+    "available": "disponibilidad",
+}
 
 # Encabezados aceptados (se normalizan sin acentos, en minusculas y sin signos).
 HEADER_ALIASES: dict[str, set[str]] = {
@@ -167,16 +181,42 @@ def _parse_available(value: object) -> bool | None:
     raise ValueError("Valor de disponibilidad no reconocido")
 
 
-def _read_xlsx(data: bytes) -> list[list[object]]:
+def _validate_file(file_name: str, data: bytes) -> str:
+    name = (file_name or "").strip()
+    lower = name.casefold()
+
+    if not data:
+        raise MenuImportError("El archivo esta vacio.")
+    if len(data) > MAX_FILE_BYTES:
+        raise MenuImportError("El archivo supera el limite de 5 MB.")
+    if lower.endswith(".xls"):
+        raise MenuImportError(
+            "El formato .xls antiguo no esta soportado. "
+            "Guarda el archivo como .xlsx o .csv."
+        )
+    if not lower.endswith(SUPPORTED_EXTENSIONS):
+        raise MenuImportError("Sube un archivo .xlsx, .xlsm o .csv.")
+    return lower
+
+
+def _load_xlsx(data: bytes):
     try:
-        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        return load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as exc:  # openpyxl lanza varias excepciones distintas
         raise MenuImportError(
             "No se pudo leer el archivo de Excel. Verifica que sea un .xlsx valido."
         ) from exc
 
+
+def _read_xlsx(data: bytes, sheet_name: str | None = None) -> list[list[object]]:
+    workbook = _load_xlsx(data)
     try:
-        sheet = workbook.active
+        if sheet_name:
+            if sheet_name not in workbook.sheetnames:
+                raise MenuImportError(f"No existe la hoja '{sheet_name}' en el archivo.")
+            sheet = workbook[sheet_name]
+        else:
+            sheet = workbook.active
         rows: list[list[object]] = []
         for row in sheet.iter_rows(values_only=True):
             rows.append(list(row))
@@ -227,38 +267,222 @@ def _detect_header(rows: list[list[object]]) -> tuple[int, dict[str, int]]:
             return index, mapping
     raise MenuImportError(
         "No encontre las columnas 'nombre' y 'precio'. "
-        "Descarga la plantilla para ver el formato esperado."
+        "Descarga la plantilla o asigna las columnas manualmente."
     )
 
 
-def parse_import_file(file_name: str, data: bytes) -> ParsedFile:
-    """Lee el archivo y valida cada fila sin tocar la base de datos."""
-    name = (file_name or "").strip()
-    lower = name.casefold()
+def _sheet_info(
+    name: str,
+    rows: list[list[object]],
+    *,
+    total_rows: int | None = None,
+) -> dict:
+    scan = rows[:INSPECT_SCAN_ROWS]
+    max_columns = 0
+    for row in scan:
+        last = 0
+        for index, value in enumerate(row):
+            if _cell_text(value):
+                last = index + 1
+        max_columns = max(max_columns, last)
+    max_columns = min(max(max_columns, 1), INSPECT_MAX_COLUMNS)
 
-    if not data:
-        raise MenuImportError("El archivo esta vacio.")
-    if len(data) > MAX_FILE_BYTES:
-        raise MenuImportError("El archivo supera el limite de 5 MB.")
-    if lower.endswith(".xls"):
+    header_index = None
+    columns: dict[str, int] = {}
+    for index, row in enumerate(scan[:20]):
+        mapped = _map_headers(row)
+        if "name" in mapped and "price" in mapped:
+            header_index = index
+            columns = {
+                field: position
+                for field, position in mapped.items()
+                if field in FIELD_LABELS
+            }
+            break
+
+    if header_index is not None:
+        suggested = {
+            "header_row": header_index + 1,
+            "data_start_row": header_index + 2,
+            "columns": columns,
+        }
+    else:
+        suggested = {"header_row": None, "data_start_row": 1, "columns": {}}
+
+    sample = []
+    for row in rows[:INSPECT_ROWS]:
+        sample.append([
+            _cell_text(row[index]) if index < len(row) else ""
+            for index in range(max_columns)
+        ])
+
+    return {
+        "name": name,
+        "total_rows": total_rows if total_rows is not None else len(rows),
+        "total_columns": max_columns,
+        "rows": sample,
+        "suggested": suggested,
+    }
+
+
+def inspect_import_file(file_name: str, data: bytes) -> dict:
+    """Devuelve hojas, primeras filas y un mapeo sugerido para el asistente."""
+    lower = _validate_file(file_name, data)
+
+    if lower.endswith((".xlsx", ".xlsm")):
+        workbook = _load_xlsx(data)
+        try:
+            worksheet_names = [sheet.title for sheet in workbook.worksheets]
+            names = worksheet_names[:INSPECT_MAX_SHEETS]
+            sheets = []
+            for sheet_name in names:
+                sheet = workbook[sheet_name]
+                rows = [
+                    list(row)
+                    for row in sheet.iter_rows(
+                        min_row=1,
+                        max_row=INSPECT_SCAN_ROWS,
+                        max_col=INSPECT_MAX_COLUMNS,
+                        values_only=True,
+                    )
+                ]
+                sheets.append(_sheet_info(
+                    sheet_name,
+                    rows,
+                    total_rows=sheet.max_row or len(rows),
+                ))
+            truncated = len(worksheet_names) > INSPECT_MAX_SHEETS
+        finally:
+            workbook.close()
+    else:
+        rows = _read_csv(data)
+        sheets = [_sheet_info("CSV", rows)]
+        truncated = False
+
+    if not sheets:
+        raise MenuImportError("El archivo no tiene hojas con datos.")
+
+    return {
+        "file_name": (file_name or "").strip(),
+        "sheets": sheets,
+        "sheets_truncated": truncated,
+    }
+
+
+def normalize_import_mapping(raw: dict) -> dict:
+    """Valida y limpia el mapeo de columnas que envia el asistente."""
+    if not isinstance(raw, dict):
+        raise MenuImportError("La configuracion de columnas no es valida.")
+
+    columns_raw = raw.get("columns") or {}
+    if not isinstance(columns_raw, dict):
+        raise MenuImportError("La configuracion de columnas no es valida.")
+
+    columns: dict[str, int] = {}
+    for field in FIELD_LABELS:
+        value = columns_raw.get(field)
+        if value is None or value == "":
+            continue
+        try:
+            index = int(value)
+        except (TypeError, ValueError) as exc:
+            raise MenuImportError(
+                f"La columna seleccionada para {FIELD_LABELS[field]} no es valida."
+            ) from exc
+        if index < 0:
+            raise MenuImportError(
+                f"La columna seleccionada para {FIELD_LABELS[field]} no es valida."
+            )
+        columns[field] = index
+
+    if "name" not in columns or "price" not in columns:
+        raise MenuImportError("Selecciona las columnas de producto y precio.")
+
+    header_row = None
+    raw_header = raw.get("header_row")
+    if raw_header not in (None, ""):
+        try:
+            header_row = int(raw_header)
+        except (TypeError, ValueError) as exc:
+            raise MenuImportError("La fila de encabezados no es valida.") from exc
+        if header_row < 1:
+            header_row = None
+
+    raw_start = raw.get("data_start_row")
+    if raw_start in (None, ""):
+        data_start_row = (header_row or 0) + 1
+    else:
+        try:
+            data_start_row = int(raw_start)
+        except (TypeError, ValueError) as exc:
+            raise MenuImportError("La fila donde empiezan los datos no es valida.") from exc
+
+    if data_start_row < 1:
+        raise MenuImportError("La fila donde empiezan los datos no es valida.")
+    if header_row and data_start_row <= header_row:
         raise MenuImportError(
-            "El formato .xls antiguo no esta soportado. "
-            "Guarda el archivo como .xlsx o .csv."
+            "La fila donde empiezan los datos debe ser mayor que la fila de encabezados."
         )
-    if not lower.endswith(SUPPORTED_EXTENSIONS):
-        raise MenuImportError("Sube un archivo .xlsx, .xlsm o .csv.")
 
-    rows = _read_xlsx(data) if lower.endswith((".xlsx", ".xlsm")) else _read_csv(data)
+    sheet = raw.get("sheet")
+    if sheet in (None, ""):
+        sheet = None
+    elif not isinstance(sheet, str):
+        raise MenuImportError("La hoja seleccionada no es valida.")
+
+    return {
+        "sheet": sheet,
+        "header_row": header_row,
+        "data_start_row": data_start_row,
+        "columns": columns,
+    }
+
+
+def parse_import_file(
+    file_name: str,
+    data: bytes,
+    mapping: dict | None = None,
+) -> ParsedFile:
+    """Lee el archivo y valida cada fila sin tocar la base de datos."""
+    lower = _validate_file(file_name, data)
+    normalized = normalize_import_mapping(mapping) if mapping else None
+    name = (file_name or "").strip()
+
+    if lower.endswith((".xlsx", ".xlsm")):
+        rows = _read_xlsx(data, normalized["sheet"] if normalized else None)
+    else:
+        rows = _read_csv(data)
     if not rows:
         raise MenuImportError("El archivo no tiene datos.")
 
-    header_index, mapping = _detect_header(rows)
-    has_category = "category" in mapping
-    has_description = "description" in mapping
-    has_available = "available" in mapping
+    if normalized:
+        columns = normalized["columns"]
+        max_columns = max((len(row) for row in rows), default=0)
+        for field, index in columns.items():
+            if index >= max_columns:
+                raise MenuImportError(
+                    f"La columna seleccionada para {FIELD_LABELS[field]} "
+                    "no existe en el archivo."
+                )
+        data_start_index = normalized["data_start_row"] - 1
+        if data_start_index >= len(rows):
+            raise MenuImportError(
+                "No hay filas de datos despues de la fila que indicaste."
+            )
+        data_rows = rows[data_start_index:]
+        first_row_number = normalized["data_start_row"]
+    else:
+        header_index, columns = _detect_header(rows)
+        data_start_index = header_index + 1
+        data_rows = rows[data_start_index:]
+        first_row_number = data_start_index + 1
+
+    has_category = "category" in columns
+    has_description = "description" in columns
+    has_available = "available" in columns
 
     parsed: list[ParsedRow] = []
-    for offset, raw in enumerate(rows[header_index + 1:], start=header_index + 2):
+    for offset, raw in enumerate(data_rows, start=first_row_number):
         if len(parsed) >= MAX_ROWS:
             raise MenuImportError(
                 f"El archivo tiene mas de {MAX_ROWS} filas. "
@@ -268,7 +492,7 @@ def parse_import_file(file_name: str, data: bytes) -> ParsedFile:
             continue
 
         def cell(field_name: str) -> object:
-            index = mapping.get(field_name)
+            index = columns.get(field_name)
             if index is None or index >= len(raw):
                 return None
             return raw[index]
@@ -531,6 +755,46 @@ async def _load_catalog(
     return list(items), list(categories)
 
 
+def _mapping_key(restaurant_id: str) -> str:
+    return f"MENU_IMPORT_MAP_{restaurant_id}"
+
+
+async def load_import_mapping(
+    db: AsyncSession, restaurant_id: str
+) -> dict | None:
+    """Recupera el ultimo mapeo de columnas guardado por el negocio."""
+    row = await db.scalar(
+        select(Setting).where(Setting.key == _mapping_key(restaurant_id))
+    )
+    if not row or not row.value:
+        return None
+    try:
+        raw = json.loads(row.value)
+        return normalize_import_mapping(raw)
+    except (TypeError, ValueError, MenuImportError):
+        return None
+
+
+async def save_import_mapping(
+    db: AsyncSession, restaurant_id: str, mapping: dict
+) -> dict:
+    """Guarda el mapeo para que la siguiente subida lo use automaticamente."""
+    normalized = normalize_import_mapping(mapping)
+    key = _mapping_key(restaurant_id)
+    row = await db.scalar(select(Setting).where(Setting.key == key))
+    value = json.dumps(normalized, ensure_ascii=False)
+    if row:
+        row.value = value
+    else:
+        db.add(Setting(
+            key=key,
+            value=value,
+            description="Mapa de columnas para importar el menu",
+        ))
+    await db.commit()
+    return normalized
+
+
 async def preview_import(
     db: AsyncSession,
     restaurant_id: str,
@@ -540,9 +804,10 @@ async def preview_import(
     create_missing: bool = True,
     create_categories: bool = True,
     update_existing: bool = True,
+    mapping: dict | None = None,
 ) -> dict:
     """Valida el archivo y regresa que se crearia, actualizaria o fallaria."""
-    parsed = parse_import_file(file_name, data)
+    parsed = parse_import_file(file_name, data, mapping)
     items, categories = await _load_catalog(db, restaurant_id)
     plan, pending_categories = _analyze(
         parsed,
@@ -564,9 +829,10 @@ async def apply_import(
     create_missing: bool = True,
     create_categories: bool = True,
     update_existing: bool = True,
+    mapping: dict | None = None,
 ) -> dict:
     """Aplica los cambios validos del archivo en una sola transaccion."""
-    parsed = parse_import_file(file_name, data)
+    parsed = parse_import_file(file_name, data, mapping)
     items, categories = await _load_catalog(db, restaurant_id)
     plan, pending_categories = _analyze(
         parsed,

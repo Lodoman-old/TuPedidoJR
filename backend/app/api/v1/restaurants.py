@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+import csv
 import io
 import re
 import unicodedata
@@ -53,6 +54,11 @@ from app.services.affiliation_qr_service import send_affiliation_qr_email
 from app.services.file_service import delete_upload, save_upload
 from app.services.geo_service import get_nearby_restaurants
 from app.services.loyalty_service import award_on_delivery
+from app.services.menu_import_service import (
+    MenuImportError,
+    apply_import,
+    preview_import,
+)
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_scheduled_approved, schedule_customer_scheduled_rejected, schedule_order_price_update, schedule_order_status, schedule_admin_payout_request
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
 from app.services.schedule_service import (
@@ -718,6 +724,127 @@ async def delete_menu_category(
     await db.delete(category)
     await db.commit()
     return Response(status_code=204)
+
+
+@router.get("/{restaurant_id}/menu/export")
+async def export_menu_file(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Descarga el menu actual en CSV para editarlo y volver a importarlo."""
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    categories = (
+        await db.execute(
+            select(MenuCategory).where(MenuCategory.restaurant_id == restaurant.id)
+        )
+    ).scalars().all()
+    category_names = {category.id: category.name for category in categories}
+    items = (
+        await db.execute(
+            select(MenuItem).where(MenuItem.restaurant_id == restaurant.id)
+        )
+    ).scalars().all()
+    items = sorted(
+        items,
+        key=lambda item: (
+            (category_names.get(item.category_id) or "zzz").casefold(),
+            (item.name or "").casefold(),
+        ),
+    )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["nombre", "precio", "categoria", "descripcion", "disponible"])
+    for item in items:
+        writer.writerow([
+            item.name,
+            f"{Decimal(item.price or 0):.2f}",
+            category_names.get(item.category_id, ""),
+            item.description or "",
+            "si" if item.is_available else "no",
+        ])
+
+    content = "\ufeff" + output.getvalue()
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="mi-menu.csv"'},
+    )
+
+
+@router.post("/{restaurant_id}/menu/import")
+async def import_menu_file(
+    restaurant_id: str,
+    file: UploadFile,
+    dry_run: bool = True,
+    create_missing: bool = True,
+    create_categories: bool = True,
+    update_existing: bool = True,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Importa o actualiza el menu desde un archivo Excel o CSV.
+
+    Con ``dry_run=true`` (predeterminado) solo valida y muestra la vista previa.
+    Con ``dry_run=false`` aplica los cambios validos.
+    """
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    data = await file.read()
+    try:
+        if dry_run:
+            preview = await preview_import(
+                db,
+                str(restaurant.id),
+                file.filename or "",
+                data,
+                create_missing=create_missing,
+                create_categories=create_categories,
+                update_existing=update_existing,
+            )
+            return preview
+
+        applied = await apply_import(
+            db,
+            str(restaurant.id),
+            file.filename or "",
+            data,
+            create_missing=create_missing,
+            create_categories=create_categories,
+            update_existing=update_existing,
+        )
+    except MenuImportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    summary = applied["summary"]
+    await log_action(
+        db,
+        current_user.id,
+        "menu.import",
+        "restaurant",
+        restaurant.id,
+        {
+            "file": applied.get("file_name"),
+            "created": summary.get("create"),
+            "updated": summary.get("update"),
+            "unchanged": summary.get("unchanged"),
+            "errors": summary.get("error"),
+        },
+    )
+    await db.commit()
+    return applied
 
 
 @router.post("/{restaurant_id}/logo")

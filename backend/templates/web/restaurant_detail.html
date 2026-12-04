@@ -403,6 +403,7 @@
           if (canManage && r.catalog_enabled !== false) {
             buttons.push('<button class="btn btn-sm btn-outline-primary" onclick="showAddCategory()">+ Categoría</button>');
             buttons.push(`<button class="btn btn-sm btn-outline-success" onclick="showAddItem()">+ ${isStore || isAgenda ? 'Producto' : 'Platillo'}</button>`);
+            buttons.push('<button class="btn btn-sm btn-outline-dark" onclick="showImportMenu()"><i class="bi bi-file-earmark-spreadsheet"></i> Importar Excel</button>');
           }
           buttons.push(`<a href="/web/restaurants/${RID}/orders" class="btn btn-sm btn-nav-orders"><i class="bi bi-receipt"></i> Pedidos</a>`);
           if (!isStore && !r.appointments_enabled) {
@@ -1061,6 +1062,210 @@
         showToast(businessIsStore ? 'Producto creado' : 'Platillo creado');
         loadMenu();
       },
+    });
+  }
+
+  function importFieldLabel(field) {
+    return ({ description: 'descripción', available: 'disponibilidad', category: 'categoría' })[field] || field;
+  }
+
+  function downloadMenuTemplate() {
+    const rows = businessIsStore
+      ? [
+        ['nombre', 'precio', 'categoria', 'descripcion', 'disponible'],
+        ['Playera básica', '199.00', 'Ropa', 'Tallas S a XL', 'si'],
+        ['Paquete de arroz', '25.50', 'Abarrotes', '1 kg', 'si'],
+      ]
+      : [
+        ['nombre', 'precio', 'categoria', 'descripcion', 'disponible'],
+        ['Taco al pastor', '25.00', 'Tacos', 'Con cebolla y cilantro', 'si'],
+        ['Refresco 600 ml', '20.00', 'Bebidas', '', 'si'],
+      ];
+    const csv = rows
+      .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\r\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'plantilla-menu.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadCurrentMenu() {
+    try {
+      const headers = {};
+      const token = sessionStorage.getItem('token');
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const r = await fetch(`${API_BASE}/restaurants/${RID}/menu/export`, { headers });
+      if (!r.ok) {
+        const data = await r.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${r.status}`);
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mi-menu.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Menú descargado. Edita los precios y vuelve a subirlo.');
+    } catch (ex) {
+      showToast(ex.message, 'danger');
+    }
+  }
+
+  function renderImportPreview(container, result) {
+    const summary = result.summary || {};
+    const labels = {
+      create: ['Nuevo', 'success'],
+      update: ['Actualizar', 'primary'],
+      unchanged: ['Sin cambios', 'secondary'],
+      skipped: ['Omitido', 'warning'],
+      error: ['Error', 'danger'],
+    };
+    const badges = ['create', 'update', 'unchanged', 'skipped', 'error']
+      .filter(key => summary[key])
+      .map(key => `<span class="badge bg-${labels[key][1]} me-1">${labels[key][0]}: ${summary[key]}</span>`)
+      .join('');
+    const categories = (result.categories_to_create || []).length
+      ? `<div class="alert alert-info py-2 small mb-2">Se crearán las categorías: <strong>${result.categories_to_create.map(esc).join(', ')}</strong></div>`
+      : '';
+    const rows = (result.details || []).map(detail => {
+      const [label, color] = labels[detail.action] || [detail.action, 'secondary'];
+      let price = '—';
+      if (detail.action === 'update' && detail.old_price !== null && detail.old_price !== detail.price) {
+        price = `${money0(detail.old_price)} → <strong>${money0(detail.price)}</strong>`;
+      } else if (detail.price !== null && detail.price !== undefined) {
+        price = money0(detail.price);
+      }
+      const extraChanged = (detail.changed_fields || [])
+        .filter(field => field !== 'price')
+        .map(importFieldLabel);
+      const extra = extraChanged.length
+        ? `<div class="small text-muted">También cambia: ${extraChanged.join(', ')}</div>`
+        : '';
+      const note = detail.message ? esc(detail.message) : (detail.category ? esc(detail.category) : '');
+      return `<tr>
+        <td class="text-muted small">${detail.row}</td>
+        <td>${esc(detail.name)}${extra}</td>
+        <td><span class="badge bg-${color}">${label}</span></td>
+        <td class="text-nowrap">${price}</td>
+        <td class="small">${note}</td>
+      </tr>`;
+    }).join('');
+    container.innerHTML = `
+      <div class="border rounded p-2 mb-2">
+        <div class="mb-1">${badges} <span class="small text-muted">${result.total_rows} fila(s) leída(s)</span></div>
+        ${categories}
+        <div class="table-responsive" style="max-height:360px;overflow:auto">
+          <table class="table table-sm align-middle mb-0">
+            <thead class="table-light"><tr><th>Fila</th><th>Producto</th><th>Acción</th><th>Precio</th><th>Detalle</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="5" class="text-muted">Sin filas para mostrar</td></tr>'}</tbody>
+          </table>
+        </div>
+        ${result.details_truncated ? '<div class="form-text mt-1">La vista previa muestra solo los primeros 500 movimientos.</div>' : ''}
+      </div>`;
+  }
+
+  function showImportMenu() {
+    const state = { key: null, preview: null, options: null };
+    const modal = openFormModal({
+      title: 'Importar menú desde Excel',
+      size: 'modal-xl',
+      body: `
+        <div class="alert alert-info small mb-3">
+          Sube un archivo <strong>.xlsx</strong> o <strong>.csv</strong> con las columnas
+          <strong>nombre</strong>, <strong>precio</strong>, <strong>categoría</strong>,
+          <strong>descripción</strong> y <strong>disponible</strong>.
+          Los productos se identifican por su nombre: si ya existe, se actualiza;
+          si no existe, se crea. Primero verás una vista previa y nada se guarda hasta que confirmes.
+        </div>
+        <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+          <input type="file" id="menuImportFile" class="form-control" style="max-width:360px"
+                 accept=".xlsx,.xlsm,.csv">
+          <button type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadMenuTemplate()">
+            <i class="bi bi-download"></i> Descargar plantilla
+          </button>
+          <button type="button" class="btn btn-outline-primary btn-sm" onclick="downloadCurrentMenu()">
+            <i class="bi bi-file-earmark-arrow-down"></i> Descargar mi menú actual
+          </button>
+        </div>
+        <div class="mb-2 small">
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="checkbox" id="impCreateMissing" checked>
+            <label class="form-check-label" for="impCreateMissing">Crear productos nuevos</label>
+          </div>
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="checkbox" id="impCreateCategories" checked>
+            <label class="form-check-label" for="impCreateCategories">Crear categorías nuevas</label>
+          </div>
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="checkbox" id="impUpdateExisting" checked>
+            <label class="form-check-label" for="impUpdateExisting">Actualizar productos existentes</label>
+          </div>
+        </div>
+        <div id="menuImportPreview"></div>`,
+      saveLabel: 'Vista previa',
+      onSave: async (el) => {
+        const input = el.querySelector('#menuImportFile');
+        const file = input.files && input.files[0];
+        const btn = el.querySelector('#formSaveBtn');
+        const previewBox = el.querySelector('#menuImportPreview');
+        if (!file) {
+          showToast('Selecciona un archivo de Excel o CSV', 'warning');
+          return false;
+        }
+        const options = {
+          createMissing: el.querySelector('#impCreateMissing').checked,
+          createCategories: el.querySelector('#impCreateCategories').checked,
+          updateExisting: el.querySelector('#impUpdateExisting').checked,
+        };
+        const key = [file.name, file.size, file.lastModified,
+          options.createMissing, options.createCategories, options.updateExisting].join('|');
+
+        if (!state.preview || state.key !== key) {
+          btn.textContent = 'Analizando...';
+          try {
+            const preview = await importMenuFile(RID, file, true, options);
+            state.key = key;
+            state.preview = preview;
+            state.options = options;
+            renderImportPreview(previewBox, preview);
+            btn.textContent = 'Aplicar cambios';
+          } catch (ex) {
+            previewBox.innerHTML = `<div class="alert alert-danger small mb-0">${esc(ex.message)}</div>`;
+            btn.textContent = 'Vista previa';
+            showToast(ex.message, 'danger');
+          }
+          return false;
+        }
+
+        const summary = state.preview.summary || {};
+        if ((summary.create || 0) + (summary.update || 0) === 0) return true;
+        try {
+          const result = await importMenuFile(RID, file, false, state.options);
+          const applied = result.summary || {};
+          showToast(`Importación aplicada: ${applied.update || 0} actualizados, ${applied.create || 0} nuevos${applied.error ? `, ${applied.error} con error` : ''}`);
+          loadMenu();
+          return true;
+        } catch (ex) {
+          showToast(ex.message, 'danger');
+          return false;
+        }
+      },
+    });
+    const el = modal.el;
+    el.querySelector('#menuImportFile').addEventListener('change', () => {
+      state.preview = null;
+      state.key = null;
+      el.querySelector('#formSaveBtn').textContent = 'Vista previa';
+      el.querySelector('#menuImportPreview').innerHTML = '';
     });
   }
 

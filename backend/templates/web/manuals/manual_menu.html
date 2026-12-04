@@ -23,6 +23,29 @@
 <div class="note">El precio que configuras es tu precio base. No se le suma un porcentaje de comisión: el cliente paga ese precio más la cuota fija de servicio.</div>
 <div class="note">En restaurantes puedes activar <strong>Pedidos especiales</strong> en Perfil del negocio para que los clientes soliciten platillos fuera del menú. En tiendas, la pestaña <strong>Solicitudes</strong> siempre está disponible.</div>
 
+<h3>Actualización masiva desde Excel o CSV</h3>
+<p>Si tienes muchos productos y cambian de precio seguido, no necesitas editar uno por uno. En el panel del negocio pulsa <strong>Importar Excel</strong> y sube un archivo <strong>.xlsx</strong> o <strong>.csv</strong>.</p>
+<ol>
+  <li>Si ya tienes tu menú capturado, pulsa <strong>Descargar mi menú actual</strong>. Si empiezas de cero, usa <strong>Descargar plantilla</strong>.</li>
+  <li>Llena una fila por producto. Puedes mantener el archivo en tu computadora y actualizarlo cada noche.</li>
+  <li>Sube el archivo y pulsa <strong>Vista previa</strong>. El sistema te muestra qué productos se actualizarán, cuáles se crearán y cuáles tienen errores. <strong>Nada se guarda todavía.</strong></li>
+  <li>Revisa la lista y pulsa <strong>Aplicar cambios</strong>.</li>
+</ol>
+<table>
+  <tr><th>Columna</th><th>Obligatoria</th><th>Qué escribir</th></tr>
+  <tr><td>nombre</td><td>Sí</td><td>Nombre exacto del producto. Es la llave para encontrarlo y actualizarlo.</td></tr>
+  <tr><td>precio</td><td>Sí</td><td>Precio de venta. Acepta <strong>25</strong>, <strong>25.50</strong> o <strong>$25.50</strong>.</td></tr>
+  <tr><td>categoria</td><td>No</td><td>Tacos, Bebidas, Postres, Ropa, Abarrotes, etc. Si no existe, se puede crear.</td></tr>
+  <tr><td>descripcion</td><td>No</td><td>Ingredientes o detalles del producto.</td></tr>
+  <tr><td>disponible</td><td>No</td><td><strong>si</strong> o <strong>no</strong>. Si se deja vacío, no se cambia.</td></tr>
+</table>
+<div class="note">
+  <strong>Cómo se actualizan los productos.</strong> El sistema busca cada producto por su nombre. Si ya existe, actualiza precio, categoría, descripción y disponibilidad. Si no existe, lo crea como producto nuevo. Si tienes dos productos con el mismo nombre, la fila se marca con error para que los renombres y no se mezclen.
+</div>
+<div class="note">
+  <strong>Recomendación para precios diarios.</strong> Guarda tu archivo con todos tus productos, cambia los precios que necesites y súbelo completo. La vista previa te dirá exactamente qué cambió antes de aplicar. La importación también se puede hacer desde un archivo CSV si tu programa de inventario lo exporta así.
+</div>
+
 <h3>3. Costos por pedido</h3>
 <p><strong>Para vender necesitas tener tu afiliación vigente.</strong> La afiliación se paga por adelantado según el plan que elijas: 1, 3, 6 o 12 meses. El plan anual cuesta ${{ '%.0f'|format(affiliation_fee|float) }} MXN y los planes cortos tienen su precio en <strong>Perfil del negocio → Afiliación</strong>. La afiliación <strong>no es un costo por pedido</strong>: es el requisito para que tu negocio esté activo.</p>
 <p>En cada pedido se aplican estas cuotas:</p>

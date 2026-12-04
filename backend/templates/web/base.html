@@ -627,6 +627,25 @@ async function createMenuItem(restaurantId, name, price, description, categoryId
 async function updateMenuItem(restaurantId, itemId, data) {
   return await apiRequest('PATCH', `/restaurants/${restaurantId}/menu/${itemId}`, data);
 }
+async function importMenuFile(restaurantId, file, dryRun = true, options = {}) {
+  const params = new URLSearchParams({ dry_run: dryRun ? 'true' : 'false' });
+  if (options.createMissing !== undefined) params.set('create_missing', options.createMissing ? 'true' : 'false');
+  if (options.createCategories !== undefined) params.set('create_categories', options.createCategories ? 'true' : 'false');
+  if (options.updateExisting !== undefined) params.set('update_existing', options.updateExisting ? 'true' : 'false');
+  const headers = {};
+  const token = sessionStorage.getItem('token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const form = new FormData();
+  form.append('file', file);
+  const r = await fetch(`${API_BASE}/restaurants/${restaurantId}/menu/import?${params}`, {
+    method: 'POST', headers, body: form,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${r.status}`);
+  }
+  return data;
+}
 async function listRestaurantOrders(restaurantId) {
   return await apiRequest('GET', `/restaurants/${restaurantId}/orders`);
 }

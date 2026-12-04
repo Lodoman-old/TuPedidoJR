@@ -1,10 +1,13 @@
 """Tests for restaurants endpoints: list, detail, create menu item."""
 
+import io
 import uuid
 from datetime import date, timedelta
 
 import pytest
 from httpx import AsyncClient
+from openpyxl import Workbook
+from sqlalchemy import select
 
 from app.core.constants import OrderStatus
 from app.models.delivery_person import DeliveryPerson
@@ -452,3 +455,242 @@ async def test_platform_delivery_fee_is_estimated_not_zero(
     assert resp.status_code == 200
     row = next(r for r in resp.json() if r["id"] == str(rid))
     assert float(row["estimated_delivery_fee"]) == 25.0
+
+
+def _menu_csv(rows: list[list[str]], delimiter: str = ",") -> bytes:
+    lines = [delimiter.join(row) for row in rows]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def _menu_xlsx(rows: list[list[object]]) -> bytes:
+    workbook = Workbook()
+    sheet = workbook.active
+    for row in rows:
+        sheet.append(row)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+class TestMenuImport:
+    async def test_preview_then_apply_updates_and_creates(
+        self, client: AsyncClient, seeded_restaurant, owner_token, db_session,
+    ):
+        data = _menu_csv([
+            ["nombre", "precio", "categoria", "descripcion", "disponible"],
+            ["Taco al Pastor", "30.00", "Tacos", "Con piña", "si"],
+            ["Quesadilla", "$45.50", "Bebidas", "Queso extra", "si"],
+            ["Sin precio", "", "Tacos", "", "si"],
+        ])
+        headers = {"Authorization": f"Bearer {owner_token}"}
+        url = f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import"
+
+        preview = await client.post(
+            url, params={"dry_run": "true"},
+            files={"file": ("menu.csv", data, "text/csv")}, headers=headers,
+        )
+        assert preview.status_code == 200, preview.text
+        body = preview.json()
+        assert body["applied"] is False
+        assert body["summary"]["update"] == 1
+        assert body["summary"]["create"] == 1
+        assert body["summary"]["error"] == 1
+        assert body["categories_to_create"] == ["Bebidas"]
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        item = next(i for i in detail.json()["menu"] if i["name"] == "Taco al Pastor")
+        assert float(item["price"]) == 25.0
+
+        applied = await client.post(
+            url, params={"dry_run": "false"},
+            files={"file": ("menu.csv", data, "text/csv")}, headers=headers,
+        )
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["applied"] is True
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        menu = {item["name"]: item for item in detail.json()["menu"]}
+        assert float(menu["Taco al Pastor"]["price"]) == 30.0
+        assert menu["Taco al Pastor"]["description"] == "Con piña"
+        assert float(menu["Quesadilla"]["price"]) == 45.5
+        assert menu["Quesadilla"]["category_id"] is not None
+        assert "Bebidas" in {c["name"] for c in detail.json()["categories"]}
+        assert "Sin precio" not in menu
+
+    async def test_preview_is_not_persisted(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["nombre", "precio"],
+            ["Taco al Pastor", "99.00"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "true"},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["summary"]["update"] == 1
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        item = next(i for i in detail.json()["menu"] if i["name"] == "Taco al Pastor")
+        assert float(item["price"]) == 25.0
+
+    async def test_xlsx_import(self, client: AsyncClient, seeded_restaurant, owner_token):
+        data = _menu_xlsx([
+            ["nombre", "precio", "categoria", "disponible"],
+            ["Taco al Pastor", 35, "Tacos", "no"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "false"},
+            files={
+                "file": (
+                    "menu.xlsx", data,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["summary"]["update"] == 1
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        item = next(i for i in detail.json()["menu"] if i["name"] == "Taco al Pastor")
+        assert float(item["price"]) == 35.0
+        assert item["is_available"] is False
+
+    async def test_update_existing_can_be_disabled(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["nombre", "precio"],
+            ["Taco al Pastor", "99.00"],
+            ["Producto nuevo", "10.00"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "false", "update_existing": "false"},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["summary"]["skipped"] == 1
+        assert resp.json()["summary"]["create"] == 1
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        menu = {item["name"]: item for item in detail.json()["menu"]}
+        assert float(menu["Taco al Pastor"]["price"]) == 25.0
+        assert float(menu["Producto nuevo"]["price"]) == 10.0
+
+    async def test_import_requires_manager_permission(
+        self, client: AsyncClient, seeded_restaurant, other_token,
+    ):
+        data = _menu_csv([
+            ["nombre", "precio"],
+            ["Taco al Pastor", "99.00"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "true"},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {other_token}"},
+        )
+        assert resp.status_code == 403
+
+    async def test_invalid_files_return_clear_errors(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        headers = {"Authorization": f"Bearer {owner_token}"}
+        url = f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import"
+
+        no_price = _menu_csv([["nombre", "categoria"], ["Taco", "Tacos"]])
+        resp = await client.post(
+            url, params={"dry_run": "true"},
+            files={"file": ("menu.csv", no_price, "text/csv")}, headers=headers,
+        )
+        assert resp.status_code == 400
+        assert "precio" in resp.json()["detail"].lower()
+
+        resp = await client.post(
+            url, params={"dry_run": "true"},
+            files={"file": ("menu.xls", b"old", "application/vnd.ms-excel")},
+            headers=headers,
+        )
+        assert resp.status_code == 400
+        assert ".xlsx" in resp.json()["detail"]
+
+        resp = await client.post(
+            url, params={"dry_run": "true"},
+            files={"file": ("menu.csv", b"", "text/csv")}, headers=headers,
+        )
+        assert resp.status_code == 400
+
+    async def test_duplicate_existing_names_are_reported(
+        self, client: AsyncClient, seeded_restaurant, owner_token, db_session,
+    ):
+        db_session.add(MenuItem(
+            restaurant_id=seeded_restaurant.id,
+            name="taco al pastor",
+            price=20,
+            is_available=True,
+        ))
+        await db_session.commit()
+
+        data = _menu_csv([
+            ["nombre", "precio"],
+            ["Taco al Pastor", "40.00"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "true"},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["summary"]["error"] == 1
+        assert "2 productos" in resp.json()["details"][0]["message"]
+
+    async def test_repeated_names_inside_file_are_reported(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["nombre", "precio"],
+            ["Producto repetido", "10.00"],
+            ["producto  repetido", "20.00"],
+        ])
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "true"},
+            files={"file": ("menu.csv", data, "text/csv")},
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["summary"]["error"] == 2
+        assert all("se repite" in item["message"] for item in body["details"])
+
+    async def test_export_current_menu_as_csv(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        resp = await client.get(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/export",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.headers["content-type"].startswith("text/csv")
+        text = resp.content.decode("utf-8-sig")
+        lines = text.strip().splitlines()
+        assert lines[0] == "nombre,precio,categoria,descripcion,disponible"
+        assert any("Taco al Pastor" in line for line in lines[1:])
+        assert any("Tacos" in line for line in lines[1:])
+
+    async def test_export_requires_manager_permission(
+        self, client: AsyncClient, seeded_restaurant, other_token,
+    ):
+        resp = await client.get(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/export",
+            headers={"Authorization": f"Bearer {other_token}"},
+        )
+        assert resp.status_code == 403

@@ -1869,6 +1869,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       const isPublic = publicPaths.some(p => window.location.pathname.startsWith(p))
         || window.location.pathname === '/web/restaurants'
         || window.location.pathname === '/web/hoteles'
+        || window.location.pathname.startsWith('/web/hoteles/')
         || /^\/web\/restaurants\/[0-9a-fA-F-]{36}\/?$/.test(window.location.pathname)
         || /^\/web\/hoteles\/[0-9a-fA-F-]{36}\/?$/.test(window.location.pathname);
       if (!token && !isPublic) {

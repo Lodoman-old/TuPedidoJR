@@ -10,7 +10,7 @@ from uuid import UUID
 import segno
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
-from sqlalchemy import and_, or_, select, text, update
+from sqlalchemy import and_, or_, select, text, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,6 +20,7 @@ from app.db.session import get_db
 from app.models.menu_category import MenuCategory
 from app.models.menu_item import MenuItem
 from app.models.menu_option import MenuOption, MenuOptionGroup
+from app.models.order_item import OrderItem
 from app.models.restaurant import Restaurant
 from app.models.restaurant_payout import RestaurantPayout
 from app.models.user import User
@@ -27,7 +28,7 @@ from app.models.order import Order
 from app.schemas.common import GeoPoint, PaginationParams
 from app.schemas.restaurant import (CategoryCreate, EarningsOrderItem, EarningsOut, MenuCategoryOut,
                                     MenuItemCreate, MenuItemOut, MenuItemAvailabilityUpdate,
-                                    MenuItemUpdate,
+                                    MenuItemUpdate, MenuItemsBulkDelete,
                                     MenuItemOptionsUpdate, MenuOptionGroupOut,
                                     RestaurantListItem, RestaurantOut,
                                     RestaurantPayoutOut, RestaurantLocationUpdate,
@@ -818,6 +819,7 @@ async def import_menu_file(
     create_missing: bool = True,
     create_categories: bool = True,
     update_existing: bool = True,
+    skip_zero_price: bool = True,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -855,6 +857,7 @@ async def import_menu_file(
                 create_missing=create_missing,
                 create_categories=create_categories,
                 update_existing=update_existing,
+                skip_zero_price=skip_zero_price,
                 mapping=mapping_data,
             )
             return preview
@@ -867,6 +870,7 @@ async def import_menu_file(
             create_missing=create_missing,
             create_categories=create_categories,
             update_existing=update_existing,
+            skip_zero_price=skip_zero_price,
             mapping=mapping_data,
         )
         if mapping_data and save_mapping:
@@ -892,6 +896,95 @@ async def import_menu_file(
     )
     await db.commit()
     return applied
+
+
+@router.delete("/{restaurant_id}/menu/{item_id}", status_code=204)
+async def delete_menu_item(
+    restaurant_id: str,
+    item_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    try:
+        item_uuid = UUID(item_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Producto no encontrado") from None
+    item = await db.scalar(
+        select(MenuItem).where(
+            MenuItem.id == item_uuid,
+            MenuItem.restaurant_id == restaurant.id,
+        )
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+
+    name = item.name
+    image_url = item.image_url
+    await db.execute(
+        update(OrderItem)
+        .where(OrderItem.menu_item_id == item.id)
+        .values(menu_item_id=None)
+    )
+    await log_action(
+        db, current_user.id, "menu.item.delete", "restaurant", restaurant.id,
+        {"name": name},
+    )
+    await db.delete(item)
+    await db.commit()
+    await delete_upload(image_url, db=db)
+    return Response(status_code=204)
+
+
+@router.post("/{restaurant_id}/menu/bulk-delete")
+async def bulk_delete_menu_items(
+    restaurant_id: str,
+    body: MenuItemsBulkDelete,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
+    restaurant = result.scalar_one_or_none()
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+
+    item_ids = list({item_id for item_id in body.item_ids})
+    items = (
+        await db.execute(
+            select(MenuItem).where(
+                MenuItem.restaurant_id == restaurant.id,
+                MenuItem.id.in_(item_ids),
+            )
+        )
+    ).scalars().all()
+    if not items:
+        return {"deleted": 0}
+
+    ids = [item.id for item in items]
+    images = [item.image_url for item in items]
+    names = [item.name for item in items]
+    await db.execute(
+        update(OrderItem)
+        .where(OrderItem.menu_item_id.in_(ids))
+        .values(menu_item_id=None)
+    )
+    await db.execute(delete(MenuItem).where(MenuItem.id.in_(ids)))
+    await log_action(
+        db, current_user.id, "menu.item.bulk_delete", "restaurant", restaurant.id,
+        {"count": len(items), "names": names[:20]},
+    )
+    await db.commit()
+    for image_url in images:
+        await delete_upload(image_url, db=db)
+    return {"deleted": len(items)}
 
 
 @router.post("/{restaurant_id}/logo")

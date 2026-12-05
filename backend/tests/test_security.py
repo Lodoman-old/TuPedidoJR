@@ -73,6 +73,8 @@ class TestPathDetection:
             "/../../etc/passwd",
             "/index.php?x=union select 1",
             "/search?q=<script>alert(1)</script>",
+            "/static/../etc/passwd",
+            "/static/%2e%2e/etc/passwd",
         ]
         for path in paths:
             assert is_suspicious_path(path), path
@@ -84,6 +86,9 @@ class TestPathDetection:
             "/api/v1/restaurants",
             "/r/mi-negocio",
             "/api/v1/orders",
+            "/static/vendor/bootstrap/bootstrap.min.css",
+            "/static/vendor/leaflet/leaflet.js",
+            "/static/web/css/style.css",
         ]
         for path in paths:
             assert not is_suspicious_path(path), path
@@ -127,6 +132,19 @@ class TestAutoBlock:
     async def test_normal_navigation_is_not_blocked(self, client: AsyncClient):
         resp = await client.get("/web/inicio")
         assert resp.status_code == 200
+
+    async def test_static_vendor_assets_do_not_block_ip(self, client: AsyncClient):
+        ip = "198.51.100.44"
+        paths = [
+            "/static/vendor/bootstrap/bootstrap.min.css",
+            "/static/vendor/bootstrap-icons/bootstrap-icons.min.css",
+            "/static/vendor/leaflet/leaflet.js",
+            "/static/web/css/style.css",
+        ]
+        for path in paths:
+            resp = await client.get(path, headers=_from_ip(ip))
+            assert resp.status_code != 403, path
+            assert not security_guard.is_blocked(ip), path
 
 
 class TestWebSocketGuard:

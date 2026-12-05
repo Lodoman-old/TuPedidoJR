@@ -59,6 +59,8 @@
   let commissionRate = 0;
   let scheduleState = [];
   let pendingItemId = null;
+  let selectedMenuIds = new Set();
+  let visibleMenuIds = [];
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -159,6 +161,10 @@
              <i class="bi bi-sliders"></i><span class="d-none d-sm-inline ms-1">Opciones</span>
            </button>
            ${availabilityButton}
+           <button type="button" class="btn btn-sm btn-outline-danger item-delete-btn"
+                   data-id="${item.id}" data-name="${esc(item.name)}" title="Eliminar producto">
+             <i class="bi bi-trash"></i>
+           </button>
          </div>`
       : (staffReadOnly
           ? (item.is_available ? '' : '<span class="badge bg-secondary">Agotado</span>')
@@ -172,6 +178,9 @@
 
     return `<div class="menu-item d-flex justify-content-between align-items-center gap-2">
       <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+        ${isOwner ? `<input type="checkbox" class="form-check-input item-select-check flex-shrink-0"
+              data-id="${item.id}" ${selectedMenuIds.has(String(item.id)) ? 'checked' : ''}
+              aria-label="Seleccionar ${esc(item.name)}">` : ''}
         ${image}
         <div class="min-w-0">
           <strong>${esc(item.name)}</strong>
@@ -292,6 +301,8 @@
   }
 
   async function loadMenu() {
+    selectedMenuIds.clear();
+    visibleMenuIds = [];
     const header = document.getElementById('restaurantHeader');
     const container = document.getElementById('menuContainer');
     const loading = document.getElementById('menuLoading');
@@ -488,6 +499,11 @@
             <span class="input-group-text"><i class="bi bi-search"></i></span>
             <input type="search" id="menuSearch" class="form-control" placeholder="Buscar platillo o producto..." autocomplete="off">
           </div>
+          ${isOwner ? `<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="menuSelectAllBtn">Seleccionar todos</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" id="menuBulkDeleteBtn" disabled>Eliminar seleccionados</button>
+            <span class="small text-muted" id="menuSelectedCount"></span>
+          </div>` : ''}
         </div>
         <div id="menuSections"></div>`;
       const searchInput = document.getElementById('menuSearch');
@@ -502,6 +518,7 @@
           return [item.name, item.description, cats[item.category_id]]
             .some(value => normalizeMenuSearch(value).includes(term));
         });
+        visibleMenuIds = filtered.map(item => String(item.id));
         const categorized = {};
         filtered.forEach(item => {
           const key = item.category_id || 'sin-categoria';
@@ -527,6 +544,7 @@
         attachImageLightbox(container);
         attachAvailabilityEvents(container);
         attachCustomizeEvents(container);
+        attachBulkEvents(container);
       };
       searchInput.addEventListener('input', renderSections);
       renderSections();
@@ -783,6 +801,94 @@
     container.querySelectorAll('.item-edit-btn').forEach(btn => {
       btn.addEventListener('click', () => showEditItem(btn.dataset.id));
     });
+    container.querySelectorAll('.item-delete-btn').forEach(btn => {
+      btn.addEventListener('click', () => showDeleteMenuItem(btn.dataset.id, btn.dataset.name));
+    });
+  }
+
+  function updateMenuSelection() {
+    const count = selectedMenuIds.size;
+    const bulkBtn = document.getElementById('menuBulkDeleteBtn');
+    const countLabel = document.getElementById('menuSelectedCount');
+    const allBtn = document.getElementById('menuSelectAllBtn');
+    if (bulkBtn) bulkBtn.disabled = count === 0;
+    if (countLabel) countLabel.textContent = count ? `${count} seleccionado(s)` : '';
+    if (allBtn) {
+      const allSelected = visibleMenuIds.length > 0
+        && visibleMenuIds.every(id => selectedMenuIds.has(id));
+      allBtn.textContent = allSelected ? 'Quitar selección' : 'Seleccionar todos';
+    }
+  }
+
+  function attachBulkEvents(container) {
+    container.querySelectorAll('.item-select-check').forEach(check => {
+      check.addEventListener('change', () => {
+        const id = String(check.dataset.id);
+        if (check.checked) selectedMenuIds.add(id);
+        else selectedMenuIds.delete(id);
+        updateMenuSelection();
+      });
+    });
+
+    const selectAllBtn = document.getElementById('menuSelectAllBtn');
+    if (selectAllBtn && !selectAllBtn.dataset.bound) {
+      selectAllBtn.dataset.bound = '1';
+      selectAllBtn.addEventListener('click', () => {
+        const allSelected = visibleMenuIds.length > 0
+          && visibleMenuIds.every(id => selectedMenuIds.has(id));
+        visibleMenuIds.forEach(id => {
+          if (allSelected) selectedMenuIds.delete(id);
+          else selectedMenuIds.add(id);
+        });
+        document.querySelectorAll('.item-select-check').forEach(check => {
+          check.checked = selectedMenuIds.has(String(check.dataset.id));
+        });
+        updateMenuSelection();
+      });
+    }
+
+    const bulkBtn = document.getElementById('menuBulkDeleteBtn');
+    if (bulkBtn && !bulkBtn.dataset.bound) {
+      bulkBtn.dataset.bound = '1';
+      bulkBtn.addEventListener('click', showBulkDeleteMenuConfirm);
+    }
+    updateMenuSelection();
+  }
+
+  function showDeleteMenuItem(itemId, name) {
+    const modal = openFormModal({
+      title: 'Eliminar producto',
+      body: `
+        <p class="mb-2">¿Eliminar <strong>${esc(name)}</strong> del menú?</p>
+        <p class="small text-muted mb-0">Los pedidos anteriores se conservan. Esta acción no se puede deshacer.</p>`,
+      saveLabel: 'Eliminar',
+      onSave: async () => {
+        await deleteMenuItem(RID, itemId);
+        selectedMenuIds.delete(String(itemId));
+        showToast('Producto eliminado');
+        loadMenu();
+      },
+    });
+    modal.el.querySelector('#formSaveBtn').className = 'btn btn-danger';
+  }
+
+  function showBulkDeleteMenuConfirm() {
+    const ids = [...selectedMenuIds];
+    if (!ids.length) return;
+    const modal = openFormModal({
+      title: 'Eliminar productos seleccionados',
+      body: `
+        <p class="mb-2">¿Eliminar <strong>${ids.length}</strong> producto(s) del menú?</p>
+        <p class="small text-muted mb-0">Los pedidos anteriores se conservan. Esta acción no se puede deshacer.</p>`,
+      saveLabel: `Eliminar ${ids.length}`,
+      onSave: async () => {
+        const result = await bulkDeleteMenuItems(RID, ids);
+        selectedMenuIds.clear();
+        showToast(`${result.deleted || 0} producto(s) eliminados`);
+        loadMenu();
+      },
+    });
+    modal.el.querySelector('#formSaveBtn').className = 'btn btn-danger';
   }
 
   async function handleLogoUpload(event) {
@@ -1260,7 +1366,7 @@
             </div>
             <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
               <input type="file" id="menuImportFile" class="form-control" style="max-width:360px"
-                     accept=".xlsx,.xlsm,.csv">
+                     accept=".xlsx,.xlsm,.xls,.csv">
               <button type="button" class="btn btn-outline-secondary btn-sm" onclick="downloadMenuTemplate()">
                 <i class="bi bi-download"></i> Descargar plantilla
               </button>
@@ -1280,6 +1386,10 @@
               <div class="form-check form-check-inline">
                 <input class="form-check-input" type="checkbox" id="impUpdateExisting" checked>
                 <label class="form-check-label" for="impUpdateExisting">Actualizar productos existentes</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="impSkipZeroPrice" checked>
+                <label class="form-check-label" for="impSkipZeroPrice">Omitir precios en 0</label>
               </div>
               <div class="form-check form-check-inline">
                 <input class="form-check-input" type="checkbox" id="impSaveMapping" checked>
@@ -1310,6 +1420,7 @@
         createMissing: el.querySelector('#impCreateMissing').checked,
         createCategories: el.querySelector('#impCreateCategories').checked,
         updateExisting: el.querySelector('#impUpdateExisting').checked,
+        skipZeroPrice: el.querySelector('#impSkipZeroPrice').checked,
         saveMapping: el.querySelector('#impSaveMapping').checked,
       };
     }
@@ -1510,7 +1621,7 @@
     }
 
     fileInput.addEventListener('change', loadFile);
-    ['impCreateMissing', 'impCreateCategories', 'impUpdateExisting', 'impSaveMapping'].forEach(id => {
+    ['impCreateMissing', 'impCreateCategories', 'impUpdateExisting', 'impSkipZeroPrice', 'impSaveMapping'].forEach(id => {
       el.querySelector(`#${id}`)?.addEventListener('change', invalidatePreview);
     });
 

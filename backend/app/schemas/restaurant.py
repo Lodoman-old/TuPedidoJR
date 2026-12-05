@@ -112,6 +112,10 @@ class MenuItemUpdate(BaseModel):
     is_available: bool | None = None
 
 
+class MenuItemsBulkDelete(BaseModel):
+    item_ids: list[UUID] = Field(..., min_length=1, max_length=500)
+
+
 class CategoryCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
 

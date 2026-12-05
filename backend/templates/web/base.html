@@ -634,11 +634,18 @@ async function createMenuItem(restaurantId, name, price, description, categoryId
 async function updateMenuItem(restaurantId, itemId, data) {
   return await apiRequest('PATCH', `/restaurants/${restaurantId}/menu/${itemId}`, data);
 }
+async function deleteMenuItem(restaurantId, itemId) {
+  return await apiRequest('DELETE', `/restaurants/${restaurantId}/menu/${itemId}`);
+}
+async function bulkDeleteMenuItems(restaurantId, itemIds) {
+  return await apiRequest('POST', `/restaurants/${restaurantId}/menu/bulk-delete`, { item_ids: itemIds });
+}
 async function importMenuFile(restaurantId, file, dryRun = true, options = {}, mapping = null) {
   const params = new URLSearchParams({ dry_run: dryRun ? 'true' : 'false' });
   if (options.createMissing !== undefined) params.set('create_missing', options.createMissing ? 'true' : 'false');
   if (options.createCategories !== undefined) params.set('create_categories', options.createCategories ? 'true' : 'false');
   if (options.updateExisting !== undefined) params.set('update_existing', options.updateExisting ? 'true' : 'false');
+  if (options.skipZeroPrice !== undefined) params.set('skip_zero_price', options.skipZeroPrice ? 'true' : 'false');
   if (options.saveMapping !== undefined) params.set('save_mapping', options.saveMapping ? 'true' : 'false');
   const headers = {};
   const token = sessionStorage.getItem('token');

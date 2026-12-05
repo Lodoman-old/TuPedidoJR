@@ -10,6 +10,7 @@ cambiara antes de aplicar nada.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -18,7 +19,6 @@ import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
-
 from openpyxl import load_workbook
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,7 +35,7 @@ INSPECT_SCAN_ROWS = 30
 INSPECT_MAX_COLUMNS = 60
 INSPECT_MAX_SHEETS = 10
 
-SUPPORTED_EXTENSIONS = (".xlsx", ".xlsm", ".csv", ".txt")
+SUPPORTED_EXTENSIONS = (".xlsx", ".xlsm", ".xls", ".csv", ".txt")
 
 FIELD_LABELS = {
     "name": "producto",
@@ -189,14 +189,46 @@ def _validate_file(file_name: str, data: bytes) -> str:
         raise MenuImportError("El archivo esta vacio.")
     if len(data) > MAX_FILE_BYTES:
         raise MenuImportError("El archivo supera el limite de 5 MB.")
-    if lower.endswith(".xls"):
-        raise MenuImportError(
-            "El formato .xls antiguo no esta soportado. "
-            "Guarda el archivo como .xlsx o .csv."
-        )
     if not lower.endswith(SUPPORTED_EXTENSIONS):
-        raise MenuImportError("Sube un archivo .xlsx, .xlsm o .csv.")
+        raise MenuImportError("Sube un archivo .xlsx, .xls, .xlsm o .csv.")
     return lower
+
+
+def _load_xls(data: bytes):
+    try:
+        import xlrd
+    except ImportError as exc:
+        raise MenuImportError(
+            "El servidor no tiene instalado el soporte para archivos .xls."
+        ) from exc
+    try:
+        return xlrd.open_workbook(file_contents=data)
+    except Exception as exc:
+        raise MenuImportError(
+            "No se pudo leer el archivo .xls. Verifica que no este danado."
+        ) from exc
+
+
+def _read_xls(data: bytes, sheet_name: str | None = None) -> list[list[object]]:
+    workbook = _load_xls(data)
+    try:
+        if sheet_name:
+            names = workbook.sheet_names()
+            if sheet_name not in names:
+                raise MenuImportError(f"No existe la hoja '{sheet_name}' en el archivo.")
+            sheet = workbook.sheet_by_name(sheet_name)
+        else:
+            sheet = workbook.sheet_by_index(0)
+
+        rows: list[list[object]] = []
+        for row_index in range(min(sheet.nrows, MAX_ROWS + 30)):
+            rows.append([
+                sheet.cell_value(row_index, column)
+                for column in range(sheet.ncols)
+            ])
+        return rows
+    finally:
+        workbook.release_resources()
 
 
 def _load_xlsx(data: bytes):
@@ -381,6 +413,29 @@ def inspect_import_file(file_name: str, data: bytes) -> dict:
             truncated = len(worksheet_names) > INSPECT_MAX_SHEETS
         finally:
             workbook.close()
+    elif lower.endswith(".xls"):
+        workbook = _load_xls(data)
+        try:
+            worksheet_names = workbook.sheet_names()
+            names = worksheet_names[:INSPECT_MAX_SHEETS]
+            sheets = []
+            for sheet_name in names:
+                sheet = workbook.sheet_by_name(sheet_name)
+                rows = [
+                    [
+                        sheet.cell_value(row_index, column)
+                        for column in range(min(sheet.ncols, INSPECT_MAX_COLUMNS))
+                    ]
+                    for row_index in range(min(sheet.nrows, INSPECT_SCAN_ROWS))
+                ]
+                sheets.append(_sheet_info(
+                    sheet_name,
+                    rows,
+                    total_rows=sheet.nrows,
+                ))
+            truncated = len(worksheet_names) > INSPECT_MAX_SHEETS
+        finally:
+            workbook.release_resources()
     else:
         rows = _read_csv(data)
         sheets = [_sheet_info("CSV", rows)]
@@ -477,6 +532,8 @@ def parse_import_file(
 
     if lower.endswith((".xlsx", ".xlsm")):
         rows = _read_xlsx(data, normalized["sheet"] if normalized else None)
+    elif lower.endswith(".xls"):
+        rows = _read_xls(data, normalized["sheet"] if normalized else None)
     else:
         rows = _read_csv(data)
     if not rows:
@@ -603,6 +660,7 @@ def _analyze(
     create_missing: bool,
     create_categories: bool,
     update_existing: bool,
+    skip_zero_price: bool,
 ) -> tuple[list[PlanRow], dict[str, str]]:
     items_by_name, categories_by_name = _build_catalog(items, categories)
     pending_categories: dict[str, str] = {}
@@ -637,6 +695,20 @@ def _analyze(
                 message=(
                     f"Hay {len(matches)} productos con este nombre en tu menu. "
                     "Renombra el producto para poder actualizarlo."
+                ),
+            ))
+            continue
+
+        if skip_zero_price and row.price is not None and row.price == 0:
+            item = matches[0] if len(matches) == 1 else None
+            plan.append(PlanRow(
+                row=row,
+                action="skipped",
+                item=item,
+                message=(
+                    "Precio en 0: se mantiene el precio actual"
+                    if item is not None
+                    else "Precio en 0: no se crea el producto"
                 ),
             ))
             continue
@@ -831,10 +903,11 @@ async def preview_import(
     create_missing: bool = True,
     create_categories: bool = True,
     update_existing: bool = True,
+    skip_zero_price: bool = True,
     mapping: dict | None = None,
 ) -> dict:
     """Valida el archivo y regresa que se crearia, actualizaria o fallaria."""
-    parsed = parse_import_file(file_name, data, mapping)
+    parsed = await asyncio.to_thread(parse_import_file, file_name, data, mapping)
     items, categories = await _load_catalog(db, restaurant_id)
     plan, pending_categories = _analyze(
         parsed,
@@ -843,6 +916,7 @@ async def preview_import(
         create_missing=create_missing,
         create_categories=create_categories,
         update_existing=update_existing,
+        skip_zero_price=skip_zero_price,
     )
     return _result(parsed, plan, pending_categories, applied=False)
 
@@ -856,10 +930,11 @@ async def apply_import(
     create_missing: bool = True,
     create_categories: bool = True,
     update_existing: bool = True,
+    skip_zero_price: bool = True,
     mapping: dict | None = None,
 ) -> dict:
     """Aplica los cambios validos del archivo en una sola transaccion."""
-    parsed = parse_import_file(file_name, data, mapping)
+    parsed = await asyncio.to_thread(parse_import_file, file_name, data, mapping)
     items, categories = await _load_catalog(db, restaurant_id)
     plan, pending_categories = _analyze(
         parsed,
@@ -868,6 +943,7 @@ async def apply_import(
         create_missing=create_missing,
         create_categories=create_categories,
         update_existing=update_existing,
+        skip_zero_price=skip_zero_price,
     )
 
     categories_by_name = {

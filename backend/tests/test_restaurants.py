@@ -6,6 +6,7 @@ import uuid
 from datetime import date, timedelta
 
 import pytest
+import xlwt
 from httpx import AsyncClient
 from openpyxl import Workbook
 from sqlalchemy import select
@@ -473,6 +474,17 @@ def _menu_xlsx(rows: list[list[object]]) -> bytes:
     return buffer.getvalue()
 
 
+def _menu_xls(rows: list[list[object]], sheet_name: str = "Reporte") -> bytes:
+    workbook = xlwt.Workbook()
+    sheet = workbook.add_sheet(sheet_name)
+    for row_index, row in enumerate(rows):
+        for column_index, value in enumerate(row):
+            sheet.write(row_index, column_index, value)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
 class TestMenuImport:
     async def test_preview_then_apply_updates_and_creates(
         self, client: AsyncClient, seeded_restaurant, owner_token, db_session,
@@ -620,7 +632,7 @@ class TestMenuImport:
             headers=headers,
         )
         assert resp.status_code == 400
-        assert ".xlsx" in resp.json()["detail"]
+        assert ".xls" in resp.json()["detail"]
 
         resp = await client.post(
             url, params={"dry_run": "true"},
@@ -848,3 +860,154 @@ class TestMenuImport:
         assert suggested["header_row"] == 2
         assert suggested["data_start_row"] == 3
         assert suggested["columns"] == {}
+
+    async def test_xls_import_and_inspect(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_xls([
+            ["nombre", "precio", "categoria"],
+            ["Taco al Pastor", 32.5, "Tacos"],
+        ], sheet_name="Catalogo")
+        headers = {"Authorization": f"Bearer {owner_token}"}
+
+        inspected = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import/inspect",
+            files={"file": ("reporte.xls", data, "application/vnd.ms-excel")},
+            headers=headers,
+        )
+        assert inspected.status_code == 200, inspected.text
+        sheet = inspected.json()["sheets"][0]
+        assert sheet["name"] == "Catalogo"
+        assert sheet["rows"][1][0] == "Taco al Pastor"
+
+        applied = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import",
+            params={"dry_run": "false"},
+            files={"file": ("reporte.xls", data, "application/vnd.ms-excel")},
+            headers=headers,
+        )
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["summary"]["update"] == 1
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        item = next(i for i in detail.json()["menu"] if i["name"] == "Taco al Pastor")
+        assert float(item["price"]) == 32.5
+
+    async def test_zero_prices_are_skipped_by_default(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        data = _menu_csv([
+            ["nombre", "precio"],
+            ["Taco al Pastor", "0.00"],
+            ["Producto gratis", "0"],
+        ])
+        headers = {"Authorization": f"Bearer {owner_token}"}
+        url = f"/api/v1/restaurants/{seeded_restaurant.id}/menu/import"
+
+        preview = await client.post(
+            url, params={"dry_run": "true"},
+            files={"file": ("menu.csv", data, "text/csv")}, headers=headers,
+        )
+        assert preview.status_code == 200
+        assert preview.json()["summary"]["skipped"] == 2
+        assert preview.json()["summary"]["update"] == 0
+        assert preview.json()["summary"]["create"] == 0
+
+        applied = await client.post(
+            url, params={"dry_run": "false"},
+            files={"file": ("menu.csv", data, "text/csv")}, headers=headers,
+        )
+        assert applied.status_code == 200
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        menu = {item["name"]: item for item in detail.json()["menu"]}
+        assert float(menu["Taco al Pastor"]["price"]) == 25.0
+        assert "Producto gratis" not in menu
+
+        with_zero = await client.post(
+            url, params={"dry_run": "true", "skip_zero_price": "false"},
+            files={"file": ("menu.csv", data, "text/csv")}, headers=headers,
+        )
+        assert with_zero.status_code == 200
+        assert with_zero.json()["summary"]["update"] == 1
+        assert with_zero.json()["summary"]["create"] == 1
+
+    async def test_delete_menu_item_preserves_order_history(
+        self, client: AsyncClient, seeded_restaurant, owner_token, db_session,
+    ):
+        from app.core.security import decode_access_token
+
+        owner_id = decode_access_token(owner_token)["sub"]
+        item = await db_session.scalar(
+            select(MenuItem).where(MenuItem.restaurant_id == seeded_restaurant.id)
+        )
+        order = Order(
+            user_id=owner_id,
+            restaurant_id=seeded_restaurant.id,
+            status="delivered",
+            subtotal=25,
+            delivery_fee=0,
+            total=25,
+            delivery_address="Calle Test 1",
+            delivery_location="SRID=4326;POINT(-99.13 19.43)",
+            payment_method="cash",
+            payment_status="paid",
+        )
+        db_session.add(order)
+        await db_session.flush()
+        order_item = OrderItem(
+            order_id=order.id,
+            menu_item_id=item.id,
+            name=item.name,
+            quantity=1,
+            unit_price=25,
+            subtotal=25,
+        )
+        db_session.add(order_item)
+        await db_session.commit()
+
+        resp = await client.delete(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/{item.id}",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert resp.status_code == 204
+
+        await db_session.refresh(order_item)
+        assert order_item.menu_item_id is None
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        assert detail.json()["menu"] == []
+
+    async def test_bulk_delete_menu_items(
+        self, client: AsyncClient, seeded_restaurant, owner_token,
+    ):
+        headers = {"Authorization": f"Bearer {owner_token}"}
+        created_ids = []
+        for name in ("Producto A", "Producto B"):
+            created = await client.post(
+                f"/api/v1/restaurants/{seeded_restaurant.id}/menu",
+                json={"name": name, "price": 10},
+                headers=headers,
+            )
+            assert created.status_code == 201
+            created_ids.append(created.json()["id"])
+
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/bulk-delete",
+            json={"item_ids": created_ids},
+            headers=headers,
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["deleted"] == 2
+
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        names = {item["name"] for item in detail.json()["menu"]}
+        assert names == {"Taco al Pastor"}
+
+    async def test_bulk_delete_requires_manager_permission(
+        self, client: AsyncClient, seeded_restaurant, other_token,
+    ):
+        resp = await client.post(
+            f"/api/v1/restaurants/{seeded_restaurant.id}/menu/bulk-delete",
+            json={"item_ids": [str(uuid.uuid4())]},
+            headers={"Authorization": f"Bearer {other_token}"},
+        )
+        assert resp.status_code == 403

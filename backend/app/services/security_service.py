@@ -125,6 +125,14 @@ def matches_network(ip: str, network: str) -> bool:
 
 def is_suspicious_path(raw: str) -> bool:
     value = raw or ""
+    lowered = value.lower()
+    # Los archivos estaticos propios viven en /static/vendor/... (Bootstrap,
+    # Leaflet, iconos). No son un intento de escaneo; sin esta excepcion cada
+    # carga del menu bloqueaba la IP del negocio por la palabra "vendor".
+    if lowered.startswith("/static/") and not any(
+        token in lowered for token in ("..", "%2e", "%252e")
+    ):
+        return False
     return bool(SUSPICIOUS_PATHS.search(value) or INJECTION_PATTERNS.search(value))
 
 

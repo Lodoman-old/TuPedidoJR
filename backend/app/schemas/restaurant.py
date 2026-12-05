@@ -280,6 +280,8 @@ class EarningsOut(BaseModel):
     lodging_total_business_fees: Decimal = Decimal("0")
     lodging_total_net: Decimal = Decimal("0")
     lodging_pending_settlement: Decimal = Decimal("0")
+    lodging_credit_pending: Decimal = Decimal("0")
+    lodging_business_debt: Decimal = Decimal("0")
     lodging_bookings: list[EarningsLodgingItem] = []
     orders: list[EarningsOrderItem]
 

@@ -473,6 +473,11 @@ async def web_admin_payouts(request: Request):
     return templates.TemplateResponse(request, "payouts_admin.html")
 
 
+@router.get("/admin/lodging")
+async def web_admin_lodging(request: Request):
+    return templates.TemplateResponse(request, "admin_lodging.html")
+
+
 @router.get("/admin/recargas")
 async def web_admin_recargas(request: Request):
     return templates.TemplateResponse(request, "recargas_admin.html")

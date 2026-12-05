@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<h5 class="mb-3">Reservas de alojamiento</h5>
+<div id="adminLodgingLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+<div id="adminLodgingError" class="alert alert-danger d-none"></div>
+<div id="adminLodgingContent" class="d-none">
+  <div class="row g-2 mb-3" id="adminLodgingTotals"></div>
+  <div class="card p-3">
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead class="table-light"><tr><th>Alojamiento</th><th>Huésped</th><th>Fechas</th><th>Venta</th><th>Cuotas</th><th>Neto</th><th>Pago</th><th>Estado</th><th>Liquidación</th></tr></thead>
+        <tbody id="adminLodgingRows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const money = (value) => money0(value);
+  const statusLabels = {
+    confirmed: 'Confirmada', checked_in: 'En alojamiento', checked_out: 'Finalizada',
+    cancelled: 'Cancelada', no_show: 'No-show', pending: 'Pendiente',
+  };
+
+  async function loadAdminLodging() {
+    const loading = document.getElementById('adminLodgingLoading');
+    const content = document.getElementById('adminLodgingContent');
+    const error = document.getElementById('adminLodgingError');
+    try {
+      const data = await apiRequest('GET', '/admin/lodging/bookings');
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+      const totals = data.totals || {};
+      document.getElementById('adminLodgingTotals').innerHTML = `
+        <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Ventas</div><div class="h5 mb-0">${money(totals.sales)}</div></div></div>
+        <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Cuota cliente</div><div class="h5 mb-0">${money(totals.client_fees)}</div></div></div>
+        <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Cuota negocio</div><div class="h5 mb-0 text-danger">${money(totals.business_fees)}</div></div></div>
+        <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Adeudo / crédito</div><div class="h5 mb-0">${money(totals.credit)} / <span class="text-danger">${money(totals.debt)}</span></div></div></div>`;
+      const rows = data.bookings || [];
+      document.getElementById('adminLodgingRows').innerHTML = rows.length ? rows.map(row => {
+        const start = row.start_at ? new Date(row.start_at).toLocaleDateString('es-MX') : '—';
+        const end = row.end_at ? new Date(row.end_at).toLocaleDateString('es-MX') : '—';
+        return `<tr>
+          <td><strong>${row.restaurant_name}</strong></td>
+          <td>${row.client_name}<div class="small text-muted">${row.client_phone || ''}</div></td>
+          <td class="small">${start} → ${end}</td>
+          <td>${money(row.subtotal)}</td>
+          <td class="small">Cliente ${money(row.client_fee)}<br>Negocio ${money(row.business_fee)}</td>
+          <td>${money(row.net)}</td>
+          <td class="small">${paymentMethodLabel(row.payment_method)} · ${paymentStatusLabel(row.payment_status)}</td>
+          <td><span class="badge bg-secondary">${statusLabels[row.status] || row.status}</span></td>
+          <td class="small">${row.payout_settled ? 'Liquidada' : (Number(row.business_credit) > 0 ? 'Por pagar' : (Number(row.business_debt) > 0 ? 'Por cobrar' : '—'))}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="9" class="text-muted">No hay reservas de alojamiento.</td></tr>';
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.classList.remove('d-none');
+      error.textContent = e.message;
+    }
+  }
+
+  loadAdminLodging();
+</script>
+{% endblock %}

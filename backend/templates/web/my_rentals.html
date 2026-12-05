@@ -111,7 +111,7 @@
         <div class="mt-2">${items}</div>
         ${extras ? `<div class="mt-1">${extras}</div>` : ''}
         <div class="small text-muted mt-2"><i class="bi bi-people"></i> ${guests}${booking.arrival_time ? ` · llegada ${esc(booking.arrival_time)}` : ''}</div>
-        <div class="small text-muted mt-2">${paymentText(booking)}${booking.payment_method ? ` · ${esc(booking.payment_method)}` : ''}</div>
+        <div class="small text-muted mt-2">${paymentText(booking)}${booking.payment_method ? ` · ${esc(paymentMethodLabel(booking.payment_method))}` : ''}</div>
         ${refund}
         <div class="d-flex gap-2 flex-wrap mt-2">
           <a class="btn btn-sm btn-outline-primary" href="/web/hoteles/${booking.restaurant_id}">Ver alojamiento</a>

@@ -32,6 +32,7 @@ class RentalBooking(TimestampMixin, Base):
     children = Column(Integer, default=0, nullable=False)
     payment_method = Column(String(20), default="cash", nullable=False)
     arrival_time = Column(String(10), nullable=True)
+    lodging_payout_settled = Column(Boolean, default=False, nullable=False)
     address = Column(Text, nullable=True)
     location = Column(Geography(geometry_type="POINT", srid=4326), nullable=True)
     status = Column(String(20), default="confirmed", nullable=False, index=True)

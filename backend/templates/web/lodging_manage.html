@@ -8,6 +8,13 @@
   .status-checked_out { background: #6c757d; }
   .status-cancelled { background: #dc3545; }
   .status-no_show { background: #fd7e14; }
+  .lodging-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .lodging-calendar-head { font-size: 11px; text-transform: uppercase; color: #6c757d; text-align: center; padding: 4px 0; }
+  .lodging-calendar-day { min-height: 76px; border: 1px solid #e3e9f0; border-radius: 8px; padding: 4px; background: #fff; }
+  .lodging-calendar-day.outside { background: #f8fafc; color: #adb5bd; }
+  .lodging-calendar-day.today { border-color: #0d6efd; box-shadow: inset 0 0 0 1px #0d6efd; }
+  .lodging-calendar-day .day-number { font-size: 11px; font-weight: 700; color: #6c757d; }
+  .lodging-calendar-pill { display: block; font-size: 10px; line-height: 1.2; padding: 2px 4px; border-radius: 4px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 {% endblock %}
 {% block content %}
@@ -49,6 +56,18 @@
     <div id="lodgingExtras"></div>
   </div>
 
+  <div class="card p-3 mb-4">
+    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+      <h2 class="h6 mb-0">Calendario de ocupación</h2>
+      <div class="ms-auto d-flex align-items-center gap-1">
+        <button class="btn btn-sm btn-outline-secondary" onclick="moveCalendar(-1)"><i class="bi bi-chevron-left"></i></button>
+        <strong id="lodgingCalendarLabel" class="small mx-2"></strong>
+        <button class="btn btn-sm btn-outline-secondary" onclick="moveCalendar(1)"><i class="bi bi-chevron-right"></i></button>
+      </div>
+    </div>
+    <div id="lodgingCalendar"></div>
+  </div>
+
   <div class="card p-3">
     <div class="d-flex align-items-center gap-2 mb-2">
       <h2 class="h6 mb-0">Reservas y bloqueos</h2>
@@ -71,17 +90,13 @@
     confirmed: 'Confirmada', checked_in: 'En alojamiento', checked_out: 'Finalizada',
     cancelled: 'Cancelada', no_show: 'No-show', pending: 'Pendiente', completed: 'Finalizada',
   };
-  const PAYMENT_LABELS = {
-    cash_pending: 'Por cobrar', proof_pending: 'Comprobante pendiente',
-    proof_review: 'Comprobante en revisión', deposit_paid: 'Anticipo pagado',
-    paid: 'Pagado', none: 'Sin pago',
-  };
   const CHARGE_LABELS = { stay: 'Por estancia', night: 'Por noche', guest: 'Por huésped' };
   let property = null;
   let units = [];
   let bookings = [];
   let rates = [];
   let extras = [];
+  let calendarCursor = new Date();
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -149,10 +164,63 @@
       renderRates();
       renderExtras();
       renderBookings();
+      renderCalendar();
       box.innerHTML = '';
     } catch (error) {
       box.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
     }
+  }
+
+  function moveCalendar(delta) {
+    calendarCursor = new Date(
+      calendarCursor.getFullYear(),
+      calendarCursor.getMonth() + delta,
+      1,
+    );
+    renderCalendar();
+  }
+
+  function dateKey(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  function renderCalendar() {
+    const box = document.getElementById('lodgingCalendar');
+    if (!box) return;
+    const year = calendarCursor.getFullYear();
+    const month = calendarCursor.getMonth();
+    const label = new Date(year, month, 1).toLocaleDateString('es-MX', {
+      month: 'long', year: 'numeric',
+    });
+    document.getElementById('lodgingCalendarLabel').textContent = label;
+    const first = new Date(year, month, 1);
+    const offset = (first.getDay() + 6) % 7; // lunes = 0
+    const start = new Date(year, month, 1 - offset);
+    const today = dateKey(new Date());
+    const visible = bookings.filter(row => !['cancelled', 'no_show'].includes(row.status));
+    const heads = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    let html = heads.map(day => `<div class="lodging-calendar-head">${day}</div>`).join('');
+    for (let index = 0; index < 42; index += 1) {
+      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
+      const key = dateKey(date);
+      const outside = date.getMonth() !== month;
+      const entries = visible.filter(row => {
+        const from = dateKey(row.start_at);
+        const to = dateKey(row.end_at);
+        return from <= key && key < to;
+      });
+      const pills = entries.slice(0, 3).map(row => {
+        const label = row.is_block ? 'Bloqueo' : row.client_name;
+        const cls = row.is_block ? 'bg-dark text-white' : 'bg-primary text-white';
+        return `<span class="lodging-calendar-pill ${cls}" title="${esc(label)}">${esc(label)}</span>`;
+      }).join('');
+      const more = entries.length > 3 ? `<span class="lodging-calendar-pill bg-light text-dark border">+${entries.length - 3} más</span>` : '';
+      html += `<div class="lodging-calendar-day ${outside ? 'outside' : ''} ${key === today ? 'today' : ''}">
+        <div class="day-number">${date.getDate()}</div>${pills}${more}
+      </div>`;
+    }
+    box.innerHTML = `<div class="lodging-calendar">${html}</div>`;
   }
 
   function renderStats() {
@@ -498,7 +566,7 @@
         <td>${booking.is_block ? '<span class="badge bg-dark">Bloqueo</span>' : `<strong>${esc(booking.client_name)}</strong><div class="small text-muted">${esc(booking.client_phone || '')}</div>`}</td>
         <td class="small">${dates}</td>
         <td class="small">${unitNames}${extraNames}</td>
-        <td class="small">${money(Number(booking.cash_due || 0) + Number(booking.online_amount || 0))}<div class="text-muted">${esc(booking.payment_method || '')} · ${esc(PAYMENT_LABELS[booking.payment_status] || booking.payment_status || '')}</div></td>
+        <td class="small">${money(Number(booking.cash_due || 0) + Number(booking.online_amount || 0))}<div class="text-muted">${esc(paymentMethodLabel(booking.payment_method))} · ${esc(paymentStatusLabel(booking.payment_status))}</div></td>
         <td><span class="badge status-${status}">${label}</span></td>
         <td class="text-end"><div class="d-flex gap-1 justify-content-end flex-wrap">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
       </tr>`;

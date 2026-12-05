@@ -107,7 +107,7 @@
     if (Number(t.fee || 0) > 0) {
       rows.push(['Comisión', ticketMoney(t.fee)]);
     }
-    rows.push(['Forma de pago', t.payment_method]);
+    rows.push(['Forma de pago', paymentMethodLabel(t.payment_method)]);
     if (t.order_code) rows.push(['Pedido', '#' + t.order_code]);
     rows.push(['Folio del proveedor', t.provider_folio || '—']);
     rows.push(['Fecha', t.completed_at]);

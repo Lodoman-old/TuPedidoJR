@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.delivery_payout import DeliveryPayout
 from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
+from app.models.rental_booking import RentalBooking
 from app.models.restaurant_payout import RestaurantPayout
 from app.models.shipment import Shipment
 from app.services.settlement_service import is_order_settleable
@@ -96,6 +97,24 @@ async def restaurant_balance(db: AsyncSession, restaurant_id) -> dict:
         and not o.restaurant_charge_settled
     )
 
+    lodging_result = await db.execute(
+        select(RentalBooking).where(
+            RentalBooking.restaurant_id == restaurant_id,
+            RentalBooking.booking_kind == "lodging",
+            RentalBooking.status == "checked_out",
+            RentalBooking.lodging_payout_settled.is_(False),
+        )
+    )
+    lodging_bookings = list(lodging_result.scalars().all())
+    lodging_credit = sum(
+        (booking.business_credit or Decimal("0")) for booking in lodging_bookings
+    )
+    lodging_debt = sum(
+        (booking.business_debt or Decimal("0")) for booking in lodging_bookings
+    )
+    earned += lodging_credit
+    cash_debt += lodging_debt
+
     payouts_result = await db.execute(
         select(RestaurantPayout).where(
             RestaurantPayout.restaurant_id == restaurant_id,
@@ -149,6 +168,9 @@ async def restaurant_balance(db: AsyncSession, restaurant_id) -> dict:
     return {
         "orders": payable_orders,
         "all_orders": orders,
+        "lodging_bookings": lodging_bookings,
+        "lodging_credit": lodging_credit,
+        "lodging_debt": lodging_debt,
         "shipments": shipments,
         "earned": earned,
         "cash_collected": cash_collected,
@@ -276,6 +298,14 @@ async def create_restaurant_payout(db: AsyncSession, restaurant_id) -> Restauran
             shipment.store_charge_settled = True
     for adjustment in balance.get("adjustments", []):
         adjustment.settled = True
+    lodging_bookings = balance.get("lodging_bookings", [])
+    for booking in lodging_bookings:
+        booking.lodging_payout_settled = True
+    notes = []
+    if settled_shipments:
+        notes.append(f"Incluye {settled_shipments} envío(s) de negocio liquidado(s).")
+    if lodging_bookings:
+        notes.append(f"Incluye {len(lodging_bookings)} reserva(s) de alojamiento.")
     payout = RestaurantPayout(
         restaurant_id=restaurant_id,
         period_start=period_start,
@@ -286,10 +316,7 @@ async def create_restaurant_payout(db: AsyncSession, restaurant_id) -> Restauran
         total_flat_fees=sum((o.flat_usage_fee or Decimal("0")) for o in orders),
         net_payout=balance["pending"],
         status="pending",
-        notes=(
-            f"Incluye {settled_shipments} envío(s) de negocio liquidado(s)."
-            if settled_shipments else None
-        ),
+        notes=" ".join(notes) or None,
     )
     db.add(payout)
     await db.commit()

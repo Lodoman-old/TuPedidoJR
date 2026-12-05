@@ -50,7 +50,7 @@
           </div>
           <div class="col-6 col-md-3">
             <div class="card p-3 text-center ${available > 0 ? 'border-success' : ''}">
-              <small class="text-muted">Disponible pedidos</small>
+              <small class="text-muted">Disponible para liquidar</small>
               <strong class="fs-5 text-success">${money(available)}</strong>
             </div>
           </div>
@@ -106,8 +106,9 @@
             <div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Neto alojamiento</div><strong class="text-success">${money(data.lodging_total_net)}</strong></div></div>
           </div>
           <div class="alert alert-info py-2 small mb-2">
-            Neto de alojamiento por liquidar: <strong>${money(data.lodging_pending_settlement)}</strong>.
-            Se muestra por separado de los pedidos y se integrará al corte automático en la siguiente fase.
+            <strong>Liquidación:</strong> el neto de estancias finalizadas se incluye automáticamente en la solicitud de liquidación junto con los pedidos.
+            Por liquidar de alojamiento: <strong>${money(data.lodging_pending_settlement)}</strong>.
+            ${Number(data.lodging_business_debt || 0) > 0 ? `<br><span class="text-danger">Adeudo de alojamiento por cobrar: ${money(data.lodging_business_debt)}</span>` : ''}
           </div>`;
       if ((data.lodging_bookings || []).length) {
         html += `<div class="table-responsive"><table class="table table-sm align-middle mb-0">
@@ -122,7 +123,7 @@
             <td>${money(booking.subtotal)}</td>
             <td class="text-danger">-${money(booking.business_fee)}</td>
             <td class="text-success">${money(booking.net)}</td>
-            <td class="small">${booking.payment_method} · ${booking.payment_status}</td>
+            <td class="small">${paymentMethodLabel(booking.payment_method)} · ${paymentStatusLabel(booking.payment_status)}</td>
             <td><span class="badge bg-secondary">${statusLabel}</span></td>
           </tr>`;
         }

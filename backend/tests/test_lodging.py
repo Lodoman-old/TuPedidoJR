@@ -627,6 +627,92 @@ class TestLodgingOwner:
         assert no_show.status_code == 400
         assert "no-show" in no_show.json()["detail"].lower()
 
+    async def test_cash_lodging_after_checkout_shows_business_debt(
+        self, client, lodging, owner_token, customer_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=45)
+        check_out = check_in + timedelta(days=1)
+        booking = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Efectivo",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert booking.status_code == 201
+        await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking.json()['id']}",
+            headers=_headers(owner_token),
+            json={"status": "checked_out"},
+        )
+        earnings = await client.get(
+            f"/api/v1/restaurants/{restaurant.id}/earnings",
+            headers=_headers(owner_token),
+        )
+        data = earnings.json()
+        assert float(data["lodging_business_debt"]) == 15.0
+        assert float(data["due_to_platform"]) == 15.0
+        assert float(data["available_for_payout"]) == 0.0
+
+    async def test_transfer_lodging_enters_payout(
+        self, client, lodging, owner_token, customer_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=50)
+        check_out = check_in + timedelta(days=1)
+        booking = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Transferencia",
+                "payment_mode": "deposit",
+                "payment_method": "transfer",
+                "proof_url": "https://example.com/comprobante.pdf",
+                "accept_terms": True,
+            },
+        )
+        assert booking.status_code == 201, booking.text
+        booking_id = booking.json()["id"]
+        await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}",
+            headers=_headers(owner_token),
+            json={"status": "checked_out"},
+        )
+        earnings = await client.get(
+            f"/api/v1/restaurants/{restaurant.id}/earnings",
+            headers=_headers(owner_token),
+        )
+        data = earnings.json()
+        assert float(data["lodging_credit_pending"]) == 165.0
+        assert float(data["available_for_payout"]) == 165.0
+
+        payout = await client.post(
+            f"/api/v1/restaurants/{restaurant.id}/request-payout",
+            headers=_headers(owner_token),
+        )
+        assert payout.status_code == 200, payout.text
+        assert float(payout.json()["net_payout"]) == 165.0
+
+        again = await client.post(
+            f"/api/v1/restaurants/{restaurant.id}/request-payout",
+            headers=_headers(owner_token),
+        )
+        assert again.status_code == 400
+
     async def test_owner_can_block_dates(self, client, lodging, owner_token):
         restaurant, unit = lodging
         check_in = date.today() + timedelta(days=12)

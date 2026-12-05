@@ -1955,6 +1955,8 @@ async def restaurant_earnings(
     lodging_total_client_fees = Decimal("0")
     lodging_total_business_fees = Decimal("0")
     lodging_total_net = Decimal("0")
+    lodging_credit_pending = Decimal("0")
+    lodging_business_debt = Decimal("0")
     lodging_items: list[EarningsLodgingItem] = []
     for booking in lodging_rows:
         subtotal = sum(((item.subtotal or Decimal("0")) for item in booking.items), Decimal("0"))
@@ -1968,6 +1970,9 @@ async def restaurant_earnings(
             lodging_total_client_fees += client_fee
             lodging_total_business_fees += business_fee
             lodging_total_net += net
+        if booking.status == "checked_out" and not booking.lodging_payout_settled:
+            lodging_credit_pending += booking.business_credit or Decimal("0")
+            lodging_business_debt += booking.business_debt or Decimal("0")
         lodging_items.append(EarningsLodgingItem(
             id=booking.id,
             start_at=booking.start_at,
@@ -2074,6 +2079,8 @@ async def restaurant_earnings(
         for p in restaurant_payouts
         if p.status != "cancelled"
     )
+    payable_net += lodging_credit_pending
+    restaurant_debt += lodging_business_debt
     available_for_payout = payable_net + loyalty_credit - already_requested - restaurant_debt
     if available_for_payout < Decimal("0"):
         available_for_payout = Decimal("0")
@@ -2081,7 +2088,7 @@ async def restaurant_earnings(
     pending_from_platform = payable_net + loyalty_credit - total_paid
     if pending_from_platform < Decimal("0"):
         pending_from_platform = Decimal("0")
-    due_to_platform = Decimal("0")
+    due_to_platform = lodging_business_debt
 
     items = [
         EarningsOrderItem(
@@ -2119,7 +2126,11 @@ async def restaurant_earnings(
         lodging_total_client_fees=lodging_total_client_fees.quantize(Decimal("0.01")),
         lodging_total_business_fees=lodging_total_business_fees.quantize(Decimal("0.01")),
         lodging_total_net=lodging_total_net.quantize(Decimal("0.01")),
-        lodging_pending_settlement=lodging_total_net.quantize(Decimal("0.01")),
+        lodging_pending_settlement=max(
+            lodging_credit_pending - lodging_business_debt, Decimal("0")
+        ).quantize(Decimal("0.01")),
+        lodging_credit_pending=lodging_credit_pending.quantize(Decimal("0.01")),
+        lodging_business_debt=lodging_business_debt.quantize(Decimal("0.01")),
         lodging_bookings=lodging_items,
         orders=items,
     )

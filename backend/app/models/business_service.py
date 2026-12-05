@@ -38,4 +38,5 @@ class BusinessService(TimestampMixin, Base):
     check_out_time = Column(Time, default=time(12, 0), nullable=False)
     cleaning_fee = Column(Numeric(10, 2), default=0, nullable=False)
     security_deposit = Column(Numeric(10, 2), default=0, nullable=False)
+    weekend_price = Column(Numeric(10, 2), nullable=True)
     image_url = Column(Text, nullable=True)

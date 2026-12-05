@@ -21,6 +21,7 @@ class LodgingUnitIn(BaseModel):
     check_out_time: time = time(12, 0)
     cleaning_fee: Decimal = Field(default=Decimal("0"), ge=0)
     security_deposit: Decimal = Field(default=Decimal("0"), ge=0)
+    weekend_price: Decimal | None = Field(default=None, ge=0)
     image_url: str | None = None
     is_active: bool = True
     sort_order: int = 0
@@ -42,6 +43,7 @@ class LodgingUnitUpdate(BaseModel):
     check_out_time: time | None = None
     cleaning_fee: Decimal | None = Field(default=None, ge=0)
     security_deposit: Decimal | None = Field(default=None, ge=0)
+    weekend_price: Decimal | None = Field(default=None, ge=0)
     image_url: str | None = None
     is_active: bool | None = None
     sort_order: int | None = None
@@ -65,6 +67,7 @@ class LodgingUnitOut(BaseModel):
     check_out_time: time
     cleaning_fee: Decimal
     security_deposit: Decimal
+    weekend_price: Decimal | None = None
     image_url: str | None
     is_active: bool
     sort_order: int
@@ -91,6 +94,30 @@ class LodgingSearchItem(BaseModel):
     stay_total: Decimal | None = None
 
 
+class LodgingRateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    start_date: date
+    end_date: date
+    price_per_night: Decimal = Field(ge=0)
+    min_nights: int | None = Field(default=None, ge=1, le=365)
+
+
+class LodgingRateOut(BaseModel):
+    id: UUID
+    unit_id: UUID
+    name: str
+    start_date: date
+    end_date: date
+    price_per_night: Decimal
+    min_nights: int | None = None
+
+
+class LodgingNightRate(BaseModel):
+    date: date
+    price: Decimal
+    label: str | None = None
+
+
 class LodgingAvailabilityUnit(BaseModel):
     unit: LodgingUnitOut
     available: bool
@@ -100,6 +127,8 @@ class LodgingAvailabilityUnit(BaseModel):
     cleaning_fee: Decimal
     subtotal: Decimal
     security_deposit: Decimal
+    average_nightly: Decimal = Decimal("0")
+    nightly_breakdown: list[LodgingNightRate] = []
 
 
 class LodgingAvailabilityOut(BaseModel):

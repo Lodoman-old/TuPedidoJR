@@ -7,11 +7,20 @@ import pytest
 from httpx import AsyncClient
 
 from app.models.business_service import BusinessService
+from app.models.lodging_rate import LodgingRate
 from app.models.restaurant import Restaurant
 
 
 def _headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
+
+
+def _next_friday() -> date:
+    today = date.today()
+    days = (4 - today.weekday()) % 7
+    if days == 0:
+        days = 7
+    return today + timedelta(days=days)
 
 
 @pytest.fixture
@@ -148,6 +157,43 @@ class TestLodgingAvailability:
         assert row["available"] is True
         assert row["available_quantity"] == 2
         assert float(row["nightly_total"]) == 1700.0
+
+    async def test_weekend_price_applies(self, client, lodging, db_session):
+        restaurant, unit = lodging
+        unit.weekend_price = 950
+        await db_session.commit()
+        friday = _next_friday()
+        check_out = friday + timedelta(days=2)
+        resp = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/availability",
+            params={"check_in": friday.isoformat(), "check_out": check_out.isoformat(), "guests": 2},
+        )
+        assert resp.status_code == 200
+        row = resp.json()["units"][0]
+        assert float(row["nightly_total"]) == 1900.0
+        assert all(item["label"] == "Fin de semana" for item in row["nightly_breakdown"])
+
+    async def test_special_rate_overrides_base_price(self, client, lodging, db_session):
+        restaurant, unit = lodging
+        start = date.today() + timedelta(days=20)
+        end = start + timedelta(days=2)
+        db_session.add(LodgingRate(
+            unit_id=unit.id,
+            name="Temporada alta",
+            start_date=start,
+            end_date=end,
+            price_per_night=1100,
+            min_nights=1,
+        ))
+        await db_session.commit()
+        resp = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/availability",
+            params={"check_in": start.isoformat(), "check_out": end.isoformat(), "guests": 2},
+        )
+        assert resp.status_code == 200
+        row = resp.json()["units"][0]
+        assert float(row["nightly_total"]) == 2200.0
+        assert all(item["label"] == "Temporada alta" for item in row["nightly_breakdown"])
 
 
 class TestLodgingBooking:
@@ -317,6 +363,40 @@ class TestLodgingOwner:
         assert edited.status_code == 200
         assert float(edited.json()["price"]) == 1300.0
         assert edited.json()["min_nights"] == 3
+
+    async def test_owner_can_create_rate_and_overlap_is_rejected(
+        self, client, lodging, owner_token,
+    ):
+        restaurant, unit = lodging
+        start = date.today() + timedelta(days=40)
+        end = start + timedelta(days=3)
+        payload = {
+            "name": "Puente",
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "price_per_night": 1400,
+            "min_nights": 2,
+        }
+        created = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/units/{unit.id}/rates",
+            headers=_headers(owner_token), json=payload,
+        )
+        assert created.status_code == 201, created.text
+        rate_id = created.json()["id"]
+        assert float(created.json()["price_per_night"]) == 1400.0
+
+        overlap = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/units/{unit.id}/rates",
+            headers=_headers(owner_token),
+            json={**payload, "name": "Otra", "start_date": (start + timedelta(days=1)).isoformat()},
+        )
+        assert overlap.status_code == 400
+
+        deleted = await client.delete(
+            f"/api/v1/lodging/{restaurant.id}/rates/{rate_id}",
+            headers=_headers(owner_token),
+        )
+        assert deleted.status_code == 204
 
     async def test_non_owner_cannot_manage(self, client, lodging, other_token):
         restaurant, _ = lodging

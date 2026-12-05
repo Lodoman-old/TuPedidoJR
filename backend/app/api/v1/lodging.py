@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_optional_user
 from app.db.session import get_db
 from app.models.business_service import BusinessService
+from app.models.lodging_rate import LodgingRate
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -18,6 +19,8 @@ from app.schemas.lodging import (
     LodgingBlockIn,
     LodgingBookingIn,
     LodgingBookingOut,
+    LodgingRateIn,
+    LodgingRateOut,
     LodgingStatusUpdate,
     LodgingUnitIn,
     LodgingUnitOut,
@@ -327,6 +330,107 @@ async def upload_unit_image(
     unit.image_url = url
     await db.commit()
     return {"image_url": url}
+
+
+@router.get("/{restaurant_id}/rates", response_model=list[LodgingRateOut])
+async def list_rates(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    rows = list((await db.execute(
+        select(LodgingRate)
+        .join(BusinessService, BusinessService.id == LodgingRate.unit_id)
+        .where(BusinessService.restaurant_id == restaurant.id)
+        .order_by(LodgingRate.start_date)
+    )).scalars().all())
+    return [
+        LodgingRateOut(
+            id=row.id, unit_id=row.unit_id, name=row.name,
+            start_date=row.start_date, end_date=row.end_date,
+            price_per_night=row.price_per_night, min_nights=row.min_nights,
+        )
+        for row in rows
+    ]
+
+
+@router.post(
+    "/{restaurant_id}/units/{unit_id}/rates",
+    response_model=LodgingRateOut,
+    status_code=201,
+)
+async def create_rate(
+    restaurant_id: str,
+    unit_id: str,
+    body: LodgingRateIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        unit_uuid = uuid.UUID(unit_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada") from None
+    unit = await db.get(BusinessService, unit_uuid)
+    if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    if body.end_date < body.start_date:
+        raise HTTPException(status_code=400, detail="La fecha final debe ser posterior a la inicial")
+    overlap = await db.scalar(
+        select(LodgingRate).where(
+            LodgingRate.unit_id == unit.id,
+            LodgingRate.start_date <= body.end_date,
+            LodgingRate.end_date >= body.start_date,
+        )
+    )
+    if overlap:
+        raise HTTPException(
+            status_code=400,
+            detail="Ya existe una tarifa para esas fechas. Elimínala o ajusta el rango.",
+        )
+    rate = LodgingRate(
+        unit_id=unit.id,
+        name=body.name.strip(),
+        start_date=body.start_date,
+        end_date=body.end_date,
+        price_per_night=body.price_per_night,
+        min_nights=body.min_nights,
+    )
+    db.add(rate)
+    await db.commit()
+    await db.refresh(rate)
+    return LodgingRateOut(
+        id=rate.id, unit_id=rate.unit_id, name=rate.name,
+        start_date=rate.start_date, end_date=rate.end_date,
+        price_per_night=rate.price_per_night, min_nights=rate.min_nights,
+    )
+
+
+@router.delete("/{restaurant_id}/rates/{rate_id}", status_code=204)
+async def delete_rate(
+    restaurant_id: str,
+    rate_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        rate_uuid = uuid.UUID(rate_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Tarifa no encontrada") from None
+    rate = await db.get(LodgingRate, rate_uuid)
+    if not rate:
+        raise HTTPException(status_code=404, detail="Tarifa no encontrada")
+    unit = await db.get(BusinessService, rate.unit_id)
+    if not unit or unit.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Tarifa no encontrada")
+    await db.delete(rate)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{restaurant_id}/bookings", response_model=list[LodgingBookingOut])

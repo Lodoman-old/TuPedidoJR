@@ -31,6 +31,15 @@
     <div class="row g-3" id="lodgingUnits"></div>
   </div>
 
+  <div class="card p-3 mb-4">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <h2 class="h6 mb-0">Tarifas especiales por temporada</h2>
+      <span class="badge bg-secondary" id="lodgingRatesCount">0</span>
+      <span class="small text-muted ms-auto">Aplican por noche dentro del rango de fechas.</span>
+    </div>
+    <div id="lodgingRates"></div>
+  </div>
+
   <div class="card p-3">
     <div class="d-flex align-items-center gap-2 mb-2">
       <h2 class="h6 mb-0">Reservas y bloqueos</h2>
@@ -61,6 +70,7 @@
   let property = null;
   let units = [];
   let bookings = [];
+  let rates = [];
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -120,9 +130,11 @@
         listLodgingUnits(RID),
         listLodgingBookings(RID),
       ]);
+      rates = await listLodgingRates(RID).catch(() => []);
       document.getElementById('lodgingManageTitle').textContent = `${property.name} · ${TYPE_LABELS[property.lodging_type] || 'Alojamiento'}`;
       renderStats();
       renderUnits();
+      renderRates();
       renderBookings();
       box.innerHTML = '';
     } catch (error) {
@@ -135,11 +147,32 @@
     const arrivals = bookings.filter(row => !row.is_block && row.start_at?.slice(0, 10) === today && row.status === 'confirmed').length;
     const departures = bookings.filter(row => !row.is_block && row.end_at?.slice(0, 10) === today && row.status === 'checked_in').length;
     const active = bookings.filter(row => !row.is_block && ['confirmed', 'checked_in'].includes(row.status)).length;
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const daysInMonth = Math.round((monthEnd - monthStart) / 86400000);
+    const capacityNights = units.reduce((sum, unit) => sum + Number(unit.stock || 1) * daysInMonth, 0);
+    let soldNights = 0;
+    bookings
+      .filter(row => !row.is_block && ['confirmed', 'checked_in', 'checked_out'].includes(row.status))
+      .forEach(row => {
+        const start = new Date(row.start_at);
+        const end = new Date(row.end_at);
+        const from = Math.max(start, monthStart);
+        const to = Math.min(end, monthEnd);
+        if (to > from) {
+          const quantity = (row.items || []).reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+          soldNights += Math.round((to - from) / 86400000) * quantity;
+        }
+      });
+    const occupancy = capacityNights ? Math.round((soldNights / capacityNights) * 100) : 0;
     document.getElementById('lodgingStats').innerHTML = `
-      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Llegadas hoy</div><div class="h5 mb-0">${arrivals}</div></div></div>
-      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Salidas hoy</div><div class="h5 mb-0">${departures}</div></div></div>
-      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Reservas activas</div><div class="h5 mb-0">${active}</div></div></div>
-      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Unidades</div><div class="h5 mb-0">${units.length}</div></div></div>`;
+      <div class="col-6 col-md-2"><div class="card p-2"><div class="small text-muted">Llegadas hoy</div><div class="h5 mb-0">${arrivals}</div></div></div>
+      <div class="col-6 col-md-2"><div class="card p-2"><div class="small text-muted">Salidas hoy</div><div class="h5 mb-0">${departures}</div></div></div>
+      <div class="col-6 col-md-2"><div class="card p-2"><div class="small text-muted">Reservas activas</div><div class="h5 mb-0">${active}</div></div></div>
+      <div class="col-6 col-md-2"><div class="card p-2"><div class="small text-muted">Unidades</div><div class="h5 mb-0">${units.length}</div></div></div>
+      <div class="col-6 col-md-2"><div class="card p-2"><div class="small text-muted">Noches vendidas</div><div class="h5 mb-0">${soldNights}</div></div></div>
+      <div class="col-6 col-md-2"><div class="card p-2"><div class="small text-muted">Ocupación del mes</div><div class="h5 mb-0">${occupancy}%</div></div></div>`;
   }
 
   function renderUnits() {
@@ -164,14 +197,81 @@
             <div class="small text-muted">${unit.capacity_adults} adultos · ${unit.capacity_children} niños · ${unit.bedrooms} rec. · ${unit.beds} cama(s)</div>
             <div class="mt-1"><strong>${money(unit.price)}</strong> / noche · ${unit.stock} unidad(es)</div>
             <div class="small text-muted">Mínimo ${unit.min_nights} noche(s) · check-in ${unit.check_in_time?.slice(0,5) || '15:00'} · check-out ${unit.check_out_time?.slice(0,5) || '12:00'}</div>
-            <div class="mt-2 d-flex gap-1">
+            ${unit.weekend_price ? `<div class="small text-muted">Fin de semana: <strong>${money(unit.weekend_price)}</strong></div>` : ''}
+            <div class="small text-muted">${rates.filter(rate => String(rate.unit_id) === String(unit.id)).length} tarifa(s) especial(es)</div>
+            <div class="mt-2 d-flex gap-1 flex-wrap">
               <button class="btn btn-sm btn-outline-primary" onclick="openUnitForm('${unit.id}')"><i class="bi bi-pencil"></i> Editar</button>
+              <button class="btn btn-sm btn-outline-dark" onclick="openRateForm('${unit.id}')"><i class="bi bi-calendar3"></i> Tarifas</button>
               <button class="btn btn-sm btn-outline-danger" onclick="removeUnit('${unit.id}')"><i class="bi bi-trash"></i></button>
             </div>
           </div>
         </div>
       </div>`;
     }).join('');
+  }
+
+  function renderRates() {
+    const box = document.getElementById('lodgingRates');
+    document.getElementById('lodgingRatesCount').textContent = rates.length;
+    if (!rates.length) {
+      box.innerHTML = '<div class="small text-muted">No hay tarifas especiales. Agrega una desde el botón “Tarifas” de cada unidad.</div>';
+      return;
+    }
+    box.innerHTML = rates.map(rate => {
+      const unit = units.find(row => String(row.id) === String(rate.unit_id));
+      return `<div class="d-flex align-items-center justify-content-between gap-2 border rounded p-2 mb-1">
+        <div>
+          <strong>${esc(rate.name)}</strong>
+          <div class="small text-muted">${esc(unit?.name || 'Unidad')} · ${prettyDate(rate.start_date)} → ${prettyDate(rate.end_date)} · ${money(rate.price_per_night)} / noche${rate.min_nights ? ` · mínimo ${rate.min_nights} noche(s)` : ''}</div>
+        </div>
+        <button class="btn btn-sm btn-outline-danger" onclick="removeRate('${rate.id}')"><i class="bi bi-trash"></i></button>
+      </div>`;
+    }).join('');
+  }
+
+  function openRateForm(unitId) {
+    const unit = units.find(row => String(row.id) === String(unitId));
+    if (!unit) return;
+    openFormModal({
+      title: `Nueva tarifa para ${unit.name}`,
+      body: `<div class="row g-2">
+        <div class="col-12"><label class="form-label small mb-1">Nombre de la temporada</label><input class="form-control" id="rateName" placeholder="Ej. Semana Santa, Fin de año, Temporada alta"></div>
+        <div class="col-6"><label class="form-label small mb-1">Desde</label><input type="date" class="form-control" id="rateStart"></div>
+        <div class="col-6"><label class="form-label small mb-1">Hasta</label><input type="date" class="form-control" id="rateEnd"></div>
+        <div class="col-6"><label class="form-label small mb-1">Precio por noche</label><input type="number" class="form-control" id="ratePrice" min="0" step="0.01" value="${unit.price}"></div>
+        <div class="col-6"><label class="form-label small mb-1">Mínimo de noches</label><input type="number" class="form-control" id="rateMinNights" min="1" value="${unit.min_nights || 1}"></div>
+      </div>`,
+      saveLabel: 'Agregar tarifa',
+      onSave: async (el) => {
+        const name = el.querySelector('#rateName').value.trim();
+        const start = el.querySelector('#rateStart').value;
+        const end = el.querySelector('#rateEnd').value;
+        const price = Number(el.querySelector('#ratePrice').value || 0);
+        if (!name || !start || !end || end < start) throw new Error('Completa nombre y fechas válidas');
+        await createLodgingRate(RID, unitId, {
+          name, start_date: start, end_date: end,
+          price_per_night: price,
+          min_nights: Number(el.querySelector('#rateMinNights').value || 1),
+        });
+        showToast('Tarifa creada');
+        await loadAll();
+      },
+    });
+  }
+
+  function removeRate(rateId) {
+    const rate = rates.find(row => String(row.id) === String(rateId));
+    const modal = openFormModal({
+      title: 'Eliminar tarifa',
+      body: `<p>¿Eliminar la tarifa <strong>${esc(rate?.name || '')}</strong>?</p>`,
+      saveLabel: 'Eliminar',
+      onSave: async () => {
+        await deleteLodgingRate(RID, rateId);
+        showToast('Tarifa eliminada');
+        await loadAll();
+      },
+    });
+    modal.el.querySelector('#lodgingFormSave').className = 'btn btn-danger';
   }
 
   function unitFormBody(unit) {
@@ -193,6 +293,7 @@
         <div class="col-6 col-md-3"><label class="form-label small mb-1">Check-in</label><input type="time" class="form-control" id="unitCheckIn" value="${(value.check_in_time || '15:00').slice(0,5)}"></div>
         <div class="col-6 col-md-3"><label class="form-label small mb-1">Check-out</label><input type="time" class="form-control" id="unitCheckOut" value="${(value.check_out_time || '12:00').slice(0,5)}"></div>
         <div class="col-6 col-md-3"><label class="form-label small mb-1">Depósito de garantía</label><input type="number" class="form-control" id="unitDeposit" min="0" step="0.01" value="${value.security_deposit ?? 0}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Precio fin de semana</label><input type="number" class="form-control" id="unitWeekendPrice" min="0" step="0.01" value="${value.weekend_price ?? ''}" placeholder="Opcional"></div>
         <div class="col-6 col-md-3"><label class="form-label small mb-1">Servicios</label><input class="form-control" id="unitAmenities" value="${esc((value.amenities || []).join(', '))}" placeholder="WiFi, estacionamiento, cocina"></div>
         <div class="col-12"><label class="form-label small mb-1">Foto principal</label><input type="file" class="form-control" id="unitImage" accept="image/jpeg,image/png,image/webp"></div>
       </div>`;
@@ -221,6 +322,7 @@
           check_out_time: el.querySelector('#unitCheckOut').value || '12:00',
           cleaning_fee: Number(el.querySelector('#unitCleaning').value || 0),
           security_deposit: Number(el.querySelector('#unitDeposit').value || 0),
+          weekend_price: el.querySelector('#unitWeekendPrice').value === '' ? null : Number(el.querySelector('#unitWeekendPrice').value),
           is_active: el.querySelector('#unitActive').checked,
         };
         if (!data.name) throw new Error('Escribe el nombre de la unidad');

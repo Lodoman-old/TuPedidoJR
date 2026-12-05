@@ -661,6 +661,15 @@ async function deleteLodgingUnit(id, unitId) {
 async function listLodgingBookings(id) {
   return await apiRequest('GET', `/lodging/${id}/bookings`);
 }
+async function listLodgingRates(id) {
+  return await apiRequest('GET', `/lodging/${id}/rates`);
+}
+async function createLodgingRate(id, unitId, data) {
+  return await apiRequest('POST', `/lodging/${id}/units/${unitId}/rates`, data);
+}
+async function deleteLodgingRate(id, rateId) {
+  return await apiRequest('DELETE', `/lodging/${id}/rates/${rateId}`);
+}
 async function updateLodgingBookingStatus(id, bookingId, status) {
   return await apiRequest('PATCH', `/lodging/${id}/bookings/${bookingId}`, { status });
 }

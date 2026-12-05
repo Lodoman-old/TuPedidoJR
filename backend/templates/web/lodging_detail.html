@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% block title %}Alojamiento en Juventino Rosas{% endblock %}
+{% block head_extra %}
+<meta name="description" id="lodgingMeta" content="Hoteles, casas y cabañas en Juventino Rosas. Consulta disponibilidad y reserva en línea.">
+<style>
+  .lodging-cover { width: 100%; max-height: 380px; object-fit: cover; background: #eef2f7; border-radius: 16px; }
+  .lodging-unit-img { width: 100%; height: 160px; object-fit: cover; background: #eef2f7; }
+  .lodging-price { font-size: 1.2rem; font-weight: 700; color: #0d6efd; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container py-3" id="lodgingDetail">
+  <div class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const RID = '{{ restaurant_id }}';
+  const TYPE_LABELS = { hotel: 'Hotel', house: 'Casa', cabin: 'Cabaña', apartment: 'Departamento', room: 'Habitación' };
+  let lodgingData = null;
+  let lastAvailability = null;
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+  function money(value) {
+    const n = Number(value || 0);
+    return '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function money0(value) {
+    const n = Number(value || 0);
+    return '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+  function isoDate(days) {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+  function unitAvailability(unitId) {
+    return (lastAvailability?.units || []).find(row => String(row.unit.id) === String(unitId));
+  }
+  function nightsBetween(a, b) {
+    if (!a || !b) return 0;
+    return Math.max(0, Math.round((new Date(b) - new Date(a)) / 86400000));
+  }
+  function addDays(value, days) {
+    const date = new Date(`${value}T12:00:00`);
+    date.setDate(date.getDate() + Number(days || 0));
+    return date.toISOString().slice(0, 10);
+  }
+
+  async function uploadProof(file) {
+    const headers = {};
+    const token = sessionStorage.getItem('token');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/v1/upload/document', { method: 'POST', headers, body: form });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${response.status}`);
+    return data.url;
+  }
+
+  function openLodgingBookingModal(unit) {
+    if (!sessionStorage.getItem('token')) {
+      const next = encodeURIComponent(location.pathname + location.search);
+      location.href = `/web/login?next=${next}`;
+      return;
+    }
+    const checkIn = document.getElementById('lodgingCheckIn')?.value || isoDate(1);
+    let checkOut = document.getElementById('lodgingCheckOut')?.value || isoDate(2);
+    const minNights = Math.max(1, Number(unit.min_nights || 1));
+    if (nightsBetween(checkIn, checkOut) < minNights) {
+      checkOut = addDays(checkIn, minNights);
+    }
+    const guests = document.getElementById('lodgingGuests')?.value || 2;
+    const el = document.createElement('div');
+    el.className = 'modal fade';
+    el.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Reservar ${esc(unit.name)}</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-2">
+              <div class="col-6"><label class="form-label small mb-1">Llegada</label><input type="date" class="form-control" id="bookCheckIn" value="${checkIn}"></div>
+              <div class="col-6"><label class="form-label small mb-1">Salida</label><input type="date" class="form-control" id="bookCheckOut" value="${checkOut}"></div>
+              <div class="col-4"><label class="form-label small mb-1">Adultos</label><input type="number" class="form-control" id="bookAdults" min="1" value="${Math.max(1, Number(guests) || 2)}"></div>
+              <div class="col-4"><label class="form-label small mb-1">Niños</label><input type="number" class="form-control" id="bookChildren" min="0" value="0"></div>
+              <div class="col-4"><label class="form-label small mb-1">Unidades</label><input type="number" class="form-control" id="bookQuantity" min="1" max="${unit.stock}" value="1"></div>
+              <div class="col-6"><label class="form-label small mb-1">Nombre</label><input class="form-control" id="bookName" placeholder="Nombre del huésped"></div>
+              <div class="col-6"><label class="form-label small mb-1">Teléfono / WhatsApp</label><input class="form-control" id="bookPhone" placeholder="Opcional"></div>
+              <div class="col-6"><label class="form-label small mb-1">Hora estimada de llegada</label><input type="time" class="form-control" id="bookArrivalTime"></div>
+              <div class="col-6"><label class="form-label small mb-1">Cupón</label><input class="form-control" id="bookCoupon" placeholder="Opcional"></div>
+              <div class="col-12"><label class="form-label small mb-1">Notas</label><textarea class="form-control" id="bookNotes" rows="2" placeholder="Peticiones especiales, llegada tarde, etc."></textarea></div>
+              <div class="col-6">
+                <label class="form-label small mb-1">Forma de pago</label>
+                <select class="form-select" id="bookPaymentMethod">
+                  <option value="cash">Efectivo al llegar</option>
+                  <option value="transfer">Transferencia</option>
+                  <option value="mercadopago" disabled>MercadoPago (próximamente)</option>
+                </select>
+              </div>
+              <div class="col-6">
+                <label class="form-label small mb-1">Tipo de pago</label>
+                <select class="form-select" id="bookPaymentMode">
+                  <option value="cash">Pago completo al llegar</option>
+                  <option value="deposit">Anticipo</option>
+                  <option value="full">Pago completo ahora</option>
+                </select>
+              </div>
+              <div class="col-12 d-none" id="proofBox">
+                <label class="form-label small mb-1">Comprobante de transferencia</label>
+                <input type="file" class="form-control" id="bookProof" accept="image/*,application/pdf">
+              </div>
+              <div class="col-12">
+                <div class="alert alert-light border small mb-0" id="bookTotal">Calculando...</div>
+              </div>
+              <div class="col-12">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="bookTerms">
+                  <label class="form-check-label small" for="bookTerms">Acepto la política de cancelación y los términos del alojamiento.</label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="bookSubmit">Confirmar reserva</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const modal = new bootstrap.Modal(el);
+    modal.show();
+
+    const checkInInput = el.querySelector('#bookCheckIn');
+    const checkOutInput = el.querySelector('#bookCheckOut');
+    const quantityInput = el.querySelector('#bookQuantity');
+    const paymentMethod = el.querySelector('#bookPaymentMethod');
+    const paymentMode = el.querySelector('#bookPaymentMode');
+    const proofBox = el.querySelector('#proofBox');
+    const totalBox = el.querySelector('#bookTotal');
+
+    const updateTotal = () => {
+      let nights = nightsBetween(checkInInput.value, checkOutInput.value);
+      if (checkInInput.value && nights < minNights) {
+        checkOutInput.value = addDays(checkInInput.value, minNights);
+        nights = nightsBetween(checkInInput.value, checkOutInput.value);
+      }
+      const quantity = Math.max(1, Number(quantityInput.value) || 1);
+      const total = (Number(unit.price || 0) * nights + Number(unit.cleaning_fee || 0)) * quantity;
+      totalBox.innerHTML = nights > 0
+        ? `<strong>${nights} noche(s)</strong> · ${quantity} unidad(es) · Total estimado <strong>${money(total)}</strong><br><span class="text-muted">Incluye limpieza. Impuestos incluidos. El anticipo se calcula al confirmar.</span>`
+        : 'La salida debe ser posterior a la llegada.';
+    };
+    const updatePayment = () => {
+      const isCash = paymentMethod.value === 'cash';
+      paymentMode.disabled = isCash;
+      if (isCash) paymentMode.value = 'cash';
+      else if (paymentMode.value === 'cash') paymentMode.value = 'deposit';
+      proofBox.classList.toggle('d-none', isCash || paymentMode.value === 'cash');
+    };
+    checkInInput.addEventListener('change', updateTotal);
+    checkOutInput.addEventListener('change', updateTotal);
+    quantityInput.addEventListener('input', updateTotal);
+    paymentMethod.addEventListener('change', updatePayment);
+    paymentMode.addEventListener('change', updatePayment);
+    updateTotal();
+    updatePayment();
+
+    el.querySelector('#bookSubmit').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const nights = nightsBetween(checkInInput.value, checkOutInput.value);
+      if (nights <= 0) { showToast('La salida debe ser posterior a la llegada', 'warning'); return; }
+      if (!el.querySelector('#bookName').value.trim()) { showToast('Escribe el nombre del huésped', 'warning'); return; }
+      if (!el.querySelector('#bookTerms').checked) { showToast('Acepta la política de cancelación', 'warning'); return; }
+      button.disabled = true;
+      button.textContent = 'Procesando...';
+      try {
+        let proofUrl = null;
+        const file = el.querySelector('#bookProof')?.files?.[0];
+        if (file) proofUrl = await uploadProof(file);
+        const booking = await createLodgingBooking(RID, {
+          unit_id: unit.id,
+          quantity: Math.max(1, Number(quantityInput.value) || 1),
+          check_in: checkInInput.value,
+          check_out: checkOutInput.value,
+          adults: Math.max(1, Number(el.querySelector('#bookAdults').value) || 1),
+          children: Math.max(0, Number(el.querySelector('#bookChildren').value) || 0),
+          client_name: el.querySelector('#bookName').value.trim(),
+          client_phone: el.querySelector('#bookPhone').value.trim() || null,
+          payment_mode: paymentMode.value,
+          payment_method: paymentMethod.value,
+          proof_url: proofUrl,
+          coupon_code: el.querySelector('#bookCoupon').value.trim() || null,
+          notes: el.querySelector('#bookNotes').value.trim() || null,
+          arrival_time: el.querySelector('#bookArrivalTime').value || null,
+          accept_terms: true,
+        });
+        modal.hide();
+        showToast('Reserva confirmada');
+        window.setTimeout(() => { window.location.href = '/web/my-rentals'; }, 900);
+      } catch (error) {
+        showToast(error.message, 'danger');
+        button.disabled = false;
+        button.textContent = 'Confirmar reserva';
+      }
+    });
+    el.addEventListener('hidden.bs.modal', () => el.remove());
+  }
+
+  function unitCard(unit) {
+    const availability = unitAvailability(unit.id);
+    const selectedCheckIn = document.getElementById('lodgingCheckIn')?.value || isoDate(1);
+    const selectedCheckOut = document.getElementById('lodgingCheckOut')?.value || isoDate(2);
+    const selectedNights = nightsBetween(selectedCheckIn, selectedCheckOut);
+    const minNights = Math.max(1, Number(unit.min_nights || 1));
+    const belowMin = selectedNights > 0 && selectedNights < minNights;
+    const available = !belowMin && (availability ? availability.available : true);
+    const statusBadge = belowMin
+      ? `<span class="badge bg-warning text-dark">Mínimo ${minNights} noches</span>`
+      : `<span class="badge ${available ? 'bg-success' : 'bg-secondary'}">${available ? 'Disponible' : 'No disponible'}</span>`;
+    const image = unit.image_url
+      ? `<img src="${esc(unit.image_url)}" class="lodging-unit-img" alt="${esc(unit.name)}">`
+      : `<div class="lodging-unit-img d-flex align-items-center justify-content-center text-muted"><i class="bi bi-image fs-2"></i></div>`;
+    const amenities = (unit.amenities || []).slice(0, 6)
+      .map(item => `<span class="badge bg-light text-dark border me-1">${esc(item)}</span>`).join('');
+    const total = availability && availability.available
+      ? `<div class="small text-muted">${availability.nights} noche(s): <strong>${money(availability.subtotal)}</strong></div>`
+      : '';
+    return `<div class="col-12 col-md-6">
+      <div class="card h-100 overflow-hidden">
+        ${image}
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between gap-2">
+            <h5 class="h6 mb-1">${esc(unit.name)}</h5>
+            ${statusBadge}
+          </div>
+          <div class="small text-muted mb-1">${unit.capacity_adults} adultos · ${unit.capacity_children} niños · ${unit.bedrooms} rec. · ${unit.beds} cama(s)</div>
+          <p class="small text-muted flex-grow-1">${esc(unit.description || '')}</p>
+          <div class="mb-2">${amenities}</div>
+          <div class="d-flex justify-content-between align-items-end gap-2">
+            <div><div class="lodging-price">${money0(unit.price)}</div><div class="small text-muted">por noche · mínimo ${unit.min_nights} noche(s)</div>${total}</div>
+            <button class="btn btn-sm btn-primary" ${(belowMin || available) ? '' : 'disabled'} onclick="openLodgingBookingModalById('${unit.id}')">Reservar</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function openLodgingBookingModalById(unitId) {
+    const unit = (lodgingData?.units || []).find(row => String(row.id) === String(unitId));
+    if (unit) openLodgingBookingModal(unit);
+  }
+
+  async function loadLodging() {
+    const box = document.getElementById('lodgingDetail');
+    const checkIn = document.getElementById('lodgingCheckIn')?.value || isoDate(1);
+    const checkOut = document.getElementById('lodgingCheckOut')?.value || isoDate(2);
+    const guests = document.getElementById('lodgingGuests')?.value || 2;
+    try {
+      const data = await getLodging(RID, {
+        check_in: checkIn, check_out: checkOut, guests,
+      });
+      lodgingData = data;
+      lastAvailability = { units: data.availability || [] };
+      const property = data.property;
+      document.title = `${property.name} | Hoteles y alojamiento en Juventino Rosas`;
+      document.getElementById('lodgingMeta')?.setAttribute(
+        'content',
+        `${property.name} en ${property.neighborhood || 'Juventino Rosas'}. ${property.description || 'Consulta disponibilidad y reserva en línea.'}`,
+      );
+      const cover = property.logo_url || '/static/logo.png';
+      const type = TYPE_LABELS[property.lodging_type] || 'Alojamiento';
+      const amenities = (property.amenities || []).map(item => `<span class="badge bg-light text-dark border me-1 mb-1">${esc(item)}</span>`).join('');
+      box.innerHTML = `
+        <a href="/web/hoteles" class="btn btn-sm btn-outline-secondary mb-2"><i class="bi bi-arrow-left"></i> Volver</a>
+        <div class="card overflow-hidden mb-3">
+          <img src="${esc(cover)}" class="lodging-cover" alt="${esc(property.name)}" onerror="this.src='/static/logo.png'">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between gap-2">
+              <div>
+                <span class="badge bg-info text-dark">${type}</span>
+                <span class="badge bg-warning text-dark"><i class="bi bi-star-fill"></i> ${Number(property.rating || 0).toFixed(1)}</span>
+                <h1 class="h4 mt-2 mb-1">${esc(property.name)}</h1>
+                <div class="text-muted"><i class="bi bi-geo-alt"></i> ${esc(property.address)} · ${esc(property.neighborhood || '')}</div>
+                ${property.landmark ? `<div class="small text-muted">${esc(property.landmark)}</div>` : ''}
+              </div>
+              <div class="text-end"><div class="lodging-price">${money0(property.price_from)}</div><div class="small text-muted">desde por noche</div></div>
+            </div>
+            <p class="mt-3 mb-2">${esc(property.description || '')}</p>
+            <div>${amenities}</div>
+            <div class="alert alert-light border small mt-3 mb-0">
+              <strong>Política de cancelación:</strong> ${esc(data.policy.cancellation)}<br>
+              <strong>Impuestos:</strong> ${esc(data.policy.taxes)}
+            </div>
+          </div>
+        </div>
+        <div class="card p-3 mb-3">
+          <h2 class="h6 mb-2">Consulta disponibilidad</h2>
+          <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-3"><label class="form-label small mb-1">Llegada</label><input type="date" class="form-control" id="lodgingCheckIn" value="${checkIn || isoDate(1)}"></div>
+            <div class="col-6 col-md-3"><label class="form-label small mb-1">Salida</label><input type="date" class="form-control" id="lodgingCheckOut" value="${checkOut || isoDate(2)}"></div>
+            <div class="col-6 col-md-3"><label class="form-label small mb-1">Huéspedes</label><input type="number" class="form-control" id="lodgingGuests" min="1" value="${guests || 2}"></div>
+            <div class="col-6 col-md-3"><button class="btn btn-primary w-100" onclick="loadLodging()">Actualizar</button></div>
+          </div>
+        </div>
+        <h2 class="h5 mb-2">Habitaciones y unidades</h2>
+        <div class="row g-3">${(data.units || []).map(unitCard).join('') || '<div class="col-12 text-muted">Este alojamiento todavía no publicó unidades.</div>'}</div>`;
+    } catch (error) {
+      box.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', loadLodging);
+</script>
+{% endblock %}

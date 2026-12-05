@@ -197,7 +197,10 @@ async def my_rental_bookings(
 ):
     rows = list((await db.execute(
         select(RentalBooking)
-        .where(RentalBooking.client_user_id == current_user.id)
+        .where(
+            RentalBooking.client_user_id == current_user.id,
+            RentalBooking.booking_kind == "rental",
+        )
         .order_by(RentalBooking.start_at.desc())
         .limit(100)
     )).scalars().all())
@@ -523,6 +526,7 @@ async def list_rental_bookings(
     rows = list((await db.execute(
         select(RentalBooking).where(
             RentalBooking.restaurant_id == restaurant.id,
+            RentalBooking.booking_kind == "rental",
             RentalBooking.start_at >= _utc(start_local),
             RentalBooking.start_at < _utc(end_local),
         ).order_by(RentalBooking.start_at)
@@ -541,7 +545,11 @@ async def update_rental_booking(
     restaurant = await _restaurant(db, restaurant_id)
     await _manage(db, restaurant, current_user)
     booking = await db.get(RentalBooking, booking_id)
-    if not booking or booking.restaurant_id != restaurant.id:
+    if (
+        not booking
+        or booking.restaurant_id != restaurant.id
+        or booking.booking_kind != "rental"
+    ):
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
     if booking.status not in ("pending", "confirmed"):
         raise HTTPException(status_code=400, detail="La reserva ya está cerrada")

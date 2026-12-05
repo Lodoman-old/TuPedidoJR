@@ -1,0 +1,353 @@
+{% extends "base.html" %}
+{% block title %}Administrar alojamiento{% endblock %}
+{% block head_extra %}
+<style>
+  .lodging-manage-img { width: 100%; height: 150px; object-fit: cover; background: #eef2f7; }
+  .status-confirmed { background: #0d6efd; }
+  .status-checked_in { background: #198754; }
+  .status-checked_out { background: #6c757d; }
+  .status-cancelled { background: #dc3545; }
+  .status-no_show { background: #fd7e14; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container py-3">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a href="/web/restaurants/{{ restaurant_id }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Volver al negocio</a>
+    <h1 class="h4 mb-0 ms-1" id="lodgingManageTitle">Alojamiento</h1>
+    <button class="btn btn-sm btn-primary ms-auto" onclick="openUnitForm()"><i class="bi bi-plus-lg"></i> Nueva habitación / unidad</button>
+    <button class="btn btn-sm btn-outline-dark" onclick="openBlockForm()"><i class="bi bi-calendar-x"></i> Bloquear fechas</button>
+    <button class="btn btn-sm btn-outline-secondary" onclick="openPropertyForm()"><i class="bi bi-gear"></i> Datos del alojamiento</button>
+  </div>
+
+  <div id="lodgingManageAlert"></div>
+  <div class="row g-2 mb-3" id="lodgingStats"></div>
+
+  <div class="card p-3 mb-4">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <h2 class="h6 mb-0">Habitaciones y unidades</h2>
+      <span class="badge bg-secondary" id="lodgingUnitsCount">0</span>
+    </div>
+    <div class="row g-3" id="lodgingUnits"></div>
+  </div>
+
+  <div class="card p-3">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <h2 class="h6 mb-0">Reservas y bloqueos</h2>
+      <span class="badge bg-secondary" id="lodgingBookingsCount">0</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead class="table-light"><tr><th>Huésped</th><th>Fechas</th><th>Unidad</th><th>Pago</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead>
+        <tbody id="lodgingBookings"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const RID = '{{ restaurant_id }}';
+  const TYPE_LABELS = { hotel: 'Hotel', house: 'Casa', cabin: 'Cabaña', apartment: 'Departamento', room: 'Habitación' };
+  const STATUS_LABELS = {
+    confirmed: 'Confirmada', checked_in: 'En alojamiento', checked_out: 'Finalizada',
+    cancelled: 'Cancelada', no_show: 'No-show', pending: 'Pendiente', completed: 'Finalizada',
+  };
+  const PAYMENT_LABELS = {
+    cash_pending: 'Por cobrar', proof_pending: 'Comprobante pendiente',
+    proof_review: 'Comprobante en revisión', deposit_paid: 'Anticipo pagado',
+    paid: 'Pagado', none: 'Sin pago',
+  };
+  let property = null;
+  let units = [];
+  let bookings = [];
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+  function money(value) {
+    return '$' + Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function prettyDate(value) {
+    if (!value) return '—';
+    const date = new Date(value);
+    return date.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  function nights(start, end) {
+    return Math.max(1, Math.round((new Date(end) - new Date(start)) / 86400000));
+  }
+
+  function openFormModal({ title, body, saveLabel = 'Guardar', onSave, size = 'modal-lg' }) {
+    const el = document.createElement('div');
+    el.className = 'modal fade';
+    el.innerHTML = `
+      <div class="modal-dialog ${size} modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header"><h5 class="modal-title">${esc(title)}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+          <div class="modal-body">${body}</div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="lodgingFormSave">${esc(saveLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const modal = new bootstrap.Modal(el);
+    modal.show();
+    const button = el.querySelector('#lodgingFormSave');
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const keepOpen = await onSave(el);
+        if (keepOpen !== false) modal.hide();
+      } catch (error) {
+        showToast(error.message, 'danger');
+      } finally {
+        button.disabled = false;
+      }
+    });
+    el.addEventListener('hidden.bs.modal', () => el.remove());
+    return { el, modal };
+  }
+
+  async function loadAll() {
+    const box = document.getElementById('lodgingManageAlert');
+    try {
+      [property, units, bookings] = await Promise.all([
+        getRestaurant(RID),
+        listLodgingUnits(RID),
+        listLodgingBookings(RID),
+      ]);
+      document.getElementById('lodgingManageTitle').textContent = `${property.name} · ${TYPE_LABELS[property.lodging_type] || 'Alojamiento'}`;
+      renderStats();
+      renderUnits();
+      renderBookings();
+      box.innerHTML = '';
+    } catch (error) {
+      box.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+    }
+  }
+
+  function renderStats() {
+    const today = new Date().toISOString().slice(0, 10);
+    const arrivals = bookings.filter(row => !row.is_block && row.start_at?.slice(0, 10) === today && row.status === 'confirmed').length;
+    const departures = bookings.filter(row => !row.is_block && row.end_at?.slice(0, 10) === today && row.status === 'checked_in').length;
+    const active = bookings.filter(row => !row.is_block && ['confirmed', 'checked_in'].includes(row.status)).length;
+    document.getElementById('lodgingStats').innerHTML = `
+      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Llegadas hoy</div><div class="h5 mb-0">${arrivals}</div></div></div>
+      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Salidas hoy</div><div class="h5 mb-0">${departures}</div></div></div>
+      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Reservas activas</div><div class="h5 mb-0">${active}</div></div></div>
+      <div class="col-6 col-md-3"><div class="card p-2"><div class="small text-muted">Unidades</div><div class="h5 mb-0">${units.length}</div></div></div>`;
+  }
+
+  function renderUnits() {
+    document.getElementById('lodgingUnitsCount').textContent = units.length;
+    const box = document.getElementById('lodgingUnits');
+    if (!units.length) {
+      box.innerHTML = '<div class="col-12 text-muted">Aún no hay habitaciones o unidades. Crea la primera.</div>';
+      return;
+    }
+    box.innerHTML = units.map(unit => {
+      const image = unit.image_url
+        ? `<img src="${esc(unit.image_url)}" class="lodging-manage-img" alt="${esc(unit.name)}">`
+        : `<div class="lodging-manage-img d-flex align-items-center justify-content-center text-muted"><i class="bi bi-image fs-2"></i></div>`;
+      return `<div class="col-12 col-md-6 col-lg-4">
+        <div class="card h-100 overflow-hidden">
+          ${image}
+          <div class="card-body d-flex flex-column">
+            <div class="d-flex justify-content-between gap-2">
+              <h5 class="h6 mb-1">${esc(unit.name)}</h5>
+              <span class="badge ${unit.is_active ? 'bg-success' : 'bg-secondary'}">${unit.is_active ? 'Activa' : 'Inactiva'}</span>
+            </div>
+            <div class="small text-muted">${unit.capacity_adults} adultos · ${unit.capacity_children} niños · ${unit.bedrooms} rec. · ${unit.beds} cama(s)</div>
+            <div class="mt-1"><strong>${money(unit.price)}</strong> / noche · ${unit.stock} unidad(es)</div>
+            <div class="small text-muted">Mínimo ${unit.min_nights} noche(s) · check-in ${unit.check_in_time?.slice(0,5) || '15:00'} · check-out ${unit.check_out_time?.slice(0,5) || '12:00'}</div>
+            <div class="mt-2 d-flex gap-1">
+              <button class="btn btn-sm btn-outline-primary" onclick="openUnitForm('${unit.id}')"><i class="bi bi-pencil"></i> Editar</button>
+              <button class="btn btn-sm btn-outline-danger" onclick="removeUnit('${unit.id}')"><i class="bi bi-trash"></i></button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function unitFormBody(unit) {
+    const value = unit || {};
+    return `
+      <div class="row g-2">
+        <div class="col-12"><label class="form-label small mb-1">Nombre</label><input class="form-control" id="unitName" value="${esc(value.name || '')}" placeholder="Ej. Habitación doble, Cabaña Luna"></div>
+        <div class="col-12"><label class="form-label small mb-1">Descripción</label><textarea class="form-control" id="unitDescription" rows="2">${esc(value.description || '')}</textarea></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Precio por noche</label><input type="number" class="form-control" id="unitPrice" min="0" step="0.01" value="${value.price ?? 0}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Unidades disponibles</label><input type="number" class="form-control" id="unitStock" min="1" value="${value.stock ?? 1}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Mínimo de noches</label><input type="number" class="form-control" id="unitMinNights" min="1" value="${value.min_nights ?? 1}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Activa</label><div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="unitActive" ${value.is_active !== false ? 'checked' : ''}><label class="form-check-label" for="unitActive">Se puede reservar</label></div></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1">Adultos</label><input type="number" class="form-control" id="unitAdults" min="1" value="${value.capacity_adults ?? 2}"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1">Niños</label><input type="number" class="form-control" id="unitChildren" min="0" value="${value.capacity_children ?? 0}"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1">Recámaras</label><input type="number" class="form-control" id="unitBedrooms" min="0" value="${value.bedrooms ?? 1}"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1">Baños</label><input type="number" class="form-control" id="unitBathrooms" min="0" value="${value.bathrooms ?? 1}"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1">Camas</label><input type="number" class="form-control" id="unitBeds" min="1" value="${value.beds ?? 1}"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-1">Limpieza</label><input type="number" class="form-control" id="unitCleaning" min="0" step="0.01" value="${value.cleaning_fee ?? 0}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Check-in</label><input type="time" class="form-control" id="unitCheckIn" value="${(value.check_in_time || '15:00').slice(0,5)}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Check-out</label><input type="time" class="form-control" id="unitCheckOut" value="${(value.check_out_time || '12:00').slice(0,5)}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Depósito de garantía</label><input type="number" class="form-control" id="unitDeposit" min="0" step="0.01" value="${value.security_deposit ?? 0}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Servicios</label><input class="form-control" id="unitAmenities" value="${esc((value.amenities || []).join(', '))}" placeholder="WiFi, estacionamiento, cocina"></div>
+        <div class="col-12"><label class="form-label small mb-1">Foto principal</label><input type="file" class="form-control" id="unitImage" accept="image/jpeg,image/png,image/webp"></div>
+      </div>`;
+  }
+
+  function openUnitForm(unitId = null) {
+    const unit = unitId ? units.find(row => String(row.id) === String(unitId)) : null;
+    openFormModal({
+      title: unit ? 'Editar unidad' : 'Nueva habitación / unidad',
+      body: unitFormBody(unit),
+      saveLabel: unit ? 'Guardar cambios' : 'Crear unidad',
+      onSave: async (el) => {
+        const data = {
+          name: el.querySelector('#unitName').value.trim(),
+          description: el.querySelector('#unitDescription').value.trim() || null,
+          price: Number(el.querySelector('#unitPrice').value || 0),
+          stock: Number(el.querySelector('#unitStock').value || 1),
+          capacity_adults: Number(el.querySelector('#unitAdults').value || 1),
+          capacity_children: Number(el.querySelector('#unitChildren').value || 0),
+          bedrooms: Number(el.querySelector('#unitBedrooms').value || 0),
+          bathrooms: Number(el.querySelector('#unitBathrooms').value || 0),
+          beds: Number(el.querySelector('#unitBeds').value || 1),
+          amenities: el.querySelector('#unitAmenities').value.split(',').map(item => item.trim()).filter(Boolean),
+          min_nights: Number(el.querySelector('#unitMinNights').value || 1),
+          check_in_time: el.querySelector('#unitCheckIn').value || '15:00',
+          check_out_time: el.querySelector('#unitCheckOut').value || '12:00',
+          cleaning_fee: Number(el.querySelector('#unitCleaning').value || 0),
+          security_deposit: Number(el.querySelector('#unitDeposit').value || 0),
+          is_active: el.querySelector('#unitActive').checked,
+        };
+        if (!data.name) throw new Error('Escribe el nombre de la unidad');
+        let saved = unit ? await updateLodgingUnit(RID, unit.id, data) : await createLodgingUnit(RID, data);
+        const file = el.querySelector('#unitImage').files?.[0];
+        if (file) await uploadLodgingUnitImage(RID, saved.id, file);
+        showToast(unit ? 'Unidad actualizada' : 'Unidad creada');
+        await loadAll();
+      },
+    });
+  }
+
+  function removeUnit(unitId) {
+    const unit = units.find(row => String(row.id) === String(unitId));
+    const name = unit?.name || 'esta unidad';
+    const modal = openFormModal({
+      title: 'Eliminar unidad',
+      body: `<p>¿Eliminar <strong>${esc(name)}</strong>?</p><p class="small text-muted mb-0">Las reservas anteriores se conservan. Esta acción no se puede deshacer.</p>`,
+      saveLabel: 'Eliminar',
+      onSave: async () => {
+        await deleteLodgingUnit(RID, unitId);
+        showToast('Unidad eliminada');
+        await loadAll();
+      },
+    });
+    modal.el.querySelector('#lodgingFormSave').className = 'btn btn-danger';
+  }
+
+  function openBlockForm() {
+    if (!units.length) { showToast('Primero crea una unidad', 'warning'); return; }
+    const options = units.map(unit => `<option value="${unit.id}">${esc(unit.name)}</option>`).join('');
+    openFormModal({
+      title: 'Bloquear fechas',
+      body: `<div class="row g-2">
+        <div class="col-12"><label class="form-label small mb-1">Unidad</label><select class="form-select" id="blockUnit">${options}</select></div>
+        <div class="col-6"><label class="form-label small mb-1">Desde</label><input type="date" class="form-control" id="blockFrom"></div>
+        <div class="col-6"><label class="form-label small mb-1">Hasta</label><input type="date" class="form-control" id="blockTo"></div>
+        <div class="col-4"><label class="form-label small mb-1">Unidades</label><input type="number" class="form-control" id="blockQuantity" min="1" value="1"></div>
+        <div class="col-8"><label class="form-label small mb-1">Motivo</label><input class="form-control" id="blockNotes" placeholder="Mantenimiento, uso del dueño..."></div>
+      </div>`,
+      saveLabel: 'Bloquear',
+      onSave: async (el) => {
+        const from = el.querySelector('#blockFrom').value;
+        const to = el.querySelector('#blockTo').value;
+        if (!from || !to || to <= from) throw new Error('Elige fechas válidas');
+        await createLodgingBlock(RID, {
+          unit_id: el.querySelector('#blockUnit').value,
+          check_in: from,
+          check_out: to,
+          quantity: Number(el.querySelector('#blockQuantity').value || 1),
+          notes: el.querySelector('#blockNotes').value.trim() || null,
+        });
+        showToast('Fechas bloqueadas');
+        await loadAll();
+      },
+    });
+  }
+
+  function renderBookings() {
+    document.getElementById('lodgingBookingsCount').textContent = bookings.length;
+    const body = document.getElementById('lodgingBookings');
+    if (!bookings.length) {
+      body.innerHTML = '<tr><td colspan="6" class="text-muted">Todavía no hay reservas.</td></tr>';
+      return;
+    }
+    body.innerHTML = bookings.map(booking => {
+      const status = booking.status || 'confirmed';
+      const label = STATUS_LABELS[status] || status;
+      const unitNames = (booking.items || []).map(item => `${esc(item.name)} ×${item.quantity}`).join('<br>');
+      const dates = `${prettyDate(booking.start_at)} → ${prettyDate(booking.end_at)}`;
+      const actions = [];
+      if (!booking.is_block) {
+        if (status === 'confirmed') {
+          actions.push(`<button class="btn btn-sm btn-success" onclick="setLodgingStatus('${booking.id}', 'checked_in')">Check-in</button>`);
+          actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="setLodgingStatus('${booking.id}', 'cancelled')">Cancelar</button>`);
+          actions.push(`<button class="btn btn-sm btn-outline-warning" onclick="setLodgingStatus('${booking.id}', 'no_show')">No-show</button>`);
+        } else if (status === 'checked_in') {
+          actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="setLodgingStatus('${booking.id}', 'checked_out')">Check-out</button>`);
+        }
+      }
+      return `<tr>
+        <td>${booking.is_block ? '<span class="badge bg-dark">Bloqueo</span>' : `<strong>${esc(booking.client_name)}</strong><div class="small text-muted">${esc(booking.client_phone || '')}</div>`}</td>
+        <td class="small">${dates}</td>
+        <td class="small">${unitNames}</td>
+        <td class="small">${money(Number(booking.cash_due || 0) + Number(booking.online_amount || 0))}<div class="text-muted">${esc(booking.payment_method || '')} · ${esc(PAYMENT_LABELS[booking.payment_status] || booking.payment_status || '')}</div></td>
+        <td><span class="badge status-${status}">${label}</span></td>
+        <td class="text-end"><div class="d-flex gap-1 justify-content-end flex-wrap">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
+      </tr>`;
+    }).join('');
+  }
+
+  async function setLodgingStatus(bookingId, status) {
+    try {
+      await updateLodgingBookingStatus(RID, bookingId, status);
+      showToast('Estado actualizado');
+      await loadAll();
+    } catch (error) {
+      showToast(error.message, 'danger');
+    }
+  }
+
+  function openPropertyForm() {
+    if (!property) return;
+    openFormModal({
+      title: 'Datos del alojamiento',
+      body: `<div class="row g-2">
+        <div class="col-12"><label class="form-label small mb-1">Nombre</label><input class="form-control" id="propName" value="${esc(property.name || '')}"></div>
+        <div class="col-12"><label class="form-label small mb-1">Descripción</label><textarea class="form-control" id="propDescription" rows="3">${esc(property.description || '')}</textarea></div>
+        <div class="col-6"><label class="form-label small mb-1">Tipo</label><select class="form-select" id="propType">${Object.entries(TYPE_LABELS).map(([value, label]) => `<option value="${value}" ${property.lodging_type === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+        <div class="col-6"><label class="form-label small mb-1">Colonia / comunidad</label><input class="form-control" id="propNeighborhood" value="${esc(property.neighborhood || '')}"></div>
+        <div class="col-12"><label class="form-label small mb-1">Punto de referencia</label><input class="form-control" id="propLandmark" value="${esc(property.landmark || '')}" placeholder="Cerca del centro, frente a la plaza..."></div>
+      </div>`,
+      saveLabel: 'Guardar',
+      onSave: async (el) => {
+        await updateRestaurantProfile(RID, {
+          name: el.querySelector('#propName').value.trim(),
+          description: el.querySelector('#propDescription').value.trim() || null,
+          lodging_type: el.querySelector('#propType').value,
+          neighborhood: el.querySelector('#propNeighborhood').value.trim() || null,
+          landmark: el.querySelector('#propLandmark').value.trim() || null,
+        });
+        showToast('Datos actualizados');
+        await loadAll();
+      },
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', loadAll);
+</script>
+{% endblock %}

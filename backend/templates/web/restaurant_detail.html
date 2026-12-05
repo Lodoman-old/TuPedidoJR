@@ -310,29 +310,36 @@
     try {
       const r = await getRestaurant(RID);
       restaurantData = r;
+      const isLodging = r.business_type === 'lodging';
+      if (isLodging && !r.viewer_role) {
+        window.location.href = `/web/hoteles/${RID}`;
+        return;
+      }
       const isRental = r.business_type === 'rental';
-      const isAgenda = Boolean(r.appointments_enabled) && !isRental;
+      const isAgenda = Boolean(r.appointments_enabled) && !isRental && !isLodging;
       const agendaOnly = isAgenda && r.catalog_enabled === false;
-      const isStore = Boolean(r.business_type && r.business_type !== 'restaurant') && !agendaOnly && !isRental;
+      const isStore = Boolean(r.business_type && r.business_type !== 'restaurant') && !agendaOnly && !isRental && !isLodging;
       businessIsStore = isStore;
       commissionRate = Number(r.effective_commission_percentage || 0);
       loading.classList.add('d-none');
-      if (agendaOnly || isRental) {
+      if (agendaOnly || isRental || isLodging) {
         document.getElementById('restaurantCartBtn')?.classList.add('d-none');
       }
       if (isRental) await loadRentalItems();
-      else if (r.appointments_enabled) await loadAgendaServices();
+      else if (r.appointments_enabled && !isLodging) await loadAgendaServices();
 
       const cuisine = r.cuisine
         ? `<span class="badge bg-dark ms-1">${esc(r.cuisine)}</span>`
         : '';
-      const businessBadge = isRental
-        ? '<span class="badge bg-warning text-dark ms-1">Rentas</span>'
-        : (isAgenda
-          ? (r.catalog_enabled === false
-            ? '<span class="badge bg-info text-dark ms-1">Servicios</span>'
-            : '<span class="badge bg-info text-dark ms-1">Servicios y productos</span>')
-          : (isStore ? '<span class="badge bg-info text-dark ms-1">Tienda</span>' : ''));
+      const businessBadge = isLodging
+        ? '<span class="badge bg-info text-dark ms-1">Alojamiento</span>'
+        : (isRental
+          ? '<span class="badge bg-warning text-dark ms-1">Rentas</span>'
+          : (isAgenda
+            ? (r.catalog_enabled === false
+              ? '<span class="badge bg-info text-dark ms-1">Servicios</span>'
+              : '<span class="badge bg-info text-dark ms-1">Servicios y productos</span>')
+            : (isStore ? '<span class="badge bg-info text-dark ms-1">Tienda</span>' : '')));
       const openBadge = r.is_open_now === false
         ? '<span class="badge bg-secondary">Cerrado</span>'
         : '<span class="badge bg-success">Abierto</span>';
@@ -346,17 +353,19 @@
       const pickupBadge = (!agendaOnly && !isRental && r.pickup_enabled)
         ? '<span class="badge bg-primary">Recoger en el negocio</span>'
         : '';
-      const deliveryLabel = isRental
-        ? 'Renta de artículos'
-        : (agendaOnly
-          ? 'Agenda de servicios'
-          : (r.pickup_enabled
-            ? 'Envío o recoger en el negocio'
-            : (r.delivery_mode === 'own'
-              ? (Number(r.delivery_fee || 0) > 0
-                ? `Envío ${money0(r.delivery_fee)}`
-                : 'Envío gratis')
-              : 'Envío calculado por distancia')));
+      const deliveryLabel = isLodging
+        ? 'Alojamiento por noche'
+        : (isRental
+          ? 'Renta de artículos'
+          : (agendaOnly
+            ? 'Agenda de servicios'
+            : (r.pickup_enabled
+              ? 'Envío o recoger en el negocio'
+              : (r.delivery_mode === 'own'
+                ? (Number(r.delivery_fee || 0) > 0
+                  ? `Envío ${money0(r.delivery_fee)}`
+                  : 'Envío gratis')
+                : 'Envío calculado por distancia'))));
 
       header.innerHTML = `
         <div class="card p-3 restaurant-head">
@@ -416,20 +425,28 @@
             buttons.push(`<button class="btn btn-sm btn-outline-success" onclick="showAddItem()">+ ${isStore || isAgenda ? 'Producto' : 'Platillo'}</button>`);
             buttons.push('<button class="btn btn-sm btn-outline-dark" onclick="showImportMenu()"><i class="bi bi-file-earmark-spreadsheet"></i> Importar Excel</button>');
           }
-          buttons.push(`<a href="/web/restaurants/${RID}/orders" class="btn btn-sm btn-nav-orders"><i class="bi bi-receipt"></i> Pedidos</a>`);
-          if (!isStore && !r.appointments_enabled) {
+          if (!isLodging) {
+            buttons.push(`<a href="/web/restaurants/${RID}/orders" class="btn btn-sm btn-nav-orders"><i class="bi bi-receipt"></i> Pedidos</a>`);
+          }
+          if (!isStore && !r.appointments_enabled && !isLodging) {
             buttons.push(`<a href="/web/restaurants/${RID}/reservations" class="btn btn-sm btn-nav-reservations"><i class="bi bi-calendar-check"></i> Reservaciones</a>`);
           }
-          if (canManage && !isRental) {
+          if (canManage && !isRental && !isLodging) {
             buttons.push(`<a href="/web/restaurants/${RID}/agenda" class="btn btn-sm btn-nav-agenda"><i class="bi bi-calendar-week"></i> Agenda</a>`);
           }
           if (canManage && isRental) {
             buttons.push(`<a href="/web/restaurants/${RID}/rentals" class="btn btn-sm btn-nav-rentals"><i class="bi bi-box2-heart"></i> Rentas</a>`);
           }
-          if (isStore || r.accepts_custom_requests) {
+          if (canManage && isLodging) {
+            buttons.push(`<a href="/web/restaurants/${RID}/lodging" class="btn btn-sm btn-primary"><i class="bi bi-building"></i> Alojamiento</a>`);
+            buttons.push(`<a href="/web/hoteles/${RID}" target="_blank" class="btn btn-sm btn-outline-secondary"><i class="bi bi-globe"></i> Página de alojamiento</a>`);
+          }
+          if ((isStore || r.accepts_custom_requests) && !isLodging) {
             buttons.push(`<a href="/web/restaurants/${RID}/requests" class="btn btn-sm btn-nav-requests"><i class="bi bi-chat-square-text"></i> ${isStore ? 'Solicitudes' : 'Pedidos especiales'}</a>`);
           }
-          buttons.push(`<a href="/web/restaurants/${RID}/shipments" class="btn btn-sm btn-nav-shipments"><i class="bi bi-box-seam"></i> Envíos</a>`);
+          if (!isLodging) {
+            buttons.push(`<a href="/web/restaurants/${RID}/shipments" class="btn btn-sm btn-nav-shipments"><i class="bi bi-box-seam"></i> Envíos</a>`);
+          }
           if (canFinance) {
             buttons.push(`<a href="/web/restaurants/${RID}/earnings" class="btn btn-sm btn-nav-earnings"><i class="bi bi-cash-stack"></i> Ganancias</a>`);
           }
@@ -464,6 +481,19 @@
       if (commissionRate > 0 && canManage) {
         const note = `Tus precios son la base. Al cliente se le suma ${commissionRate.toFixed(1)}% de comisión de plataforma y ese porcentaje ya está incluido en el precio que ve.`;
         header.insertAdjacentHTML('beforeend', `<div class="alert alert-info py-2 small mt-2 mb-0">${esc(note)}</div>`);
+      }
+
+      if (isLodging) {
+        container.innerHTML = `<div class="card p-4">
+          <h5 class="mb-2"><i class="bi bi-building"></i> Alojamiento</h5>
+          <p class="text-muted mb-3">Las habitaciones, casas o cabañas y las reservas se administran desde el panel de alojamiento.</p>
+          <div class="d-flex gap-2 flex-wrap">
+            <a class="btn btn-primary" href="/web/restaurants/${RID}/lodging">Administrar alojamiento</a>
+            <a class="btn btn-outline-secondary" href="/web/hoteles/${RID}" target="_blank">Ver página pública</a>
+          </div>
+        </div>`;
+        updateCartBadge();
+        return;
       }
 
       if (r.catalog_enabled === false) {

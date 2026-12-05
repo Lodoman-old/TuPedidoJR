@@ -73,7 +73,7 @@
       </div>
     </div>
   </header>
-  {% set business_pages = ['restaurante', 'negocio', 'menu', 'pedidos', 'envios'] %}
+  {% set business_pages = ['restaurante', 'negocio', 'menu', 'pedidos', 'envios', 'alojamiento'] %}
   <div class="wrap layout{% if page not in business_pages %} single{% endif %}">
     {% if page in business_pages %}
     <nav class="noprint">
@@ -82,6 +82,7 @@
       <a href="/manuales/menu" class="{% if page == 'menu' %}active{% endif %}">Menú/catálogo y precios</a>
       <a href="/manuales/pedidos" class="{% if page == 'pedidos' %}active{% endif %}">Pedidos y cobros</a>
       <a href="/manuales/envios" class="{% if page == 'envios' %}active{% endif %}">Envíos de negocio</a>
+      <a href="/manuales/alojamiento" class="{% if page == 'alojamiento' %}active{% endif %}">Hoteles y alojamiento</a>
     </nav>
     {% endif %}
     <main>

@@ -141,6 +141,9 @@ class RestaurantOut(BaseModel):
     delivery_mode: str = "platform"
     delivery_enabled: bool = True
     business_type: str = "restaurant"
+    lodging_type: str | None = None
+    neighborhood: str | None = None
+    landmark: str | None = None
     catalog_enabled: bool = True
     accepts_custom_requests: bool = True
     appointments_enabled: bool = False
@@ -184,6 +187,9 @@ class RestaurantListItem(BaseModel):
     slug: str | None = None
     delivery_mode: str = "platform"
     business_type: str = "restaurant"
+    lodging_type: str | None = None
+    neighborhood: str | None = None
+    landmark: str | None = None
     catalog_enabled: bool = True
     accepts_custom_requests: bool = True
     appointments_enabled: bool = False
@@ -262,6 +268,9 @@ class RestaurantProfileUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
     cuisine: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=20)
+    lodging_type: str | None = Field(default=None, pattern="^(hotel|house|cabin|apartment|room)$")
+    neighborhood: str | None = Field(default=None, max_length=120)
+    landmark: str | None = Field(default=None, max_length=200)
     is_open: bool | None = None
     public_page_enabled: bool | None = None
     show_address: bool | None = None
@@ -288,10 +297,13 @@ class RestaurantRegistrationCreate(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     restaurant_name: str = Field(..., min_length=2, max_length=150)
     cuisine: str | None = Field(default=None, max_length=100)
-    business_type: str = Field(default="restaurant", pattern="^(restaurant|store|pharmacy|grocery|hardware|services|rental|other)$")
+    business_type: str = Field(default="restaurant", pattern="^(restaurant|store|pharmacy|grocery|hardware|services|rental|lodging|other)$")
     address: str = Field(..., min_length=5)
     lat: float
     lng: float
+    lodging_type: str | None = Field(default=None, pattern="^(hotel|house|cabin|apartment|room)$")
+    neighborhood: str | None = Field(default=None, max_length=120)
+    landmark: str | None = Field(default=None, max_length=200)
     # Honeypot: los humanos lo dejan vacío.
     website: str | None = Field(default=None, max_length=200)
 

@@ -1,0 +1,397 @@
+"""Tests for lodging (hoteles, casas y cabañas)."""
+
+import uuid
+from datetime import date, time, timedelta
+
+import pytest
+from httpx import AsyncClient
+
+from app.models.business_service import BusinessService
+from app.models.restaurant import Restaurant
+
+
+def _headers(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def owner_token(client: AsyncClient):
+    resp = await client.post("/api/v1/auth/register", json={
+        "name": "Hotel Owner", "email": "hotel-owner@test.com", "password": "pass1234",
+    })
+    return resp.json()["access_token"]
+
+
+@pytest.fixture
+async def customer_token(client: AsyncClient):
+    resp = await client.post("/api/v1/auth/register", json={
+        "name": "Hotel Guest", "email": "hotel-guest@test.com", "password": "pass1234",
+    })
+    return resp.json()["access_token"]
+
+
+@pytest.fixture
+async def other_token(client: AsyncClient):
+    resp = await client.post("/api/v1/auth/register", json={
+        "name": "Other Hotel", "email": "other-hotel@test.com", "password": "pass1234",
+    })
+    return resp.json()["access_token"]
+
+
+@pytest.fixture
+async def lodging(db_session, owner_token):
+    from app.core.security import decode_access_token
+
+    owner_id = decode_access_token(owner_token)["sub"]
+    restaurant = Restaurant(
+        id=uuid.uuid4(),
+        owner_id=owner_id,
+        name="Hotel Centro",
+        description="Hotel de prueba",
+        business_type="lodging",
+        lodging_type="hotel",
+        neighborhood="Centro",
+        landmark="Frente a la plaza",
+        location="SRID=4326;POINT(-100.995 20.643)",
+        address="Calle Principal 1",
+        phone="555-0000",
+        is_open=True,
+        rating=4.5,
+        delivery_radius_m=3000,
+        delivery_fee=0,
+        status="active",
+        public_page_enabled=True,
+        catalog_enabled=False,
+        appointments_enabled=False,
+        affiliation_expires_at=date.today() + timedelta(days=365),
+    )
+    db_session.add(restaurant)
+    await db_session.flush()
+    unit = BusinessService(
+        id=uuid.uuid4(),
+        restaurant_id=restaurant.id,
+        name="Habitación doble",
+        description="Cama king size",
+        price=850,
+        stock=2,
+        is_rental=True,
+        is_active=True,
+        duration_min=1440,
+        capacity_adults=2,
+        capacity_children=1,
+        bedrooms=1,
+        bathrooms=1,
+        beds=1,
+        min_nights=1,
+        check_in_time=time(15, 0),
+        check_out_time=time(12, 0),
+        amenities="WiFi, Estacionamiento",
+    )
+    db_session.add(unit)
+    await db_session.commit()
+    await db_session.refresh(restaurant)
+    await db_session.refresh(unit)
+    return restaurant, unit
+
+
+class TestLodgingSearch:
+    async def test_search_returns_lodging(self, client, lodging):
+        restaurant, unit = lodging
+        resp = await client.get("/api/v1/lodging/search", params={"guests": 2})
+        assert resp.status_code == 200
+        rows = resp.json()
+        assert any(row["id"] == str(restaurant.id) for row in rows)
+        row = next(row for row in rows if row["id"] == str(restaurant.id))
+        assert row["lodging_type"] == "hotel"
+        assert row["neighborhood"] == "Centro"
+        assert float(row["price_from"]) == 850.0
+        assert row["units_count"] == 1
+
+    async def test_search_by_zone(self, client, lodging):
+        resp = await client.get("/api/v1/lodging/search", params={"zone": "Centro"})
+        assert resp.status_code == 200
+        assert resp.json()
+        empty = await client.get("/api/v1/lodging/search", params={"zone": "Otra"})
+        assert empty.status_code == 200
+        assert empty.json() == []
+
+    async def test_property_detail(self, client, lodging):
+        restaurant, _ = lodging
+        resp = await client.get(f"/api/v1/lodging/{restaurant.id}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["property"]["name"] == "Hotel Centro"
+        assert data["units"][0]["capacity_adults"] == 2
+        assert "WiFi" in data["property"]["amenities"]
+
+    async def test_lodging_pages_load(self, client, lodging):
+        restaurant, _ = lodging
+        search_page = await client.get("/web/hoteles")
+        assert search_page.status_code == 200
+        detail_page = await client.get(f"/web/hoteles/{restaurant.id}")
+        assert detail_page.status_code == 200
+
+
+class TestLodgingAvailability:
+    async def test_availability_counts_free_units(self, client, lodging):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=1)
+        check_out = check_in + timedelta(days=2)
+        resp = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/availability",
+            params={"check_in": check_in.isoformat(), "check_out": check_out.isoformat(), "guests": 2},
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["nights"] == 2
+        row = data["units"][0]
+        assert row["available"] is True
+        assert row["available_quantity"] == 2
+        assert float(row["nightly_total"]) == 1700.0
+
+
+class TestLodgingBooking:
+    async def test_create_cash_booking(self, client, lodging, customer_token):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=1)
+        check_out = check_in + timedelta(days=2)
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "children": 0,
+                "client_name": "Huésped Prueba",
+                "client_phone": "555-1111",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        data = resp.json()
+        assert data["booking_kind"] == "lodging"
+        assert data["status"] == "confirmed"
+        assert data["items"][0]["nights"] == 2
+        assert data["adults"] == 2
+
+        availability = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/availability",
+            params={"check_in": check_in.isoformat(), "check_out": check_out.isoformat(), "guests": 2},
+        )
+        assert availability.json()["units"][0]["available_quantity"] == 1
+
+    async def test_overbooking_is_rejected(self, client, lodging, customer_token):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=3)
+        check_out = check_in + timedelta(days=1)
+        payload = {
+            "unit_id": str(unit.id),
+            "quantity": 2,
+            "check_in": check_in.isoformat(),
+            "check_out": check_out.isoformat(),
+            "adults": 2,
+            "client_name": "Grupo",
+            "payment_mode": "cash",
+            "payment_method": "cash",
+            "accept_terms": True,
+        }
+        first = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token), json=payload,
+        )
+        assert first.status_code == 201, first.text
+        second = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token), json=payload,
+        )
+        assert second.status_code == 409
+
+    async def test_min_nights_is_enforced(self, client, lodging, customer_token, db_session):
+        restaurant, unit = lodging
+        unit.min_nights = 3
+        await db_session.commit()
+        check_in = date.today() + timedelta(days=5)
+        check_out = check_in + timedelta(days=1)
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert resp.status_code == 400
+        assert "mínima" in resp.json()["detail"].lower()
+
+    async def test_capacity_is_enforced(self, client, lodging, customer_token):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=7)
+        check_out = check_in + timedelta(days=1)
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 5,
+                "children": 0,
+                "client_name": "Huésped",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert resp.status_code == 400
+        assert "huéspedes" in resp.json()["detail"].lower()
+
+
+class TestLodgingOwner:
+    async def test_lodging_registration_saves_type_and_zone(self, client, db_session):
+        resp = await client.post("/api/v1/restaurant-registration", json={
+            "owner_name": "Casa Luna",
+            "email": "casa-luna@test.com",
+            "phone": "5550003333",
+            "password": "pass1234",
+            "restaurant_name": "Cabaña Luna",
+            "business_type": "lodging",
+            "lodging_type": "cabin",
+            "neighborhood": "La Luz",
+            "landmark": "Camino a la presa",
+            "address": "Camino a la presa s/n, La Luz",
+            "lat": 20.65,
+            "lng": -101.0,
+        })
+        assert resp.status_code == 201, resp.text
+        from sqlalchemy import select
+        restaurant = await db_session.scalar(
+            select(Restaurant).where(Restaurant.name == "Cabaña Luna")
+        )
+        assert restaurant is not None
+        assert restaurant.business_type == "lodging"
+        assert restaurant.lodging_type == "cabin"
+        assert restaurant.neighborhood == "La Luz"
+        assert restaurant.landmark == "Camino a la presa"
+        assert restaurant.catalog_enabled is False
+
+    async def test_owner_can_create_and_edit_unit(self, client, lodging, owner_token):
+        restaurant, _ = lodging
+        created = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/units",
+            headers=_headers(owner_token),
+            json={
+                "name": "Cabaña Luna",
+                "price": 1200,
+                "stock": 1,
+                "capacity_adults": 4,
+                "capacity_children": 2,
+                "bedrooms": 2,
+                "bathrooms": 1,
+                "beds": 2,
+                "amenities": ["Cocina", "WiFi"],
+                "min_nights": 2,
+            },
+        )
+        assert created.status_code == 201, created.text
+        unit_id = created.json()["id"]
+        assert created.json()["amenities"] == ["Cocina", "WiFi"]
+
+        edited = await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/units/{unit_id}",
+            headers=_headers(owner_token),
+            json={"price": 1300, "min_nights": 3},
+        )
+        assert edited.status_code == 200
+        assert float(edited.json()["price"]) == 1300.0
+        assert edited.json()["min_nights"] == 3
+
+    async def test_non_owner_cannot_manage(self, client, lodging, other_token):
+        restaurant, _ = lodging
+        resp = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/units",
+            headers=_headers(other_token),
+        )
+        assert resp.status_code == 403
+
+    async def test_owner_booking_status_flow(self, client, lodging, owner_token, customer_token):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=9)
+        check_out = check_in + timedelta(days=1)
+        created = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert created.status_code == 201
+        booking_id = created.json()["id"]
+
+        checked = await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}",
+            headers=_headers(owner_token),
+            json={"status": "checked_in"},
+        )
+        assert checked.status_code == 200
+        assert checked.json()["status"] == "checked_in"
+
+        out = await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}",
+            headers=_headers(owner_token),
+            json={"status": "checked_out"},
+        )
+        assert out.status_code == 200
+        assert out.json()["status"] == "checked_out"
+        assert out.json()["payment_status"] == "paid"
+
+        bookings = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(owner_token),
+        )
+        assert bookings.status_code == 200
+        assert any(row["id"] == booking_id for row in bookings.json())
+
+    async def test_owner_can_block_dates(self, client, lodging, owner_token):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=12)
+        check_out = check_in + timedelta(days=2)
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/blocks",
+            headers=_headers(owner_token),
+            json={
+                "unit_id": str(unit.id),
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "quantity": 2,
+                "notes": "Mantenimiento",
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["is_block"] is True
+
+        availability = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/availability",
+            params={"check_in": check_in.isoformat(), "check_out": check_out.isoformat(), "guests": 2},
+        )
+        assert availability.json()["units"][0]["available_quantity"] == 0

@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% block title %}Hoteles y alojamiento en Juventino Rosas{% endblock %}
+{% block head_extra %}
+<meta name="description" content="Encuentra hoteles, casas, cabañas y departamentos en Juventino Rosas. Busca por fechas, huéspedes y colonia o comunidad, y reserva en línea.">
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<style>
+  .lodging-card img { width: 100%; height: 180px; object-fit: cover; background: #eef2f7; }
+  .lodging-card .price { font-size: 1.15rem; font-weight: 700; color: #0d6efd; }
+  .lodging-hero { background: linear-gradient(135deg, #0f766e, #0d6efd); color: #fff; border-radius: 18px; }
+  #lodgingMap { border-radius: 14px; overflow: hidden; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container py-3">
+  <div class="lodging-hero p-4 mb-3">
+    <h1 class="h3 mb-1">Hoteles y alojamiento en Juventino Rosas</h1>
+    <p class="mb-0 opacity-75">Hoteles, casas, cabañas y departamentos para tus fechas.</p>
+  </div>
+
+  <form id="lodgingSearchForm" class="card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">Llegada</label>
+        <input type="date" class="form-control" id="lodgingCheckIn">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">Salida</label>
+        <input type="date" class="form-control" id="lodgingCheckOut">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">Huéspedes</label>
+        <input type="number" class="form-control" id="lodgingGuests" min="1" max="20" value="2">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">Zona</label>
+        <select class="form-select" id="lodgingZone"><option value="">Todas</option></select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small mb-1">Tipo</label>
+        <select class="form-select" id="lodgingType"><option value="">Todos</option></select>
+      </div>
+      <div class="col-12 col-md-2">
+        <button class="btn btn-primary w-100" type="submit"><i class="bi bi-search"></i> Buscar</button>
+      </div>
+      <div class="col-12">
+        <div class="input-group input-group-sm mt-1">
+          <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+          <input class="form-control" id="lodgingQuery" placeholder="Buscar por nombre, colonia, comunidad o punto de referencia...">
+        </div>
+      </div>
+    </div>
+    <details class="mt-2">
+      <summary class="small text-muted">Más filtros</summary>
+      <div class="row g-2 mt-2">
+        <div class="col-6 col-md-2">
+          <label class="form-label small mb-1">Precio mínimo</label>
+          <input type="number" class="form-control form-control-sm" id="lodgingMinPrice" min="0" step="50">
+        </div>
+        <div class="col-6 col-md-2">
+          <label class="form-label small mb-1">Precio máximo</label>
+          <input type="number" class="form-control form-control-sm" id="lodgingMaxPrice" min="0" step="50">
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label small mb-1">Ordenar por</label>
+          <select class="form-select form-select-sm" id="lodgingSort">
+            <option value="recommended">Recomendados</option>
+            <option value="price">Precio</option>
+            <option value="rating">Calificación</option>
+            <option value="name">Nombre</option>
+          </select>
+        </div>
+        <div class="col-12 col-md-5">
+          <label class="form-label small mb-1">Servicios</label>
+          <div id="lodgingAmenities" class="d-flex gap-2 flex-wrap small"></div>
+        </div>
+      </div>
+    </details>
+  </form>
+
+  <div id="lodgingResults" class="row g-3"></div>
+  <div id="lodgingMap" class="mt-3 d-none" style="height:360px"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const LODGING_CENTER = [20.6435, -100.9950];
+  let lodgingMap = null;
+  let lodgingMarkers = [];
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  function money(value) {
+    const n = Number(value || 0);
+    return '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+
+  function typeLabel(value) {
+    return ({
+      hotel: 'Hotel', house: 'Casa', cabin: 'Cabaña', apartment: 'Departamento', room: 'Habitación',
+    })[value] || 'Alojamiento';
+  }
+
+  function dateValue(days) {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+
+  async function loadLodgingFilters() {
+    try {
+      const data = await getLodgingFilters();
+      const zone = document.getElementById('lodgingZone');
+      (data.zones || []).forEach(item => {
+        const option = document.createElement('option');
+        option.value = item;
+        option.textContent = item;
+        zone.appendChild(option);
+      });
+      const type = document.getElementById('lodgingType');
+      (data.types || []).forEach(item => {
+        const option = document.createElement('option');
+        option.value = item.value;
+        option.textContent = item.label;
+        type.appendChild(option);
+      });
+      const amenities = document.getElementById('lodgingAmenities');
+      (data.amenities || []).slice(0, 12).forEach(item => {
+        const label = document.createElement('label');
+        label.className = 'form-check form-check-inline';
+        label.innerHTML = `<input class="form-check-input lodging-amenity" type="checkbox" value="${escapeHtml(item)}"> <span class="form-check-label">${escapeHtml(item)}</span>`;
+        amenities.appendChild(label);
+      });
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+
+  function updateMap(results) {
+    const points = results.filter(row => row.latitude && row.longitude);
+    const mapBox = document.getElementById('lodgingMap');
+    if (!points.length) {
+      mapBox.classList.add('d-none');
+      return;
+    }
+    mapBox.classList.remove('d-none');
+    if (!lodgingMap) {
+      lodgingMap = L.map('lodgingMap').setView(LODGING_CENTER, 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap', maxZoom: 19,
+      }).addTo(lodgingMap);
+    }
+    lodgingMarkers.forEach(marker => marker.remove());
+    lodgingMarkers = points.map(row => {
+      const marker = L.marker([row.latitude, row.longitude]).addTo(lodgingMap);
+      marker.bindPopup(`<strong>${escapeHtml(row.name)}</strong><br>${typeLabel(row.lodging_type)} · desde ${money(row.price_from)} por noche<br><a href="/web/hoteles/${row.id}">Ver y reservar</a>`);
+      return marker;
+    });
+    if (points.length === 1) lodgingMap.setView([points[0].latitude, points[0].longitude], 14);
+    else lodgingMap.fitBounds(points.map(row => [row.latitude, row.longitude]), { padding: [30, 30] });
+  }
+
+  function lodgingCard(row) {
+    const cover = row.logo_url || '/static/logo.png';
+    const price = row.stay_total
+      ? `Total ${money(row.stay_total)} por la estancia`
+      : `Desde ${money(row.price_from)} por noche`;
+    const available = row.available_units !== null && row.available_units !== undefined
+      ? `<span class="badge bg-success">${row.available_units} opción(es)</span>`
+      : '';
+    const amenities = (row.amenities || []).slice(0, 4)
+      .map(item => `<span class="badge bg-light text-dark border me-1">${escapeHtml(item)}</span>`).join('');
+    return `<div class="col-12 col-md-6 col-lg-4">
+      <div class="card lodging-card h-100 overflow-hidden">
+        <a href="/web/hoteles/${row.id}"><img src="${escapeHtml(cover)}" alt="${escapeHtml(row.name)}" onerror="this.src='/static/logo.png'"></a>
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between gap-2">
+            <span class="badge bg-info text-dark">${typeLabel(row.lodging_type)}</span>
+            <span class="text-warning small"><i class="bi bi-star-fill"></i> ${Number(row.rating || 0).toFixed(1)}</span>
+          </div>
+          <h5 class="h6 mt-2 mb-1"><a class="text-dark text-decoration-none" href="/web/hoteles/${row.id}">${escapeHtml(row.name)}</a></h5>
+          <div class="small text-muted mb-1"><i class="bi bi-geo-alt"></i> ${escapeHtml(row.neighborhood || row.landmark || 'Juventino Rosas')}</div>
+          <p class="small text-muted flex-grow-1 mb-2">${escapeHtml((row.description || '').slice(0, 110))}</p>
+          <div class="mb-2">${amenities}</div>
+          <div class="d-flex justify-content-between align-items-end gap-2">
+            <div><div class="price">${money(row.price_from)}</div><div class="small text-muted">por noche · ${available}</div></div>
+            <a class="btn btn-sm btn-primary" href="/web/hoteles/${row.id}">Ver y reservar</a>
+          </div>
+          <div class="small text-muted mt-1">${row.stay_total ? price : ''}</div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  async function runLodgingSearch() {
+    const checkIn = document.getElementById('lodgingCheckIn').value;
+    const checkOut = document.getElementById('lodgingCheckOut').value;
+    if (checkIn && checkOut && checkOut <= checkIn) {
+      showToast('La salida debe ser posterior a la llegada', 'warning');
+      return;
+    }
+    const amenities = [...document.querySelectorAll('.lodging-amenity:checked')].map(input => input.value).join(',');
+    const params = {
+      q: document.getElementById('lodgingQuery').value.trim(),
+      zone: document.getElementById('lodgingZone').value,
+      lodging_type: document.getElementById('lodgingType').value,
+      guests: document.getElementById('lodgingGuests').value,
+      check_in: checkIn,
+      check_out: checkOut,
+      min_price: document.getElementById('lodgingMinPrice').value,
+      max_price: document.getElementById('lodgingMaxPrice').value,
+      amenities,
+      sort: document.getElementById('lodgingSort').value,
+    };
+    const box = document.getElementById('lodgingResults');
+    box.innerHTML = '<div class="col-12 text-center py-4"><div class="spinner-border text-primary"></div></div>';
+    try {
+      const results = await searchLodging(params);
+      box.innerHTML = results.length
+        ? results.map(lodgingCard).join('')
+        : '<div class="col-12"><div class="card p-4 text-center text-muted">No encontramos alojamiento con esos filtros. Prueba otras fechas o quita filtros.</div></div>';
+      updateMap(results);
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([key, value]) => { if (value) query.set(key, value); });
+      history.replaceState(null, '', `/web/hoteles${query.toString() ? `?${query}` : ''}`);
+    } catch (error) {
+      box.innerHTML = `<div class="col-12"><div class="alert alert-danger">${escapeHtml(error.message)}</div></div>`;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('lodgingCheckIn').min = dateValue(0);
+    document.getElementById('lodgingCheckOut').min = dateValue(1);
+    const query = new URLSearchParams(location.search);
+    document.getElementById('lodgingQuery').value = query.get('q') || '';
+    document.getElementById('lodgingCheckIn').value = query.get('check_in') || dateValue(0);
+    document.getElementById('lodgingCheckOut').value = query.get('check_out') || dateValue(1);
+    document.getElementById('lodgingGuests').value = query.get('guests') || '2';
+    await loadLodgingFilters();
+    if (query.get('zone')) document.getElementById('lodgingZone').value = query.get('zone');
+    if (query.get('lodging_type')) document.getElementById('lodgingType').value = query.get('lodging_type');
+    document.getElementById('lodgingSearchForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      runLodgingSearch();
+    });
+    runLodgingSearch();
+  });
+</script>
+{% endblock %}

@@ -87,11 +87,14 @@ async def register_restaurant(
         is_open=False,
         public_page_enabled=False,
         delivery_mode="platform",
-        delivery_enabled=(body.business_type not in ("services", "rental", "other")),
-        pickup_enabled=(body.business_type in ("services", "rental", "other")),
+        delivery_enabled=(body.business_type not in ("services", "rental", "lodging", "other")),
+        pickup_enabled=(body.business_type in ("services", "rental", "lodging", "other")),
         business_type=body.business_type,
-        catalog_enabled=(body.business_type != "rental"),
-        accepts_custom_requests=(body.business_type not in ("restaurant", "services", "rental")),
+        lodging_type=body.lodging_type,
+        neighborhood=(body.neighborhood or "").strip() or None,
+        landmark=(body.landmark or "").strip() or None,
+        catalog_enabled=(body.business_type not in ("rental", "lodging")),
+        accepts_custom_requests=(body.business_type not in ("restaurant", "services", "rental", "lodging")),
     )
     db.add(restaurant)
     await db.flush()

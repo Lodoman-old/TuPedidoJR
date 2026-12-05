@@ -51,11 +51,30 @@
               <option value="store">Tiendas</option>
               <option value="services">Servicios y oficios</option>
               <option value="rental">Rentas</option>
+              <option value="lodging">Hoteles y alojamiento</option>
               <option value="other">Otro / negocio mixto</option>
             </select>
           </div>
           <div class="col-12">
             <div class="alert alert-info border small mb-0" id="businessTypeHelp"></div>
+          </div>
+          <div class="col-md-6 d-none" id="lodgingTypeWrap">
+            <label class="form-label">Tipo de alojamiento</label>
+            <select id="restLodgingType" class="form-select">
+              <option value="hotel">Hotel</option>
+              <option value="house">Casa</option>
+              <option value="cabin">Cabaña</option>
+              <option value="apartment">Departamento</option>
+              <option value="room">Habitación</option>
+            </select>
+          </div>
+          <div class="col-md-6 d-none" id="lodgingNeighborhoodWrap">
+            <label class="form-label">Colonia o comunidad</label>
+            <input id="restNeighborhood" class="form-control" placeholder="Ej. Centro, La Luz, San José de Guanajuato">
+          </div>
+          <div class="col-12 d-none" id="lodgingLandmarkWrap">
+            <label class="form-label">Punto de referencia</label>
+            <input id="restLandmark" class="form-control" placeholder="Cerca del centro, frente a la plaza, camino a...">
           </div>
           <div class="col-md-6"><label class="form-label">Giro / categoría</label><input id="restCuisine" class="form-control" placeholder="Tacos, pizza, abarrotes..."></div>
           <div class="col-md-4">
@@ -424,6 +443,19 @@
       examples: 'Ej. salón de eventos, inflables, sillas, manteles, sonido, música.',
       placeholder: 'Salón de eventos, inflables...',
     },
+    lodging: {
+      icon: 'bi-building',
+      title: 'Hoteles y alojamiento',
+      text: 'Para hoteles, casas, cabañas, departamentos y habitaciones que se rentan por noche.',
+      bullets: [
+        'Habitaciones o unidades con capacidad y servicios.',
+        'Precio por noche, mínimo de noches y calendario.',
+        'Reservas con fechas de llegada y salida.',
+        'Check-in, check-out y control de disponibilidad.',
+      ],
+      examples: 'Ej. hotel, casa de renta vacacional, cabaña, departamento, habitación.',
+      placeholder: 'Hotel, casa, cabaña...',
+    },
     other: {
       icon: 'bi-grid',
       title: 'Otro / mixto',
@@ -453,6 +485,10 @@
         </div>
       </div>`;
     $('restCuisine').placeholder = info.placeholder;
+    const isLodging = type === 'lodging';
+    ['lodgingTypeWrap', 'lodgingNeighborhoodWrap', 'lodgingLandmarkWrap'].forEach(id => {
+      $(id).classList.toggle('d-none', !isLodging);
+    });
   }
 
   $('restBusinessType').addEventListener('change', updateBusinessTypeHelp);
@@ -507,12 +543,16 @@
         restaurant_name: $('restName').value.trim(),
         cuisine: $('restCuisine').value.trim() || null,
         business_type: $('restBusinessType').value,
+        lodging_type: $('restBusinessType').value === 'lodging' ? $('restLodgingType').value : null,
+        neighborhood: $('restBusinessType').value === 'lodging' ? ($('restNeighborhood').value.trim() || null) : null,
+        landmark: $('restBusinessType').value === 'lodging' ? ($('restLandmark').value.trim() || null) : null,
         address: fullAddress(),
         lat, lng,
       });
       success.textContent = result.message || 'Solicitud enviada. Revisa tu correo.';
       success.classList.remove('d-none');
       $('regRestForm').reset();
+      updateBusinessTypeHelp();
       $('coloniaSelect').innerHTML = '<option value="">Escribe el C.P. para cargar colonias</option>';
       clearCoords();
       lastReverseKey = '';

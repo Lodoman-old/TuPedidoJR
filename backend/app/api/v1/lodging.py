@@ -1,0 +1,427 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_optional_user
+from app.db.session import get_db
+from app.models.business_service import BusinessService
+from app.models.rental_booking import RentalBooking, RentalBookingItem
+from app.models.restaurant import Restaurant
+from app.models.user import User
+from app.schemas.lodging import (
+    LodgingBlockIn,
+    LodgingBookingIn,
+    LodgingBookingOut,
+    LodgingStatusUpdate,
+    LodgingUnitIn,
+    LodgingUnitOut,
+    LodgingUnitUpdate,
+)
+from app.services.file_service import delete_upload, save_upload
+from app.services.lodging_service import (
+    amenities_list,
+    amenities_text,
+    availability_for,
+    booking_out,
+    create_lodging_booking,
+    lodging_detail,
+    nights_between,
+    owner_bookings,
+    owner_units,
+    search_lodging,
+    to_utc,
+    local_dt,
+    unit_available_quantity,
+    unit_out,
+)
+from app.services.restaurant_access import MANAGE_ROLES, have_role
+
+router = APIRouter()
+
+
+async def _lodging_restaurant(db: AsyncSession, restaurant_id: str) -> Restaurant:
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant or restaurant.business_type != "lodging":
+        raise HTTPException(status_code=404, detail="Alojamiento no encontrado")
+    return restaurant
+
+
+async def _manage(db: AsyncSession, restaurant: Restaurant, user: User) -> None:
+    if not await have_role(db, restaurant.id, user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No puedes administrar este alojamiento")
+
+
+def _unit_payload(body: LodgingUnitIn | LodgingUnitUpdate, *, creating: bool = False) -> dict:
+    data = body.model_dump(exclude_unset=not creating)
+    if "amenities" in data:
+        data["amenities"] = amenities_text(data.get("amenities"))
+    return data
+
+
+@router.get("/filters")
+async def lodging_filters(db: AsyncSession = Depends(get_db)):
+    restaurants = list((await db.execute(
+        select(Restaurant).where(Restaurant.business_type == "lodging")
+    )).scalars().all())
+    zones = sorted({r.neighborhood for r in restaurants if r.neighborhood})
+    units = list((await db.execute(
+        select(BusinessService).where(
+            BusinessService.restaurant_id.in_([r.id for r in restaurants]),
+            BusinessService.is_rental.is_(True),
+            BusinessService.is_active.is_(True),
+        )
+    )).scalars().all()) if restaurants else []
+    amenities: list[str] = []
+    for unit in units:
+        for item in amenities_list(unit.amenities):
+            if item not in amenities:
+                amenities.append(item)
+    return {
+        "zones": zones,
+        "amenities": sorted(amenities),
+        "types": [
+            {"value": "hotel", "label": "Hotel"},
+            {"value": "house", "label": "Casa"},
+            {"value": "cabin", "label": "Cabaña"},
+            {"value": "apartment", "label": "Departamento"},
+            {"value": "room", "label": "Habitación"},
+        ],
+    }
+
+
+@router.get("/search")
+async def lodging_search(
+    q: str | None = None,
+    zone: str | None = None,
+    lodging_type: str | None = None,
+    guests: int | None = Query(default=None, ge=1, le=100),
+    check_in: str | None = None,
+    check_out: str | None = None,
+    min_price: Decimal | None = Query(default=None, ge=0),
+    max_price: Decimal | None = Query(default=None, ge=0),
+    amenities: str | None = None,
+    sort: str = "recommended",
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        check_in_date = date.fromisoformat(check_in) if check_in else None
+        check_out_date = date.fromisoformat(check_out) if check_out else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Fechas inválidas") from exc
+    if (check_in_date and not check_out_date) or (check_out_date and not check_in_date):
+        raise HTTPException(status_code=400, detail="Indica llegada y salida")
+    if check_in_date and check_out_date and check_out_date <= check_in_date:
+        raise HTTPException(status_code=400, detail="La salida debe ser después de la llegada")
+    results = await search_lodging(
+        db,
+        q=q,
+        zone=zone,
+        lodging_type=lodging_type,
+        guests=guests,
+        check_in=check_in_date,
+        check_out=check_out_date,
+        min_price=min_price,
+        max_price=max_price,
+        amenities=[item.strip() for item in (amenities or "").split(",") if item.strip()],
+        sort=sort,
+    )
+    return [row.model_dump() for row in results]
+
+
+@router.get("/my-bookings", response_model=list[LodgingBookingOut])
+async def my_lodging_bookings(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    rows = list((await db.execute(
+        select(RentalBooking)
+        .where(
+            RentalBooking.client_user_id == current_user.id,
+            RentalBooking.booking_kind == "lodging",
+        )
+        .order_by(RentalBooking.start_at.desc())
+        .limit(100)
+    )).scalars().all())
+    names = {
+        str(r.id): r.name
+        for r in (await db.execute(
+            select(Restaurant).where(
+                Restaurant.id.in_({row.restaurant_id for row in rows})
+            )
+        )).scalars().all()
+    } if rows else {}
+    return [booking_out(row, names.get(str(row.restaurant_id))) for row in rows]
+
+
+@router.get("/{restaurant_id}")
+async def lodging_property(
+    restaurant_id: str,
+    check_in: str | None = None,
+    check_out: str | None = None,
+    guests: int | None = Query(default=None, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _: User | None = Depends(get_optional_user),
+):
+    try:
+        check_in_date = date.fromisoformat(check_in) if check_in else None
+        check_out_date = date.fromisoformat(check_out) if check_out else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Fechas inválidas") from exc
+    if (check_in_date and not check_out_date) or (check_out_date and not check_in_date):
+        raise HTTPException(status_code=400, detail="Indica llegada y salida")
+    if check_in_date and check_out_date and check_out_date <= check_in_date:
+        raise HTTPException(status_code=400, detail="La salida debe ser después de la llegada")
+    detail = await lodging_detail(
+        db,
+        restaurant_id,
+        check_in=check_in_date,
+        check_out=check_out_date,
+        guests=guests,
+    )
+    if not detail:
+        raise HTTPException(status_code=404, detail="Alojamiento no encontrado")
+    return detail
+
+
+@router.get("/{restaurant_id}/availability")
+async def lodging_availability(
+    restaurant_id: str,
+    check_in: str,
+    check_out: str,
+    guests: int = Query(default=1, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        check_in_date = date.fromisoformat(check_in)
+        check_out_date = date.fromisoformat(check_out)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Fechas inválidas") from exc
+    result, _ = await availability_for(
+        db,
+        restaurant_id,
+        check_in=check_in_date,
+        check_out=check_out_date,
+        guests=guests,
+    )
+    return result.model_dump()
+
+
+@router.post("/{restaurant_id}/bookings", response_model=LodgingBookingOut, status_code=201)
+async def create_booking(
+    restaurant_id: str,
+    body: LodgingBookingIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await create_lodging_booking(db, restaurant_id, body, current_user)
+
+
+@router.get("/{restaurant_id}/units", response_model=list[LodgingUnitOut])
+async def list_units(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    return [unit_out(unit) for unit in await owner_units(db, str(restaurant.id))]
+
+
+@router.post("/{restaurant_id}/units", response_model=LodgingUnitOut, status_code=201)
+async def create_unit(
+    restaurant_id: str,
+    body: LodgingUnitIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    data = _unit_payload(body, creating=True)
+    unit = BusinessService(
+        restaurant_id=restaurant.id,
+        is_rental=True,
+        duration_min=1440,
+        **data,
+    )
+    db.add(unit)
+    await db.commit()
+    await db.refresh(unit)
+    return unit_out(unit)
+
+
+@router.patch("/{restaurant_id}/units/{unit_id}", response_model=LodgingUnitOut)
+async def update_unit(
+    restaurant_id: str,
+    unit_id: str,
+    body: LodgingUnitUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        unit_uuid = uuid.UUID(unit_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada") from None
+    unit = await db.get(BusinessService, unit_uuid)
+    if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    for key, value in _unit_payload(body).items():
+        setattr(unit, key, value)
+    await db.commit()
+    await db.refresh(unit)
+    return unit_out(unit)
+
+
+@router.delete("/{restaurant_id}/units/{unit_id}", status_code=204)
+async def delete_unit(
+    restaurant_id: str,
+    unit_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        unit_uuid = uuid.UUID(unit_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada") from None
+    unit = await db.get(BusinessService, unit_uuid)
+    if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    image_url = unit.image_url
+    await db.delete(unit)
+    await db.commit()
+    await delete_upload(image_url, db=db)
+    return Response(status_code=204)
+
+
+@router.post("/{restaurant_id}/units/{unit_id}/image")
+async def upload_unit_image(
+    restaurant_id: str,
+    unit_id: str,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        unit_uuid = uuid.UUID(unit_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada") from None
+    unit = await db.get(BusinessService, unit_uuid)
+    if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    try:
+        url = await save_upload(file, size=1200, db=db)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await delete_upload(unit.image_url, db=db)
+    unit.image_url = url
+    await db.commit()
+    return {"image_url": url}
+
+
+@router.get("/{restaurant_id}/bookings", response_model=list[LodgingBookingOut])
+async def list_bookings(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    return [
+        booking_out(row, restaurant.name)
+        for row in await owner_bookings(db, str(restaurant.id))
+    ]
+
+
+@router.patch("/{restaurant_id}/bookings/{booking_id}", response_model=LodgingBookingOut)
+async def update_booking_status(
+    restaurant_id: str,
+    booking_id: str,
+    body: LodgingStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        booking_uuid = uuid.UUID(booking_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada") from None
+    booking = await db.get(RentalBooking, booking_uuid)
+    if (
+        not booking
+        or booking.restaurant_id != restaurant.id
+        or booking.booking_kind != "lodging"
+    ):
+        raise HTTPException(status_code=404, detail="Reserva no encontrada")
+    booking.status = body.status
+    if (
+        body.status == "checked_out"
+        and (booking.payment_method or "cash") == "cash"
+        and booking.payment_status != "paid"
+    ):
+        booking.payment_status = "paid"
+        booking.paid_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(booking)
+    return booking_out(booking, restaurant.name)
+
+
+@router.post("/{restaurant_id}/blocks", response_model=LodgingBookingOut, status_code=201)
+async def create_block(
+    restaurant_id: str,
+    body: LodgingBlockIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    unit = await db.get(BusinessService, body.unit_id)
+    if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+        raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    nights = nights_between(body.check_in, body.check_out)
+    if nights <= 0:
+        raise HTTPException(status_code=400, detail="La salida debe ser después de la llegada")
+    available = await unit_available_quantity(db, unit, body.check_in, body.check_out)
+    if available < body.quantity:
+        raise HTTPException(status_code=409, detail="No hay disponibilidad para ese bloqueo")
+    start_local = local_dt(body.check_in, unit.check_in_time or time(15, 0))
+    end_local = local_dt(body.check_out, unit.check_out_time or time(12, 0))
+    booking = RentalBooking(
+        restaurant_id=restaurant.id,
+        client_name="Bloqueo",
+        start_at=to_utc(start_local),
+        end_at=to_utc(end_local),
+        booking_kind="lodging",
+        status="confirmed",
+        is_block=True,
+        payment_mode="cash",
+        payment_method="cash",
+        payment_status="none",
+        notes=body.notes,
+    )
+    booking.items.append(RentalBookingItem(
+        id=uuid.uuid4(),
+        service_id=unit.id,
+        name=unit.name,
+        quantity=body.quantity,
+        unit_price=unit.price,
+        duration_min=nights * 1440,
+        start_at=to_utc(start_local),
+        end_at=to_utc(end_local),
+        subtotal=Decimal("0"),
+    ))
+    db.add(booking)
+    await db.commit()
+    await db.refresh(booking)
+    return booking_out(booking, restaurant.name)

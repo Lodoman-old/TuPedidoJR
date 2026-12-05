@@ -3,6 +3,7 @@ from pathlib import Path
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,6 +106,7 @@ async def public_manual(
         "restaurante": "manuals/manual_restaurante.html",
         "negocio": "manuals/manual_restaurante.html",
         "menu": "manuals/manual_menu.html",
+        "alojamiento": "manuals/manual_lodging.html",
         "pedidos": "manuals/manual_pedidos.html",
         "envios": "manuals/manual_envios.html",
         "cliente": "manuals/manual_cliente.html",
@@ -169,6 +171,8 @@ async def public_restaurant(
             {"restaurant": None}, status_code=404,
         )
     state = await restaurant_open_state(db, restaurant)
+    if restaurant.business_type == "lodging":
+        return RedirectResponse(url=f"/web/hoteles/{restaurant.id}", status_code=302)
     restaurant.effective_commission_percentage = await get_commission_rate(db, restaurant)
     services = []
     if restaurant.appointments_enabled:

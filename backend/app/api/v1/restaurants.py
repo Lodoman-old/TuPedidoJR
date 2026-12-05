@@ -158,7 +158,7 @@ async def restaurant_counts(
             )
         )
     ).all()
-    counts = {"restaurant": 0, "store": 0, "services": 0, "rental": 0}
+    counts = {"restaurant": 0, "store": 0, "services": 0, "rental": 0, "lodging": 0}
     for business_type, appointments_enabled, catalog_enabled in rows:
         if business_type == "restaurant":
             counts["restaurant"] += 1
@@ -170,6 +170,8 @@ async def restaurant_counts(
             counts["services"] += 1
         if business_type == "rental":
             counts["rental"] += 1
+        if business_type == "lodging":
+            counts["lodging"] += 1
     return counts
 
 
@@ -199,7 +201,7 @@ async def list_restaurants(
             if state and state["has_schedule"] and item.is_open:
                 item.is_open_now = state["is_open_now"]
                 item.open_message = state["message"]
-            elif item.business_type == "rental" and not (state and state["has_schedule"]):
+            elif item.business_type in ("rental", "lodging") and not (state and state["has_schedule"]):
                 item.is_open_now = bool(item.is_open)
                 item.open_message = "Disponible para reservar" if item.is_open else "No disponible"
             else:
@@ -256,7 +258,7 @@ async def list_restaurants(
         if state and state["has_schedule"] and restaurant.is_open:
             restaurant.is_open_now = state["is_open_now"]
             restaurant.open_message = state["message"]
-        elif restaurant.business_type == "rental" and not (state and state["has_schedule"]):
+        elif restaurant.business_type in ("rental", "lodging") and not (state and state["has_schedule"]):
             restaurant.is_open_now = bool(restaurant.is_open)
             restaurant.open_message = (
                 "Disponible para reservar" if restaurant.is_open else "No disponible"
@@ -328,7 +330,7 @@ async def list_my_restaurants(
         if state and state["has_schedule"] and restaurant.is_open:
             restaurant.is_open_now = state["is_open_now"]
             restaurant.open_message = state["message"]
-        elif restaurant.business_type == "rental" and not (state and state["has_schedule"]):
+        elif restaurant.business_type in ("rental", "lodging") and not (state and state["has_schedule"]):
             restaurant.is_open_now = bool(restaurant.is_open)
             restaurant.open_message = (
                 "Disponible para reservar" if restaurant.is_open else "No disponible"

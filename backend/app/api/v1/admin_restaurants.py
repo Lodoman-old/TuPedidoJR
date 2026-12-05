@@ -94,7 +94,7 @@ class AffiliationUpdate(BaseModel):
 class BusinessTypeUpdate(BaseModel):
     business_type: str = Field(
         ...,
-        pattern="^(restaurant|store|pharmacy|grocery|hardware|services|rental|other)$",
+        pattern="^(restaurant|store|pharmacy|grocery|hardware|services|rental|lodging|other)$",
     )
 
 
@@ -276,6 +276,10 @@ async def approve_restaurant(
         restaurant.accepts_custom_requests = False
     if restaurant.business_type in ("services", "other"):
         restaurant.catalog_enabled = True
+    if restaurant.business_type == "lodging":
+        restaurant.appointments_enabled = False
+        restaurant.catalog_enabled = False
+        restaurant.accepts_custom_requests = False
 
     membership = await db.execute(
         select(RestaurantUser).where(

@@ -125,7 +125,7 @@
   function modal(id) { return bootstrap.Modal.getOrCreateInstance(document.getElementById(id)); }
   const TYPE_LABELS = {
     restaurant: 'Comida', store: 'Tiendas', services: 'Servicios',
-    rental: 'Rentas', other: 'Otro / mixto',
+    rental: 'Rentas', lodging: 'Hoteles y alojamiento', other: 'Otro / mixto',
   };
   function normalizedType(type) {
     if (['grocery', 'pharmacy', 'hardware'].includes(type)) return 'store';

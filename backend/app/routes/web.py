@@ -237,7 +237,10 @@ async def web_restaurant_qr(
     if not restaurant:
         raise HTTPException(status_code=404, detail="Negocio no encontrado")
     slug = restaurant.slug or str(restaurant.id)
-    public_url = f"{settings.APP_URL.rstrip('/')}/r/{slug}"
+    if restaurant.business_type == "lodging":
+        public_url = f"{settings.APP_URL.rstrip('/')}/web/hoteles/{restaurant.id}"
+    else:
+        public_url = f"{settings.APP_URL.rstrip('/')}/r/{slug}"
     return templates.TemplateResponse(
         request,
         "restaurant_qr.html",
@@ -273,6 +276,21 @@ async def web_restaurant_agenda_book(request: Request, restaurant_id: str):
 @router.get("/restaurants/{restaurant_id}/rentals")
 async def web_restaurant_rentals(request: Request, restaurant_id: str):
     return templates.TemplateResponse(request, "rentals_manage.html", {"restaurant_id": restaurant_id})
+
+
+@router.get("/hoteles")
+async def web_lodging_search(request: Request):
+    return templates.TemplateResponse(request, "lodging_search.html", {})
+
+
+@router.get("/hoteles/{restaurant_id}")
+async def web_lodging_detail(request: Request, restaurant_id: str):
+    return templates.TemplateResponse(request, "lodging_detail.html", {"restaurant_id": restaurant_id})
+
+
+@router.get("/restaurants/{restaurant_id}/lodging")
+async def web_lodging_manage(request: Request, restaurant_id: str):
+    return templates.TemplateResponse(request, "lodging_manage.html", {"restaurant_id": restaurant_id})
 
 
 @router.get("/restaurants/{restaurant_id}/rentals/book")

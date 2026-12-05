@@ -72,7 +72,7 @@ async def get_nearby_restaurants(
 
     sql = text(f"""
         SELECT r.id, r.name, r.description, r.cuisine, r.slug, r.delivery_mode, r.logo_url, r.is_open, r.rating,
-               r.delivery_fee, r.business_type,
+               r.delivery_fee, r.business_type, r.lodging_type, r.neighborhood, r.landmark,
                ST_Distance(r.location::geography,
                            ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m
         FROM restaurants r
@@ -100,6 +100,9 @@ async def get_nearby_restaurants(
             slug=row.slug,
             delivery_mode=row.delivery_mode,
             business_type=row.business_type or "restaurant",
+            lodging_type=row.lodging_type,
+            neighborhood=row.neighborhood,
+            landmark=row.landmark,
             logo_url=row.logo_url,
             is_open=row.is_open,
             rating=float(row.rating),

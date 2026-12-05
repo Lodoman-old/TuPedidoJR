@@ -10,10 +10,10 @@
 <ol>
   <li>Entra a <a href="/web/register-restaurant">Registrar negocio</a>.</li>
   <li>Captura los datos del responsable y del negocio.</li>
-  <li>Selecciona la categoría: <strong>Comida</strong>, <strong>Tiendas</strong>, <strong>Servicios</strong>, <strong>Rentas</strong> u <strong>Otro / mixto</strong>. En el campo <strong>Giro / categoría</strong> describe tu especialidad: pizza, farmacia, barbería, salón, etc.</li>
+  <li>Selecciona la categoría: <strong>Comida</strong>, <strong>Tiendas</strong>, <strong>Servicios</strong>, <strong>Rentas</strong>, <strong>Hoteles y alojamiento</strong> u <strong>Otro / mixto</strong>. En el campo <strong>Giro / categoría</strong> describe tu especialidad: pizza, farmacia, barbería, salón, hotel, cabaña, etc.</li>
   <li>Marca la ubicación exacta en el mapa y envía la solicitud.</li>
 </ol>
-<div class="note">La solicitud queda pendiente de revisión. Cuando sea aprobada podrás iniciar sesión y recibir pedidos. La categoría define el panel: <strong>Comida y Tiendas</strong> trabajan con catálogo y pedidos; <strong>Servicios</strong> activa agenda de citas y catálogo de productos; <strong>Rentas</strong> activa artículos y reservas; <strong>Otro / mixto</strong> puede activar ambas cosas. Las reservaciones de mesa solo aplican a restaurantes.</div>
+<div class="note">La solicitud queda pendiente de revisión. Cuando sea aprobada podrás iniciar sesión y recibir pedidos. La categoría define el panel: <strong>Comida y Tiendas</strong> trabajan con catálogo y pedidos; <strong>Servicios</strong> activa agenda de citas y catálogo de productos; <strong>Rentas</strong> activa artículos y reservas; <strong>Hoteles y alojamiento</strong> activa habitaciones, casas o cabañas por noche; <strong>Otro / mixto</strong> puede activar ambas cosas. Las reservaciones de mesa solo aplican a restaurantes.</div>
 
 <h3>1.1 Alta de una barbería o negocio de servicios con productos</h3>
 <ol>
@@ -71,6 +71,7 @@
   <tr><td>Pedidos</td><td>Confirmar, preparar, marcar listo y entregar.</td></tr>
   <tr><td>Agenda</td><td>Barberías, salones, consultorios y oficios a domicilio: servicios, profesionales, citas del día, reasignaciones y saldo por profesional.</td></tr>
   <tr><td>Rentas</td><td>Salones, inflables, sillas, manteles y sonido: artículos, existencias, reservas y dirección de entrega.</td></tr>
+  <tr><td>Alojamiento</td><td>Hoteles, casas, cabañas y departamentos: habitaciones o unidades, precio por noche, capacidad, calendario, reservas y check-in/out.</td></tr>
   <tr><td>Reservaciones</td><td>Solo restaurantes: mesas, depósitos y pre-pedidos.</td></tr>
   <tr><td>Solicitudes / Pedidos especiales</td><td>En tiendas, productos que el cliente pide y no están en el catálogo. En restaurantes, platillos fuera del menú si el negocio los activa.</td></tr>
   <tr><td>Envíos</td><td>Motomandados: entregar ventas cerradas por WhatsApp o Facebook.</td></tr>
@@ -110,6 +111,7 @@
   <li>Con el horario guardado, la página muestra <strong>“Abierto”</strong> o <strong>“Cerrado”</strong> según la hora, y solo se aceptan pedidos y citas dentro de los turnos.</li>
   <li>El interruptor <strong>Recibiendo pedidos</strong> del perfil cierra el negocio en el momento, aunque estés dentro del horario.</li>
   <li><strong>Rentas:</strong> el horario es opcional. Los artículos se reservan por fecha y disponibilidad, y la página muestra <strong>“Disponible”</strong>.</li>
+  <li><strong>Hoteles y alojamiento:</strong> se reserva por noche. El horario general no es obligatorio; cada unidad define check-in y check-out.</li>
   <li><strong>Servicios:</strong> el horario es obligatorio para la agenda, porque el calendario solo muestra horas dentro de los turnos.</li>
 </ul>
 <div class="note">Si cambias el horario, guarda los cambios. Los clientes verán el nuevo estado en cuanto recarguen la página.</div>
@@ -180,7 +182,33 @@
   La cuota de servicio de $5 no se descuenta. Si la reserva se cancela, el uso del cupón se libera.
 </div>
 
-<h3>3.4 Pagos y cobros</h3>
+<h3>3.4 Hoteles y alojamiento</h3>
+<p>Si tu giro es hotel, casa, cabaña, departamento o habitación, elige <strong>Hoteles y alojamiento</strong> al registrar tu negocio.</p>
+<ol>
+  <li>En el panel entra a <strong>Alojamiento</strong>.</li>
+  <li>Crea cada habitación o unidad con precio por noche, capacidad, camas, servicios y mínimo de noches.</li>
+  <li>Define check-in, check-out, limpieza y depósito de garantía si aplican.</li>
+  <li>Sube una foto principal.</li>
+  <li>Usa <strong>Bloquear fechas</strong> para mantenimiento o uso del dueño.</li>
+  <li>Revisa llegadas y salidas en <strong>Reservas y bloqueos</strong> y marca check-in/check-out.</li>
+</ol>
+<table>
+  <tr><th>Concepto</th><th>Cómo funciona</th></tr>
+  <tr><td>Habitaciones</td><td>Si tienes varias habitaciones iguales, usa una sola unidad con la cantidad disponible. Ejemplo: “Habitación doble” con 5.</td></tr>
+  <tr><td>Casas y cabañas</td><td>Crea una unidad por propiedad completa, con capacidad y servicios.</td></tr>
+  <tr><td>Precio</td><td>Por noche, con impuestos incluidos. Puedes definir mínimo de noches.</td></tr>
+  <tr><td>Pago</td><td>Efectivo al llegar, transferencia con anticipo o pago completo. MercadoPago cuando se habilite.</td></tr>
+  <tr><td>Comisión</td><td>La misma que en rentas.</td></tr>
+  <tr><td>Facturación</td><td>La plataforma no emite CFDI; el hotel factura por su cuenta.</td></tr>
+</table>
+<div class="note">
+  <strong>Política de cancelación:</strong> gratis hasta 7 días antes de la llegada. Entre 7 días y 48 horas se reembolsa el 50% del anticipo. Menos de 48 horas o no-show no hay reembolso.
+</div>
+<div class="note">
+  <strong>Registro de huéspedes.</strong> La plataforma solo guarda nombre, teléfono, huéspedes, hora de llegada y notas. La identificación y el registro oficial los maneja el alojamiento.
+</div>
+
+<h3>3.5 Pagos y cobros</h3>
 <p>En <strong>Pagos de negocios y repartidores</strong> puedes revisar lo que la plataforma te debe y lo que tú debes. La pantalla tiene pestañas:</p>
 <ul>
   <li><strong>Negocios</strong>: todos, se les debe, deben a plataforma y liquidados.</li>

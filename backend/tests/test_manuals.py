@@ -70,6 +70,13 @@ async def test_business_manual_keeps_its_own_pages(client: AsyncClient):
     assert "/manuales/repartidor" not in resp.text
 
 
+async def test_lodging_manual_loads(client: AsyncClient):
+    resp = await client.get("/manuales/alojamiento")
+    assert resp.status_code == 200
+    assert "hoteles y alojamiento" in resp.text.lower()
+    assert "check-in" in resp.text.lower()
+
+
 async def test_admin_manual_requires_superuser(client: AsyncClient):
     resp = await client.get("/manuales/admin")
     assert resp.status_code == 403

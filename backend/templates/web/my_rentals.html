@@ -2,8 +2,8 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
-    <h4 class="mb-0"><i class="bi bi-box2-heart"></i> Mis rentas</h4>
-    <small class="text-muted">Salones, inflables, sillas, sonido y otros artículos que apartaste.</small>
+    <h4 class="mb-0"><i class="bi bi-calendar2-check"></i> Mis reservaciones</h4>
+    <small class="text-muted">Rentas de artículos, hoteles, casas y cabañas que apartaste.</small>
   </div>
   <button class="btn btn-sm btn-outline-secondary" onclick="loadRentals()">
     <i class="bi bi-arrow-clockwise"></i> Actualizar
@@ -14,9 +14,10 @@
 <div id="rentalsLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
 <div id="rentalsList"></div>
 <div id="rentalsEmpty" class="text-center py-5 d-none">
-  <i class="bi bi-box2-heart" style="font-size:3rem;color:#ccc;"></i>
-  <p class="text-muted mt-2">Todavía no tienes rentas.</p>
-  <a href="/web/restaurants?type=rental" class="btn btn-warning">Ver rentas</a>
+  <i class="bi bi-calendar2-check" style="font-size:3rem;color:#ccc;"></i>
+  <p class="text-muted mt-2">Todavía no tienes reservaciones.</p>
+  <a href="/web/restaurants?type=rental" class="btn btn-warning me-1">Ver rentas</a>
+  <a href="/web/hoteles" class="btn btn-primary">Ver hoteles y alojamiento</a>
 </div>
 {% endblock %}
 {% block scripts %}
@@ -30,6 +31,8 @@
   function statusBadge(status) {
     const map = {
       confirmed: ['bg-primary', 'Confirmada'],
+      checked_in: ['bg-success', 'En alojamiento'],
+      checked_out: ['bg-secondary', 'Finalizada'],
       completed: ['bg-success', 'Completada'],
       cancelled: ['bg-secondary', 'Cancelada'],
       no_show: ['bg-danger', 'No asistió'],
@@ -39,9 +42,63 @@
   }
 
   function paymentText(booking) {
-    if (booking.payment_mode === 'cash') return `Pago al entregar: ${money(booking.cash_due)}`;
-    if (booking.payment_mode === 'deposit') return `Anticipo: ${money(booking.online_amount)} · Al entregar: ${money(booking.cash_due)}`;
-    return `Pagado en línea: ${money(booking.online_amount)}`;
+    if (booking.payment_mode === 'cash') return `Pago al llegar: ${money(booking.cash_due)}`;
+    if (booking.payment_mode === 'deposit') return `Anticipo: ${money(booking.online_amount)} · Al llegar: ${money(booking.cash_due)}`;
+    return `Pagado: ${money(booking.online_amount)}`;
+  }
+
+  function dayLabel(value) {
+    return new Date(value).toLocaleDateString('es-MX', {
+      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+    });
+  }
+
+  function rentalCard(booking) {
+    const dateLabel = dayLabel(booking.start_at);
+    const items = (booking.items || []).map((item) => {
+      const time = new Date(item.start_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="small">${item.quantity} × ${esc(item.name)} · ${time}</div>`;
+    }).join('');
+    const refund = Number(booking.refund_amount || 0) > 0
+      ? `<div class="small text-info mt-1"><i class="bi bi-arrow-counterclockwise"></i> Reembolso pendiente: ${money(booking.refund_amount)}</div>`
+      : '';
+    return `<div class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+          <div>
+            <div class="fw-bold"><i class="bi bi-box2-heart"></i> ${esc(booking.restaurant_name || 'Renta')}</div>
+            <div class="small text-muted">${dateLabel}</div>
+          </div>
+          <div>${statusBadge(booking.status)}</div>
+        </div>
+        <div class="mt-2">${items}</div>
+        ${booking.address ? `<div class="small text-muted mt-2"><i class="bi bi-geo-alt"></i> ${esc(booking.address)}</div>` : ''}
+        <div class="small text-muted mt-2">${paymentText(booking)}</div>
+        ${refund}
+      </div>
+    </div>`;
+  }
+
+  function lodgingCard(booking) {
+    const items = (booking.items || []).map((item) => (
+      `<div class="small">${item.quantity} × ${esc(item.name)} · ${item.nights} noche(s)</div>`
+    )).join('');
+    const guests = `${booking.adults || 1} adulto(s)${booking.children ? ` · ${booking.children} niño(s)` : ''}`;
+    return `<div class="card mb-3">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+          <div>
+            <div class="fw-bold"><i class="bi bi-building"></i> ${esc(booking.restaurant_name || 'Alojamiento')}</div>
+            <div class="small text-muted">${dayLabel(booking.start_at)} → ${dayLabel(booking.end_at)}</div>
+          </div>
+          <div>${statusBadge(booking.status)}</div>
+        </div>
+        <div class="mt-2">${items}</div>
+        <div class="small text-muted mt-2"><i class="bi bi-people"></i> ${guests}${booking.arrival_time ? ` · llegada ${esc(booking.arrival_time)}` : ''}</div>
+        <div class="small text-muted mt-2">${paymentText(booking)}${booking.payment_method ? ` · ${esc(booking.payment_method)}` : ''}</div>
+        <a class="btn btn-sm btn-outline-primary mt-2" href="/web/hoteles/${booking.restaurant_id}">Ver alojamiento</a>
+      </div>
+    </div>`;
   }
 
   async function loadRentals() {
@@ -51,7 +108,14 @@
     const empty = document.getElementById('rentalsEmpty');
     loading.classList.remove('d-none');
     try {
-      const rows = await apiRequest('GET', '/rentals/my-bookings');
+      const [rentals, lodging] = await Promise.all([
+        apiRequest('GET', '/rentals/my-bookings'),
+        listMyLodgingBookings().catch(() => []),
+      ]);
+      const rows = [
+        ...(rentals || []).map(row => ({ ...row, _kind: 'rental' })),
+        ...(lodging || []).map(row => ({ ...row, _kind: 'lodging' })),
+      ].sort((a, b) => new Date(b.start_at) - new Date(a.start_at));
       error.classList.add('d-none');
       loading.classList.add('d-none');
       if (!rows.length) {
@@ -60,33 +124,7 @@
         return;
       }
       empty.classList.add('d-none');
-      list.innerHTML = rows.map((booking) => {
-        const dateLabel = new Date(booking.start_at).toLocaleDateString('es-MX', {
-          weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-        });
-        const items = booking.items.map((item) => {
-          const time = new Date(item.start_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-          return `<div class="small">${item.quantity} × ${esc(item.name)} · ${time}</div>`;
-        }).join('');
-        const refund = Number(booking.refund_amount || 0) > 0
-          ? `<div class="small text-info mt-1"><i class="bi bi-arrow-counterclockwise"></i> Reembolso pendiente: ${money(booking.refund_amount)}</div>`
-          : '';
-        return `<div class="card mb-3">
-          <div class="card-body">
-            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-              <div>
-                <div class="fw-bold">${esc(booking.restaurant_name || 'Renta')}</div>
-                <div class="small text-muted">${dateLabel}</div>
-              </div>
-              <div>${statusBadge(booking.status)}</div>
-            </div>
-            <div class="mt-2">${items}</div>
-            ${booking.address ? `<div class="small text-muted mt-2"><i class="bi bi-geo-alt"></i> ${esc(booking.address)}</div>` : ''}
-            <div class="small text-muted mt-2">${paymentText(booking)}</div>
-            ${refund}
-          </div>
-        </div>`;
-      }).join('');
+      list.innerHTML = rows.map(row => row._kind === 'lodging' ? lodgingCard(row) : rentalCard(row)).join('');
     } catch (err) {
       loading.classList.add('d-none');
       error.textContent = err.message;

@@ -229,6 +229,7 @@
           <li class="nav-item nav-delivery-hide nav-customer-hide" id="publicStoresNav"><a class="nav-link" href="/web/restaurants?type=store"><i class="bi bi-bag"></i> Tiendas</a></li>
           <li class="nav-item nav-delivery-hide nav-customer-hide" id="publicServicesNav"><a class="nav-link" href="/web/restaurants?type=services"><i class="bi bi-calendar-week"></i> Servicios</a></li>
           <li class="nav-item nav-delivery-hide nav-customer-hide" id="publicRentalsNav"><a class="nav-link" href="/web/restaurants?type=rental"><i class="bi bi-box2-heart"></i> Rentas</a></li>
+          <li class="nav-item nav-delivery-hide nav-customer-hide" id="publicLodgingNav"><a class="nav-link" href="/web/hoteles"><i class="bi bi-building"></i> Hoteles</a></li>
           <li class="nav-item dropdown d-none" id="myRestaurantNav">
             <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
               <i class="bi bi-shop-window"></i> Mi negocio
@@ -237,6 +238,7 @@
               <li><a class="dropdown-item" data-rnav="panel" href="#"><i class="bi bi-speedometer2"></i> Panel</a></li>
               <li><a class="dropdown-item" data-rnav="orders" href="#"><i class="bi bi-receipt"></i> Pedidos <span id="restaurantPendingBadge" class="badge rounded-pill bg-danger d-none">0</span></a></li>
               <li class="rnav-rental-only"><a class="dropdown-item" data-rnav="rentals" href="#"><i class="bi bi-box2-heart"></i> Rentas</a></li>
+              <li class="rnav-lodging-only"><a class="dropdown-item" data-rnav="lodging" href="#"><i class="bi bi-building"></i> Alojamiento</a></li>
               <li><a class="dropdown-item rnav-restaurant-only" data-rnav="reservations" href="#"><i class="bi bi-calendar-check"></i> Reservaciones</a></li>
               <li class="rnav-requests"><a class="dropdown-item" data-rnav="requests" href="#"><i class="bi bi-chat-square-text"></i> <span id="requestsNavLabel">Solicitudes</span></a></li>
               <li><a class="dropdown-item" data-rnav="shipments" href="#"><i class="bi bi-box-seam"></i> Envíos</a></li>
@@ -252,7 +254,7 @@
           <li class="nav-item nav-delivery-hide nav-customer-hide"><a class="nav-link" href="/web/orders"><i class="bi bi-list-check"></i> Pedidos</a></li>
           <li class="nav-item nav-delivery-hide nav-customer-hide"><a class="nav-link" href="/web/reservations"><i class="bi bi-calendar-check"></i> Reservaciones</a></li>
           <li class="nav-item nav-delivery-hide nav-customer-hide"><a class="nav-link" href="/web/my-appointments"><i class="bi bi-calendar2-check"></i> Mis citas</a></li>
-          <li class="nav-item nav-delivery-hide nav-customer-hide"><a class="nav-link" href="/web/my-rentals"><i class="bi bi-box2-heart"></i> Mis rentas</a></li>
+          <li class="nav-item nav-delivery-hide nav-customer-hide"><a class="nav-link" href="/web/my-rentals"><i class="bi bi-calendar2-check"></i> Mis reservaciones</a></li>
           <li class="nav-item d-none" id="deliveryNav"><a class="nav-link" href="/web/delivery"><i class="bi bi-bicycle"></i> Repartidor</a></li>
           <li class="nav-item dropdown d-none" id="adminNav">
             <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown"
@@ -615,6 +617,68 @@ async function updateMenuItemOptions(restaurantId, itemId, groups) {
 }
 async function listMyRestaurants() {
   return await apiRequest('GET', '/restaurants/my');
+}
+function _lodgingQuery(params = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') query.set(key, value);
+  });
+  return query.toString();
+}
+async function searchLodging(params = {}) {
+  const qs = _lodgingQuery(params);
+  return await apiRequest('GET', `/lodging/search${qs ? `?${qs}` : ''}`);
+}
+async function getLodging(id, params = {}) {
+  const qs = _lodgingQuery(params);
+  return await apiRequest('GET', `/lodging/${id}${qs ? `?${qs}` : ''}`);
+}
+async function getLodgingAvailability(id, checkIn, checkOut, guests) {
+  const qs = _lodgingQuery({ check_in: checkIn, check_out: checkOut, guests });
+  return await apiRequest('GET', `/lodging/${id}/availability?${qs}`);
+}
+async function getLodgingFilters() {
+  return await apiRequest('GET', '/lodging/filters');
+}
+async function createLodgingBooking(id, data) {
+  return await apiRequest('POST', `/lodging/${id}/bookings`, data);
+}
+async function listMyLodgingBookings() {
+  return await apiRequest('GET', '/lodging/my-bookings');
+}
+async function listLodgingUnits(id) {
+  return await apiRequest('GET', `/lodging/${id}/units`);
+}
+async function createLodgingUnit(id, data) {
+  return await apiRequest('POST', `/lodging/${id}/units`, data);
+}
+async function updateLodgingUnit(id, unitId, data) {
+  return await apiRequest('PATCH', `/lodging/${id}/units/${unitId}`, data);
+}
+async function deleteLodgingUnit(id, unitId) {
+  return await apiRequest('DELETE', `/lodging/${id}/units/${unitId}`);
+}
+async function listLodgingBookings(id) {
+  return await apiRequest('GET', `/lodging/${id}/bookings`);
+}
+async function updateLodgingBookingStatus(id, bookingId, status) {
+  return await apiRequest('PATCH', `/lodging/${id}/bookings/${bookingId}`, { status });
+}
+async function createLodgingBlock(id, data) {
+  return await apiRequest('POST', `/lodging/${id}/blocks`, data);
+}
+async function uploadLodgingUnitImage(id, unitId, file) {
+  const headers = {};
+  const token = sessionStorage.getItem('token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const form = new FormData();
+  form.append('file', file);
+  const r = await fetch(`${API_BASE}/lodging/${id}/units/${unitId}/image`, {
+    method: 'POST', headers, body: form,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Error ${r.status}`);
+  return data;
 }
 async function createMenuCategory(restaurantId, name) {
   return await apiRequest('POST', `/restaurants/${restaurantId}/categories`, { name });
@@ -1338,6 +1402,9 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       menu?.querySelectorAll('.rnav-rental-only').forEach(el => {
         el.classList.toggle('d-none', businessType !== 'rental');
       });
+      menu?.querySelectorAll('.rnav-lodging-only').forEach(el => {
+        el.classList.toggle('d-none', businessType !== 'lodging');
+      });
       const acceptsRequests = sessionStorage.getItem('my_accepts_requests') === 'true';
       menu?.querySelectorAll('.rnav-requests').forEach(el => {
         el.classList.toggle('d-none', businessType === 'restaurant' && !acceptsRequests);
@@ -1348,7 +1415,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       }
       if (menu && restaurantId) {
         const routes = {
-          panel: '', orders: '/orders', reservations: '/reservations', rentals: '/rentals', requests: '/requests', shipments: '/shipments', earnings: '/earnings',
+          panel: '', orders: '/orders', reservations: '/reservations', rentals: '/rentals', lodging: '/lodging', requests: '/requests', shipments: '/shipments', earnings: '/earnings',
           team: '/team', profile: '/profile', location: '/location',
         };
         menu.querySelectorAll('[data-rnav]').forEach(link => {
@@ -1739,7 +1806,9 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       ];
       const isPublic = publicPaths.some(p => window.location.pathname.startsWith(p))
         || window.location.pathname === '/web/restaurants'
-        || /^\/web\/restaurants\/[0-9a-fA-F-]{36}\/?$/.test(window.location.pathname);
+        || window.location.pathname === '/web/hoteles'
+        || /^\/web\/restaurants\/[0-9a-fA-F-]{36}\/?$/.test(window.location.pathname)
+        || /^\/web\/hoteles\/[0-9a-fA-F-]{36}\/?$/.test(window.location.pathname);
       if (!token && !isPublic) {
         const next = window.location.pathname + window.location.search;
         window.location.href = `/web/login?next=${encodeURIComponent(next)}`;

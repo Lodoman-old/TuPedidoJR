@@ -52,6 +52,26 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Monto fijo por pedido que se descuenta al negocio cuando trabaja con cuota fija.",
         "type": "money", "default": "5.0",
     },
+    "LODGING_CLIENT_FEE": {
+        "group": "Alojamiento", "label": "Cuota al cliente por reserva",
+        "description": "Cuota fija que paga el cliente por reservar un hotel, casa o cabaña.",
+        "type": "money", "default": "10.0",
+    },
+    "LODGING_BUSINESS_FEE": {
+        "group": "Alojamiento", "label": "Cuota al negocio por reserva",
+        "description": "Cuota fija que se descuenta al negocio por cada reserva de alojamiento.",
+        "type": "money", "default": "5.0",
+    },
+    "LODGING_DEPOSIT_PERCENT": {
+        "group": "Alojamiento", "label": "Anticipo sugerido (%)",
+        "description": "Porcentaje de anticipo que se propone al cliente cuando elige pagar una parte en línea.",
+        "type": "percent", "default": "20",
+    },
+    "LODGING_MERCADOPAGO_ENABLED": {
+        "group": "Alojamiento", "label": "Habilitar MercadoPago en alojamiento",
+        "description": "Activa la opción de pago con MercadoPago cuando la integración esté lista.",
+        "type": "bool", "default": "false",
+    },
     "AFFILIATION_ANNUAL_FEE": {
         "group": "Afiliación", "label": "Afiliación anual por negocio",
         "description": "Costo anual para mantener el negocio activo. Incluye menú/catálogo digital, fotos, QR, materiales, capacitación, panel de pedidos, reparto, liquidaciones y soporte.",

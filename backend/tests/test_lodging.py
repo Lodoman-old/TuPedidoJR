@@ -364,6 +364,73 @@ class TestLodgingOwner:
         assert float(edited.json()["price"]) == 1300.0
         assert edited.json()["min_nights"] == 3
 
+    async def test_owner_can_manage_extras(self, client, lodging, owner_token):
+        restaurant, _ = lodging
+        created = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/extras",
+            headers=_headers(owner_token),
+            json={"name": "Desayuno", "price": 120, "charge_type": "guest"},
+        )
+        assert created.status_code == 201, created.text
+        extra_id = created.json()["id"]
+        assert created.json()["charge_type"] == "guest"
+
+        edited = await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/extras/{extra_id}",
+            headers=_headers(owner_token),
+            json={"price": 150, "is_active": False},
+        )
+        assert edited.status_code == 200
+        assert float(edited.json()["price"]) == 150.0
+
+        detail = await client.get(f"/api/v1/lodging/{restaurant.id}")
+        assert detail.status_code == 200
+        assert detail.json()["extras"] == []
+
+        deleted = await client.delete(
+            f"/api/v1/lodging/{restaurant.id}/extras/{extra_id}",
+            headers=_headers(owner_token),
+        )
+        assert deleted.status_code == 204
+
+    async def test_booking_with_extras(self, client, lodging, owner_token, customer_token):
+        restaurant, unit = lodging
+        extra = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/extras",
+            headers=_headers(owner_token),
+            json={"name": "Desayuno", "price": 120, "charge_type": "guest"},
+        )
+        assert extra.status_code == 201
+        extra_id = extra.json()["id"]
+        detail = await client.get(f"/api/v1/lodging/{restaurant.id}")
+        assert any(item["name"] == "Desayuno" for item in detail.json()["extras"])
+
+        check_in = date.today() + timedelta(days=15)
+        check_out = check_in + timedelta(days=1)
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "children": 0,
+                "client_name": "Huésped con desayuno",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "extras": [{"extra_id": extra_id, "quantity": 1}],
+                "accept_terms": True,
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        data = resp.json()
+        assert data["extras"][0]["name"] == "Desayuno"
+        assert float(data["extras"][0]["subtotal"]) == 240.0
+        # 1 noche base 850 + desayuno 2 huéspedes x 120 + cuota cliente 10.
+        assert float(data["cash_due"]) == 1100.0
+
     async def test_owner_can_create_rate_and_overlap_is_rejected(
         self, client, lodging, owner_token,
     ):

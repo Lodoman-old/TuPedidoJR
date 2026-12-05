@@ -66,6 +66,12 @@ class RentalBooking(TimestampMixin, Base):
         lazy="selectin",
         cascade="all, delete-orphan",
     )
+    extras = relationship(
+        "RentalBookingExtra",
+        backref="booking",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
 
 
 class RentalBookingItem(TimestampMixin, Base):
@@ -89,4 +95,26 @@ class RentalBookingItem(TimestampMixin, Base):
     duration_min = Column(Integer, default=60, nullable=False)
     start_at = Column(DateTime(timezone=True), nullable=False)
     end_at = Column(DateTime(timezone=True), nullable=False)
+    subtotal = Column(Numeric(10, 2), default=0, nullable=False)
+
+
+class RentalBookingExtra(TimestampMixin, Base):
+    __tablename__ = "rental_booking_extras"
+
+    booking_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("rental_bookings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    extra_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("lodging_extras.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    name = Column(String(120), nullable=False)
+    price = Column(Numeric(10, 2), default=0, nullable=False)
+    charge_type = Column(String(20), default="stay", nullable=False)
+    quantity = Column(Integer, default=1, nullable=False)
     subtotal = Column(Numeric(10, 2), default=0, nullable=False)

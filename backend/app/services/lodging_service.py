@@ -16,8 +16,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.business_service import BusinessService
+from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_rate import LodgingRate
-from app.models.rental_booking import RentalBooking, RentalBookingItem
+from app.models.rental_booking import RentalBooking, RentalBookingExtra, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.schemas.lodging import (
     LodgingAvailabilityOut,
@@ -161,6 +162,18 @@ def booking_out(
                 "subtotal": item.subtotal,
             }
             for item in sorted(booking.items, key=lambda row: row.start_at)
+        ],
+        extras=[
+            {
+                "id": extra.id,
+                "extra_id": extra.extra_id,
+                "name": extra.name,
+                "price": extra.price,
+                "charge_type": extra.charge_type,
+                "quantity": extra.quantity,
+                "subtotal": extra.subtotal,
+            }
+            for extra in booking.extras
         ],
     )
 
@@ -478,11 +491,33 @@ async def lodging_detail(
         guests=guests,
     )
     item = _property_item(restaurant, units, availability)
+    extras = list((await db.execute(
+        select(LodgingExtra).where(
+            LodgingExtra.restaurant_id == restaurant.id,
+            LodgingExtra.is_active.is_(True),
+        ).order_by(LodgingExtra.sort_order, LodgingExtra.name)
+    )).scalars().all())
     return {
         "property": item.model_dump(),
         "amenities": item.amenities,
         "units": [unit_out(unit).model_dump() for unit in units],
         "availability": [row.model_dump() for row in availability],
+        "extras": [
+            {
+                "id": extra.id,
+                "unit_id": extra.unit_id,
+                "name": extra.name,
+                "description": extra.description,
+                "price": extra.price,
+                "charge_type": extra.charge_type,
+            }
+            for extra in extras
+        ],
+        "fees": {
+            "client_fee": str(await get_setting_value(db, "LODGING_CLIENT_FEE", "10.0")),
+            "business_fee": str(await get_setting_value(db, "LODGING_BUSINESS_FEE", "5.0")),
+            "deposit_percent": str(await get_setting_value(db, "LODGING_DEPOSIT_PERCENT", "20")),
+        },
         "policy": {
             "cancellation": (
                 "Cancelación gratuita hasta 7 días antes de la llegada. "
@@ -602,10 +637,35 @@ async def create_lodging_booking(
             detail="Esa unidad ya no está disponible para las fechas elegidas",
         )
 
+    selected_extras: list[tuple[LodgingExtra, int, Decimal]] = []
+    seen_extras: set[str] = set()
+    for selection in body.extras:
+        key = str(selection.extra_id)
+        if key in seen_extras:
+            raise HTTPException(status_code=400, detail="No repitas el mismo extra")
+        seen_extras.add(key)
+        extra = await db.get(LodgingExtra, selection.extra_id)
+        if (
+            not extra
+            or extra.restaurant_id != restaurant.id
+            or not extra.is_active
+            or (extra.unit_id is not None and extra.unit_id != unit.id)
+        ):
+            raise HTTPException(status_code=400, detail="Ese extra no está disponible")
+        factor = 1
+        if extra.charge_type == "night":
+            factor = nights
+        elif extra.charge_type == "guest":
+            factor = body.adults + body.children
+        extra_subtotal = (extra.price * factor * selection.quantity).quantize(Decimal("0.01"))
+        selected_extras.append((extra, selection.quantity, extra_subtotal))
+
     nightly_total, cleaning, subtotal, breakdown, average_nightly, minimum = await unit_stay_prices(
         db, unit, body.check_in, body.check_out
     )
-    subtotal = (subtotal * body.quantity).quantize(Decimal("0.01"))
+    room_subtotal = (subtotal * body.quantity).quantize(Decimal("0.01"))
+    extras_total = sum((row[2] for row in selected_extras), Decimal("0.00"))
+    subtotal = (room_subtotal + extras_total).quantize(Decimal("0.01"))
     coupon = None
     discount = Decimal("0.00")
     if body.coupon_code:
@@ -618,13 +678,10 @@ async def create_lodging_booking(
         coupon.current_uses = (coupon.current_uses or 0) + 1
 
     price_for_plan = max(subtotal - discount, Decimal("0.00"))
-    client_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_CLIENT_FEE", "5.0"))
+    client_fee = Decimal(await get_setting_value(db, "LODGING_CLIENT_FEE", "10.0"))
+    business_fee = Decimal(await get_setting_value(db, "LODGING_BUSINESS_FEE", "5.0"))
+    deposit_percent = Decimal(await get_setting_value(db, "LODGING_DEPOSIT_PERCENT", "20"))
     guest_extra = Decimal("0.00")
-    if current_user.is_guest:
-        guest_extra = Decimal(await get_setting_value(db, "APP_GUEST_SERVICE_FEE", "1.0"))
-        client_fee += guest_extra
-    business_fee = Decimal(await get_setting_value(db, "APP_APPOINTMENT_BUSINESS_FEE", "5.0"))
-    deposit_percent = Decimal(await get_setting_value(db, "APP_APPOINTMENT_DEPOSIT_PERCENT", "20"))
     plan = payment_plan(
         price_for_plan, body.payment_mode, client_fee, business_fee, deposit_percent
     )
@@ -676,8 +733,18 @@ async def create_lodging_booking(
         duration_min=nights * 1440,
         start_at=to_utc(start_local),
         end_at=to_utc(end_local),
-        subtotal=subtotal,
+        subtotal=room_subtotal,
     ))
+    for extra, quantity, extra_subtotal in selected_extras:
+        booking.extras.append(RentalBookingExtra(
+            id=uuid.uuid4(),
+            extra_id=extra.id,
+            name=extra.name,
+            price=extra.price,
+            charge_type=extra.charge_type,
+            quantity=quantity,
+            subtotal=extra_subtotal,
+        ))
     db.add(booking)
     await db.commit()
     await db.refresh(booking)

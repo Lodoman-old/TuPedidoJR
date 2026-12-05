@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_optional_user
 from app.db.session import get_db
 from app.models.business_service import BusinessService
+from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_rate import LodgingRate
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
@@ -19,6 +20,9 @@ from app.schemas.lodging import (
     LodgingBlockIn,
     LodgingBookingIn,
     LodgingBookingOut,
+    LodgingExtraIn,
+    LodgingExtraOut,
+    LodgingExtraUpdate,
     LodgingRateIn,
     LodgingRateOut,
     LodgingStatusUpdate,
@@ -429,6 +433,123 @@ async def delete_rate(
     if not unit or unit.restaurant_id != restaurant.id:
         raise HTTPException(status_code=404, detail="Tarifa no encontrada")
     await db.delete(rate)
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/{restaurant_id}/extras", response_model=list[LodgingExtraOut])
+async def list_extras(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    rows = list((await db.execute(
+        select(LodgingExtra)
+        .where(LodgingExtra.restaurant_id == restaurant.id)
+        .order_by(LodgingExtra.sort_order, LodgingExtra.name)
+    )).scalars().all())
+    return [
+        LodgingExtraOut(
+            id=row.id, restaurant_id=row.restaurant_id, unit_id=row.unit_id,
+            name=row.name, description=row.description, price=row.price,
+            charge_type=row.charge_type, is_active=row.is_active,
+            sort_order=row.sort_order,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/{restaurant_id}/extras", response_model=LodgingExtraOut, status_code=201)
+async def create_extra(
+    restaurant_id: str,
+    body: LodgingExtraIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    if body.unit_id is not None:
+        unit = await db.get(BusinessService, body.unit_id)
+        if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+            raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    extra = LodgingExtra(
+        restaurant_id=restaurant.id,
+        unit_id=body.unit_id,
+        name=body.name.strip(),
+        description=(body.description or "").strip() or None,
+        price=body.price,
+        charge_type=body.charge_type,
+        is_active=body.is_active,
+        sort_order=body.sort_order,
+    )
+    db.add(extra)
+    await db.commit()
+    await db.refresh(extra)
+    return LodgingExtraOut(
+        id=extra.id, restaurant_id=extra.restaurant_id, unit_id=extra.unit_id,
+        name=extra.name, description=extra.description, price=extra.price,
+        charge_type=extra.charge_type, is_active=extra.is_active,
+        sort_order=extra.sort_order,
+    )
+
+
+@router.patch("/{restaurant_id}/extras/{extra_id}", response_model=LodgingExtraOut)
+async def update_extra(
+    restaurant_id: str,
+    extra_id: str,
+    body: LodgingExtraUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        extra_uuid = uuid.UUID(extra_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Extra no encontrado") from None
+    extra = await db.get(LodgingExtra, extra_uuid)
+    if not extra or extra.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Extra no encontrado")
+    data = body.model_dump(exclude_unset=True)
+    if "description" in data:
+        data["description"] = (data["description"] or "").strip() or None
+    if "name" in data and data["name"] is not None:
+        data["name"] = data["name"].strip()
+    if data.get("unit_id") is not None:
+        unit = await db.get(BusinessService, data["unit_id"])
+        if not unit or unit.restaurant_id != restaurant.id or not unit.is_rental:
+            raise HTTPException(status_code=404, detail="Unidad no encontrada")
+    for key, value in data.items():
+        setattr(extra, key, value)
+    await db.commit()
+    await db.refresh(extra)
+    return LodgingExtraOut(
+        id=extra.id, restaurant_id=extra.restaurant_id, unit_id=extra.unit_id,
+        name=extra.name, description=extra.description, price=extra.price,
+        charge_type=extra.charge_type, is_active=extra.is_active,
+        sort_order=extra.sort_order,
+    )
+
+
+@router.delete("/{restaurant_id}/extras/{extra_id}", status_code=204)
+async def delete_extra(
+    restaurant_id: str,
+    extra_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        extra_uuid = uuid.UUID(extra_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Extra no encontrado") from None
+    extra = await db.get(LodgingExtra, extra_uuid)
+    if not extra or extra.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Extra no encontrado")
+    await db.delete(extra)
     await db.commit()
     return Response(status_code=204)
 

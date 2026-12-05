@@ -117,6 +117,7 @@
                 <label class="form-label small mb-1">Comprobante de transferencia</label>
                 <input type="file" class="form-control" id="bookProof" accept="image/*,application/pdf">
               </div>
+              <div class="col-12" id="bookExtrasBox"></div>
               <div class="col-12">
                 <div class="alert alert-light border small mb-0" id="bookTotal">Calculando...</div>
               </div>
@@ -145,6 +146,25 @@
     const paymentMode = el.querySelector('#bookPaymentMode');
     const proofBox = el.querySelector('#proofBox');
     const totalBox = el.querySelector('#bookTotal');
+    const extrasBox = el.querySelector('#bookExtrasBox');
+    const unitExtras = (lodgingData?.extras || []).filter(extra => (
+      !extra.unit_id || String(extra.unit_id) === String(unit.id)
+    ));
+    if (unitExtras.length) {
+      extrasBox.innerHTML = `<label class="form-label small mb-1">Extras opcionales</label>` +
+        unitExtras.map(extra => {
+          const label = extra.charge_type === 'night'
+            ? `${money(extra.price)} por noche`
+            : (extra.charge_type === 'guest' ? `${money(extra.price)} por huésped` : `${money(extra.price)} por estancia`);
+          return `<div class="form-check">
+            <input class="form-check-input book-extra" type="checkbox" value="${extra.id}" id="extra-${extra.id}">
+            <label class="form-check-label small" for="extra-${extra.id}"><strong>${esc(extra.name)}</strong> · ${label}${extra.description ? ` — ${esc(extra.description)}` : ''}</label>
+          </div>`;
+        }).join('');
+      extrasBox.querySelectorAll('.book-extra').forEach(input => {
+        input.addEventListener('change', () => updateTotal());
+      });
+    }
 
     let totalRequestId = 0;
     const updateTotal = async () => {
@@ -171,11 +191,30 @@
           totalBox.innerHTML = `<span class="text-danger">No hay disponibilidad para esas fechas o no se cumple el mínimo de ${minNights} noche(s).</span>`;
           return;
         }
-        const total = (Number(row.nightly_total || 0) + Number(row.cleaning_fee || 0)) * quantity;
+        const guests = Math.max(1, Number(el.querySelector('#bookAdults').value) || 1)
+          + Math.max(0, Number(el.querySelector('#bookChildren').value) || 0);
+        const selectedExtras = [...el.querySelectorAll('.book-extra:checked')]
+          .map(input => unitExtras.find(extra => String(extra.id) === String(input.value)))
+          .filter(Boolean);
+        let extrasTotal = 0;
+        selectedExtras.forEach(extra => {
+          let factor = 1;
+          if (extra.charge_type === 'night') factor = nights;
+          else if (extra.charge_type === 'guest') factor = guests;
+          extrasTotal += Number(extra.price || 0) * factor;
+        });
+        const roomTotal = (Number(row.nightly_total || 0) + Number(row.cleaning_fee || 0)) * quantity;
+        const clientFee = Number(lodgingData?.fees?.client_fee || 10);
+        const grandTotal = roomTotal + extrasTotal + clientFee;
         const special = (row.nightly_breakdown || []).filter(item => item.label).length
           ? '<br><span class="text-info">Incluye tarifa especial por temporada o fin de semana.</span>'
           : '';
-        totalBox.innerHTML = `<strong>${nights} noche(s)</strong> · ${quantity} unidad(es) · Total estimado <strong>${money(total)}</strong><br><span class="text-muted">Incluye limpieza. Impuestos incluidos. El anticipo se calcula al confirmar.</span>${special}`;
+        const extrasLine = extrasTotal > 0
+          ? `<br><span class="text-muted">Estancia ${money(roomTotal)} + extras ${money(extrasTotal)}.</span>`
+          : '';
+        totalBox.innerHTML = `<strong>${nights} noche(s)</strong> · ${quantity} unidad(es) · Cuota de servicio al cliente ${money(clientFee)}<br>
+          <strong>Total estimado ${money(grandTotal)}</strong>${extrasLine}<br>
+          <span class="text-muted">Incluye limpieza e impuestos. El anticipo se calcula al confirmar.</span>${special}`;
       } catch (error) {
         if (requestId === totalRequestId) {
           totalBox.innerHTML = `<span class="text-danger">${esc(error.message)}</span>`;
@@ -226,6 +265,9 @@
           coupon_code: el.querySelector('#bookCoupon').value.trim() || null,
           notes: el.querySelector('#bookNotes').value.trim() || null,
           arrival_time: el.querySelector('#bookArrivalTime').value || null,
+          extras: [...el.querySelectorAll('.book-extra:checked')].map(input => ({
+            extra_id: input.value, quantity: 1,
+          })),
           accept_terms: true,
         });
         modal.hide();

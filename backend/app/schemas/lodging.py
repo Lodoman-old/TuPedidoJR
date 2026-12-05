@@ -112,6 +112,43 @@ class LodgingRateOut(BaseModel):
     min_nights: int | None = None
 
 
+class LodgingExtraIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    price: Decimal = Field(default=Decimal("0"), ge=0)
+    charge_type: str = Field(default="stay", pattern="^(stay|night|guest)$")
+    unit_id: UUID | None = None
+    is_active: bool = True
+    sort_order: int = 0
+
+
+class LodgingExtraUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    price: Decimal | None = Field(default=None, ge=0)
+    charge_type: str | None = Field(default=None, pattern="^(stay|night|guest)$")
+    unit_id: UUID | None = None
+    is_active: bool | None = None
+    sort_order: int | None = None
+
+
+class LodgingExtraOut(BaseModel):
+    id: UUID
+    restaurant_id: UUID
+    unit_id: UUID | None
+    name: str
+    description: str | None
+    price: Decimal
+    charge_type: str
+    is_active: bool
+    sort_order: int
+
+
+class LodgingExtraSelectionIn(BaseModel):
+    extra_id: UUID
+    quantity: int = Field(default=1, ge=1, le=99)
+
+
 class LodgingNightRate(BaseModel):
     date: date
     price: Decimal
@@ -155,6 +192,7 @@ class LodgingBookingIn(BaseModel):
     coupon_code: str | None = Field(default=None, max_length=50)
     notes: str | None = Field(default=None, max_length=1000)
     arrival_time: str | None = Field(default=None, max_length=10)
+    extras: list[LodgingExtraSelectionIn] = []
     accept_terms: bool = False
 
 
@@ -167,6 +205,16 @@ class LodgingBookingItemOut(BaseModel):
     nights: int
     start_at: datetime
     end_at: datetime
+    subtotal: Decimal
+
+
+class LodgingBookingExtraOut(BaseModel):
+    id: UUID
+    extra_id: UUID | None
+    name: str
+    price: Decimal
+    charge_type: str
+    quantity: int
     subtotal: Decimal
 
 
@@ -201,6 +249,7 @@ class LodgingBookingOut(BaseModel):
     notes: str | None = None
     arrival_time: str | None = None
     items: list[LodgingBookingItemOut] = []
+    extras: list[LodgingBookingExtraOut] = []
 
 
 class LodgingStatusUpdate(BaseModel):

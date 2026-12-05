@@ -83,6 +83,9 @@
     const items = (booking.items || []).map((item) => (
       `<div class="small">${item.quantity} × ${esc(item.name)} · ${item.nights} noche(s)</div>`
     )).join('');
+    const extras = (booking.extras || []).map((extra) => (
+      `<div class="small">+ ${esc(extra.name)} ×${extra.quantity} · ${money(extra.subtotal)}</div>`
+    )).join('');
     const guests = `${booking.adults || 1} adulto(s)${booking.children ? ` · ${booking.children} niño(s)` : ''}`;
     return `<div class="card mb-3">
       <div class="card-body">
@@ -94,6 +97,7 @@
           <div>${statusBadge(booking.status)}</div>
         </div>
         <div class="mt-2">${items}</div>
+        ${extras ? `<div class="mt-1">${extras}</div>` : ''}
         <div class="small text-muted mt-2"><i class="bi bi-people"></i> ${guests}${booking.arrival_time ? ` · llegada ${esc(booking.arrival_time)}` : ''}</div>
         <div class="small text-muted mt-2">${paymentText(booking)}${booking.payment_method ? ` · ${esc(booking.payment_method)}` : ''}</div>
         <a class="btn btn-sm btn-outline-primary mt-2" href="/web/hoteles/${booking.restaurant_id}">Ver alojamiento</a>

@@ -40,6 +40,15 @@
     <div id="lodgingRates"></div>
   </div>
 
+  <div class="card p-3 mb-4">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <h2 class="h6 mb-0">Extras que puede contratar el huésped</h2>
+      <span class="badge bg-secondary" id="lodgingExtrasCount">0</span>
+      <button class="btn btn-sm btn-outline-primary ms-auto" onclick="openExtraForm()"><i class="bi bi-plus-lg"></i> Nuevo extra</button>
+    </div>
+    <div id="lodgingExtras"></div>
+  </div>
+
   <div class="card p-3">
     <div class="d-flex align-items-center gap-2 mb-2">
       <h2 class="h6 mb-0">Reservas y bloqueos</h2>
@@ -67,10 +76,12 @@
     proof_review: 'Comprobante en revisión', deposit_paid: 'Anticipo pagado',
     paid: 'Pagado', none: 'Sin pago',
   };
+  const CHARGE_LABELS = { stay: 'Por estancia', night: 'Por noche', guest: 'Por huésped' };
   let property = null;
   let units = [];
   let bookings = [];
   let rates = [];
+  let extras = [];
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -131,10 +142,12 @@
         listLodgingBookings(RID),
       ]);
       rates = await listLodgingRates(RID).catch(() => []);
+      extras = await listLodgingExtras(RID).catch(() => []);
       document.getElementById('lodgingManageTitle').textContent = `${property.name} · ${TYPE_LABELS[property.lodging_type] || 'Alojamiento'}`;
       renderStats();
       renderUnits();
       renderRates();
+      renderExtras();
       renderBookings();
       box.innerHTML = '';
     } catch (error) {
@@ -274,6 +287,83 @@
     modal.el.querySelector('#lodgingFormSave').className = 'btn btn-danger';
   }
 
+  function renderExtras() {
+    const box = document.getElementById('lodgingExtras');
+    document.getElementById('lodgingExtrasCount').textContent = extras.length;
+    if (!extras.length) {
+      box.innerHTML = '<div class="small text-muted">No hay extras. Agrega desayuno, estacionamiento, mascotas u otros servicios.</div>';
+      return;
+    }
+    box.innerHTML = extras.map(extra => {
+      const unit = extra.unit_id ? units.find(row => String(row.id) === String(extra.unit_id)) : null;
+      return `<div class="d-flex align-items-center justify-content-between gap-2 border rounded p-2 mb-1">
+        <div>
+          <strong>${esc(extra.name)}</strong> ${extra.is_active ? '' : '<span class="badge bg-secondary">Inactivo</span>'}
+          <div class="small text-muted">${money(extra.price)} · ${CHARGE_LABELS[extra.charge_type] || extra.charge_type} · ${unit ? esc(unit.name) : 'Todas las unidades'}</div>
+          ${extra.description ? `<div class="small text-muted">${esc(extra.description)}</div>` : ''}
+        </div>
+        <div class="d-flex gap-1">
+          <button class="btn btn-sm btn-outline-primary" onclick="openExtraForm('${extra.id}')"><i class="bi bi-pencil"></i></button>
+          <button class="btn btn-sm btn-outline-danger" onclick="removeExtra('${extra.id}')"><i class="bi bi-trash"></i></button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function openExtraForm(extraId = null) {
+    const extra = extraId ? extras.find(row => String(row.id) === String(extraId)) : null;
+    const unitOptions = '<option value="">Todas las unidades</option>' + units.map(unit => (
+      `<option value="${unit.id}" ${extra && String(extra.unit_id) === String(unit.id) ? 'selected' : ''}>${esc(unit.name)}</option>`
+    )).join('');
+    const chargeOptions = Object.entries(CHARGE_LABELS).map(([value, label]) => (
+      `<option value="${value}" ${extra && extra.charge_type === value ? 'selected' : ''}>${label}</option>`
+    )).join('');
+    openFormModal({
+      title: extra ? 'Editar extra' : 'Nuevo extra',
+      body: `<div class="row g-2">
+        <div class="col-12"><label class="form-label small mb-1">Nombre</label><input class="form-control" id="extraName" value="${esc(extra?.name || '')}" placeholder="Ej. Desayuno, Estacionamiento, Mascotas"></div>
+        <div class="col-12"><label class="form-label small mb-1">Descripción</label><input class="form-control" id="extraDescription" value="${esc(extra?.description || '')}" placeholder="Opcional"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Precio</label><input type="number" class="form-control" id="extraPrice" min="0" step="0.01" value="${extra?.price ?? 0}"></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Se cobra</label><select class="form-select" id="extraCharge">${chargeOptions}</select></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Aplica a</label><select class="form-select" id="extraUnit">${unitOptions}</select></div>
+        <div class="col-6 col-md-3"><label class="form-label small mb-1">Activo</label><div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="extraActive" ${extra?.is_active !== false ? 'checked' : ''}><label class="form-check-label" for="extraActive">Disponible</label></div></div>
+      </div>`,
+      saveLabel: extra ? 'Guardar cambios' : 'Crear extra',
+      onSave: async (el) => {
+        const name = el.querySelector('#extraName').value.trim();
+        if (!name) throw new Error('Escribe el nombre del extra');
+        const data = {
+          name,
+          description: el.querySelector('#extraDescription').value.trim() || null,
+          price: Number(el.querySelector('#extraPrice').value || 0),
+          charge_type: el.querySelector('#extraCharge').value,
+          unit_id: el.querySelector('#extraUnit').value || null,
+          is_active: el.querySelector('#extraActive').checked,
+        };
+        if (extra) await updateLodgingExtra(RID, extra.id, data);
+        else await createLodgingExtra(RID, data);
+        showToast(extra ? 'Extra actualizado' : 'Extra creado');
+        await loadAll();
+      },
+    });
+  }
+
+  function removeExtra(extraId) {
+    const extra = extras.find(row => String(row.id) === String(extraId));
+    const modal = openFormModal({
+      title: 'Eliminar extra',
+      body: `<p>¿Eliminar <strong>${esc(extra?.name || '')}</strong>?</p>`,
+      saveLabel: 'Eliminar',
+      onSave: async () => {
+        await deleteLodgingExtra(RID, extraId);
+        showToast('Extra eliminado');
+        await loadAll();
+      },
+    });
+    modal.el.querySelector('#lodgingFormSave').textContent = 'Eliminar';
+    modal.el.querySelector('#lodgingFormSave').className = 'btn btn-danger';
+  }
+
   function unitFormBody(unit) {
     const value = unit || {};
     return `
@@ -392,6 +482,7 @@
       const status = booking.status || 'confirmed';
       const label = STATUS_LABELS[status] || status;
       const unitNames = (booking.items || []).map(item => `${esc(item.name)} ×${item.quantity}`).join('<br>');
+      const extraNames = (booking.extras || []).map(extra => `<div class="small text-muted">+ ${esc(extra.name)} ×${extra.quantity}</div>`).join('');
       const dates = `${prettyDate(booking.start_at)} → ${prettyDate(booking.end_at)}`;
       const actions = [];
       if (!booking.is_block) {
@@ -406,7 +497,7 @@
       return `<tr>
         <td>${booking.is_block ? '<span class="badge bg-dark">Bloqueo</span>' : `<strong>${esc(booking.client_name)}</strong><div class="small text-muted">${esc(booking.client_phone || '')}</div>`}</td>
         <td class="small">${dates}</td>
-        <td class="small">${unitNames}</td>
+        <td class="small">${unitNames}${extraNames}</td>
         <td class="small">${money(Number(booking.cash_due || 0) + Number(booking.online_amount || 0))}<div class="text-muted">${esc(booking.payment_method || '')} · ${esc(PAYMENT_LABELS[booking.payment_status] || booking.payment_status || '')}</div></td>
         <td><span class="badge status-${status}">${label}</span></td>
         <td class="text-end"><div class="d-flex gap-1 justify-content-end flex-wrap">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>

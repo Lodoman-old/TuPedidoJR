@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block head_extra %}
 <style>
-  #tabRestaurants.active, #tabStores.active, #tabServices.active, #tabRentals.active {
+  #tabRestaurants.active, #tabStores.active, #tabServices.active, #tabRentals.active, #tabLodging.active {
     background: #1B2F6B;
     border-color: #1B2F6B;
     color: #fff;
@@ -33,6 +33,7 @@
     <a class="btn btn-sm btn-outline-primary" id="tabStores" href="/web/restaurants?type=store">Tiendas <span class="badge bg-secondary ms-1" id="countStore">…</span></a>
     <a class="btn btn-sm btn-outline-primary" id="tabServices" href="/web/restaurants?type=services">Servicios <span class="badge bg-secondary ms-1" id="countServices">…</span></a>
     <a class="btn btn-sm btn-outline-primary" id="tabRentals" href="/web/restaurants?type=rental">Rentas <span class="badge bg-secondary ms-1" id="countRental">…</span></a>
+    <a class="btn btn-sm btn-outline-primary" id="tabLodging" href="/web/hoteles">Hoteles</a>
     <a class="btn btn-sm btn-outline-primary" id="tabMandados" href="/web/mandados">Mandados</a>
   </div>
 </div>

@@ -263,6 +263,21 @@ async def sitemap_xml():
                 "ORDER BY name"
             ))
             paths += [f"/web/hoteles/{row_id}" for row_id in lodging.scalars().all() if row_id]
+            zones = await db.execute(text(
+                "SELECT DISTINCT neighborhood FROM restaurants "
+                "WHERE business_type = 'lodging' AND status = 'active' "
+                "AND public_page_enabled = true "
+                "AND neighborhood IS NOT NULL AND neighborhood <> '' "
+                "AND (affiliation_expires_at IS NULL OR affiliation_expires_at >= CURRENT_DATE) "
+                "ORDER BY neighborhood"
+            ))
+            from app.services.lodging_service import zone_slug
+
+            paths += [
+                f"/web/hoteles/zona/{zone_slug(name)}"
+                for name in zones.scalars().all()
+                if name
+            ]
     except Exception:
         pass
 
@@ -270,6 +285,8 @@ async def sitemap_xml():
     for path in paths:
         if path == "/web/inicio":
             priority = "1.0"
+        elif path.startswith("/web/hoteles/zona/"):
+            priority = "0.6"
         elif path.startswith("/web/hoteles"):
             priority = "0.8"
         else:

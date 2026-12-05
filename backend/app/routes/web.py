@@ -288,6 +288,34 @@ async def web_lodging_detail(request: Request, restaurant_id: str):
     return templates.TemplateResponse(request, "lodging_detail.html", {"restaurant_id": restaurant_id})
 
 
+@router.get("/hoteles/zona/{zone_slug_value}")
+async def web_lodging_zone(
+    request: Request,
+    zone_slug_value: str,
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.lodging_service import (
+        lodging_zone_summaries,
+        search_lodging,
+    )
+
+    zones = await lodging_zone_summaries(db)
+    zone = next((row for row in zones if row["slug"] == zone_slug_value), None)
+    if not zone:
+        raise HTTPException(status_code=404, detail="Zona no encontrada")
+    items = await search_lodging(db, zone=zone["name"], limit=60)
+    return templates.TemplateResponse(
+        request,
+        "lodging_zone.html",
+        {
+            "zone": zone,
+            "items": items,
+            "zones": [row for row in zones if row["slug"] != zone_slug_value],
+            "base_url": settings.APP_URL.rstrip("/"),
+        },
+    )
+
+
 @router.get("/restaurants/{restaurant_id}/lodging")
 async def web_lodging_manage(request: Request, restaurant_id: str):
     return templates.TemplateResponse(request, "lodging_manage.html", {"restaurant_id": restaurant_id})

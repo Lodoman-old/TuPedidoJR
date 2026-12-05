@@ -7,6 +7,8 @@ capacidad de huéspedes.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -76,6 +78,39 @@ def amenities_list(value: str | None) -> list[str]:
 def amenities_text(value: list[str] | None) -> str | None:
     items = [str(item).strip()[:80] for item in (value or []) if str(item).strip()]
     return ", ".join(dict.fromkeys(items))[:2000] or None
+
+
+def zone_slug(value: str | None) -> str:
+    """Convierte una colonia o comunidad en un slug para URL y SEO."""
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = text.encode("ascii", "ignore").decode("ascii")
+    text = re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
+    return text or "zona"
+
+
+async def lodging_zone_summaries(db: AsyncSession) -> list[dict]:
+    """Colonias y comunidades con alojamiento activo, con conteo."""
+    rows = (await db.execute(
+        select(Restaurant.neighborhood, func.count(Restaurant.id))
+        .where(
+            Restaurant.business_type == "lodging",
+            Restaurant.status == "active",
+            Restaurant.public_page_enabled.is_(True),
+            Restaurant.neighborhood.is_not(None),
+            Restaurant.neighborhood != "",
+            or_(
+                Restaurant.affiliation_expires_at.is_(None),
+                Restaurant.affiliation_expires_at >= today_local(),
+            ),
+        )
+        .group_by(Restaurant.neighborhood)
+        .order_by(func.count(Restaurant.id).desc(), Restaurant.neighborhood)
+    )).all()
+    return [
+        {"name": name, "slug": zone_slug(name), "count": int(count)}
+        for name, count in rows
+        if name
+    ]
 
 
 def unit_out(unit: BusinessService) -> LodgingUnitOut:

@@ -23,6 +23,14 @@ def _next_friday() -> date:
     return today + timedelta(days=days)
 
 
+def test_zone_slug_normalizes_names():
+    from app.services.lodging_service import zone_slug
+
+    assert zone_slug("Centro") == "centro"
+    assert zone_slug("Comunidad de Arriba") == "comunidad-de-arriba"
+    assert zone_slug("Niños Héroes") == "ninos-heroes"
+
+
 @pytest.fixture
 async def owner_token(client: AsyncClient):
     resp = await client.post("/api/v1/auth/register", json={
@@ -139,6 +147,19 @@ class TestLodgingSearch:
         assert search_page.status_code == 200
         detail_page = await client.get(f"/web/hoteles/{restaurant.id}")
         assert detail_page.status_code == 200
+
+    async def test_zone_page_shows_properties(self, client, lodging):
+        restaurant, _ = lodging
+        page = await client.get("/web/hoteles/zona/centro")
+        assert page.status_code == 200
+        assert "Hoteles y alojamiento en Centro" in page.text
+        assert "Hotel Centro" in page.text
+        assert f"/web/hoteles/{restaurant.id}" in page.text
+        assert "/web/hoteles/zona/centro" in page.text
+
+    async def test_unknown_zone_returns_404(self, client):
+        page = await client.get("/web/hoteles/zona/zona-inexistente")
+        assert page.status_code == 404
 
 
 class TestLodgingAvailability:

@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Hoteles y alojamiento en {{ zone.name }} | Juventino Rosas{% endblock %}
+{% block head_extra %}
+<meta name="description" content="Hoteles, casas, cabañas, departamentos y habitaciones en {{ zone.name }}, Juventino Rosas. Consulta precios por noche y reserva en línea.">
+<link rel="canonical" href="{{ base_url }}/web/hoteles/zona/{{ zone.slug }}">
+<meta property="og:title" content="Hoteles y alojamiento en {{ zone.name }} | TuPedidoJR">
+<meta property="og:description" content="{{ zone.count }} alojamiento(s) en {{ zone.name }}, Juventino Rosas. Hoteles, casas, cabañas y habitaciones con reserva en línea.">
+<meta property="og:url" content="{{ base_url }}/web/hoteles/zona/{{ zone.slug }}">
+<meta property="og:image" content="{{ base_url }}/static/landing/hotel.webp">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Inicio", "item": "{{ base_url }}/web/inicio"},
+        {"@type": "ListItem", "position": 2, "name": "Hoteles y alojamiento", "item": "{{ base_url }}/web/hoteles"},
+        {"@type": "ListItem", "position": 3, "name": "{{ zone.name }}", "item": "{{ base_url }}/web/hoteles/zona/{{ zone.slug }}"}
+      ]
+    },
+    {
+      "@type": "ItemList",
+      "name": "Alojamiento en {{ zone.name }}",
+      "numberOfItems": {{ items|length }},
+      "itemListElement": [
+        {% for item in items %}
+        {
+          "@type": "ListItem",
+          "position": {{ loop.index }},
+          "item": {
+            "@type": "{% if item.lodging_type == 'hotel' %}Hotel{% elif item.lodging_type == 'house' %}House{% elif item.lodging_type == 'apartment' %}Apartment{% else %}LodgingBusiness{% endif %}",
+            "name": "{{ item.name }}",
+            "url": "{{ base_url }}/web/hoteles/{{ item.id }}",
+            "image": "{{ item.logo_url if item.logo_url and item.logo_url.startswith('http') else base_url + (item.logo_url or '/static/logo.png') }}",
+            "priceRange": "${{ '{:,.0f}'.format(item.price_from|float) }} MXN",
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "{{ item.address }}",
+              "addressLocality": "Santa Cruz de Juventino Rosas",
+              "addressRegion": "Guanajuato",
+              "addressCountry": "MX"
+            }
+          }
+        }{% if not loop.last %},{% endif %}
+        {% endfor %}
+      ]
+    }
+  ]
+}
+</script>
+<style>
+  .zone-card img { width: 100%; height: 180px; object-fit: cover; background: #eef2f7; }
+  .zone-card .price { font-size: 1.15rem; font-weight: 700; color: #0d6efd; }
+  .zone-hero { background: linear-gradient(135deg, #0f766e, #0d6efd); color: #fff; border-radius: 18px; }
+  .zone-chip { text-decoration: none; }
+</style>
+{% endblock %}
+{% block content %}
+{% set type_labels = {'hotel': 'Hotel', 'house': 'Casa', 'cabin': 'Cabaña', 'apartment': 'Departamento', 'room': 'Habitación'} %}
+<div class="container py-3">
+  <div class="d-flex gap-2 flex-wrap mb-3">
+    <a class="btn btn-sm btn-outline-primary" href="/web/restaurants">Comida</a>
+    <a class="btn btn-sm btn-outline-primary" href="/web/restaurants?type=store">Tiendas</a>
+    <a class="btn btn-sm btn-outline-primary" href="/web/restaurants?type=services">Servicios</a>
+    <a class="btn btn-sm btn-outline-primary" href="/web/restaurants?type=rental">Rentas</a>
+    <a class="btn btn-sm btn-primary active" href="/web/hoteles">Hoteles</a>
+    <a class="btn btn-sm btn-outline-primary" href="/web/mandados">Mandados</a>
+  </div>
+
+  <nav aria-label="Ruta de navegación" class="small mb-2">
+    <a href="/web/inicio" class="text-decoration-none">Inicio</a>
+    <span class="text-muted">/</span>
+    <a href="/web/hoteles" class="text-decoration-none">Hoteles y alojamiento</a>
+    <span class="text-muted">/</span>
+    <span class="text-muted">{{ zone.name }}</span>
+  </nav>
+
+  <div class="zone-hero p-4 mb-3">
+    <h1 class="h3 mb-1">Hoteles y alojamiento en {{ zone.name }}</h1>
+    <p class="mb-0 opacity-75">
+      Encuentra hoteles, casas, cabañas, departamentos y habitaciones en {{ zone.name }},
+      Santa Cruz de Juventino Rosas. Consulta precios por noche y reserva en línea.
+    </p>
+    <div class="mt-3 d-flex gap-2 flex-wrap">
+      <a class="btn btn-light" href="/web/hoteles?zone={{ zone.name|urlencode }}">
+        <i class="bi bi-calendar-check"></i> Ver disponibilidad para mis fechas
+      </a>
+      <a class="btn btn-outline-light" href="/web/hoteles">
+        <i class="bi bi-grid"></i> Ver todo el alojamiento
+      </a>
+    </div>
+  </div>
+
+  {% if items %}
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 class="h5 mb-0">{{ items|length }} alojamiento(s) en {{ zone.name }}</h2>
+    <span class="small text-muted">Precios por noche con impuestos incluidos</span>
+  </div>
+  <div class="row g-3">
+    {% for item in items %}
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="card zone-card h-100 overflow-hidden">
+        <a href="/web/hoteles/{{ item.id }}">
+          <img src="{{ item.logo_url or '/static/logo.png' }}" alt="{{ item.name }} en {{ zone.name }}" loading="lazy"
+               onerror="this.src='/static/logo.png'">
+        </a>
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between gap-2">
+            <span class="badge bg-info text-dark">{{ type_labels.get(item.lodging_type, 'Alojamiento') }}</span>
+            <span class="text-warning small"><i class="bi bi-star-fill"></i> {{ '%.1f'|format(item.rating|float) }}</span>
+          </div>
+          <h3 class="h6 mt-2 mb-1">
+            <a class="text-dark text-decoration-none" href="/web/hoteles/{{ item.id }}">{{ item.name }}</a>
+          </h3>
+          <div class="small text-muted mb-1">
+            <i class="bi bi-geo-alt"></i> {{ item.neighborhood or zone.name }}{% if item.landmark %} · {{ item.landmark }}{% endif %}
+          </div>
+          <p class="small text-muted flex-grow-1 mb-2">{{ (item.description or '')[:120] }}</p>
+          <div class="d-flex justify-content-between align-items-end gap-2">
+            <div>
+              <div class="price">${{ '{:,.0f}'.format(item.price_from|float) }}</div>
+              <div class="small text-muted">por noche</div>
+            </div>
+            <a class="btn btn-sm btn-primary" href="/web/hoteles/{{ item.id }}">Ver y reservar</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card p-4 text-center">
+    <h2 class="h5">Todavía no hay alojamiento publicado en {{ zone.name }}</h2>
+    <p class="text-muted mb-3">Estamos sumando hoteles, casas y cabañas en esta zona. Consulta todas las opciones disponibles.</p>
+    <a class="btn btn-primary" href="/web/hoteles">Ver todo el alojamiento</a>
+  </div>
+  {% endif %}
+
+  {% if zones %}
+  <div class="card p-3 mt-4">
+    <h2 class="h6 mb-2">Otras colonias y comunidades</h2>
+    <div class="d-flex gap-2 flex-wrap">
+      {% for row in zones %}
+      <a class="btn btn-sm btn-outline-secondary zone-chip" href="/web/hoteles/zona/{{ row.slug }}">
+        {{ row.name }} <span class="badge bg-light text-dark border ms-1">{{ row.count }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

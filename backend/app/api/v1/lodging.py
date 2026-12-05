@@ -82,7 +82,11 @@ def _unit_payload(body: LodgingUnitIn | LodgingUnitUpdate, *, creating: bool = F
 @router.get("/filters")
 async def lodging_filters(db: AsyncSession = Depends(get_db)):
     restaurants = list((await db.execute(
-        select(Restaurant).where(Restaurant.business_type == "lodging")
+        select(Restaurant).where(
+            Restaurant.business_type == "lodging",
+            Restaurant.status == "active",
+            Restaurant.public_page_enabled.is_(True),
+        )
     )).scalars().all())
     zones = sorted({r.neighborhood for r in restaurants if r.neighborhood})
     units = list((await db.execute(

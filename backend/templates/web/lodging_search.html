@@ -32,6 +32,11 @@
     <p class="mb-0 opacity-75">Hoteles, casas, cabañas y departamentos para tus fechas.</p>
   </div>
 
+  <div id="lodgingZoneLinks" class="mb-3 d-none">
+    <div class="small text-muted mb-1">Busca por colonia o comunidad</div>
+    <div id="lodgingZoneChips" class="d-flex gap-2 flex-wrap"></div>
+  </div>
+
   <form id="lodgingSearchForm" class="card p-3 mb-3">
     <div class="row g-2 align-items-end">
       <div class="col-6 col-md-2">
@@ -119,6 +124,14 @@
     })[value] || 'Alojamiento';
   }
 
+  function zoneSlug(value) {
+    return String(value || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase() || 'zona';
+  }
+
   function dateValue(days) {
     const date = new Date();
     date.setDate(date.getDate() + days);
@@ -135,6 +148,13 @@
         option.textContent = item;
         zone.appendChild(option);
       });
+      const chips = document.getElementById('lodgingZoneChips');
+      if (chips && (data.zones || []).length) {
+        chips.innerHTML = data.zones.map(item => (
+          `<a class="btn btn-sm btn-outline-secondary" href="/web/hoteles/zona/${zoneSlug(item)}">${escapeHtml(item)}</a>`
+        )).join('');
+        document.getElementById('lodgingZoneLinks')?.classList.remove('d-none');
+      }
       const type = document.getElementById('lodgingType');
       (data.types || []).forEach(item => {
         const option = document.createElement('option');

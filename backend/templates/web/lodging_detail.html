@@ -2,6 +2,13 @@
 {% block title %}Alojamiento en Juventino Rosas{% endblock %}
 {% block head_extra %}
 <meta name="description" id="lodgingMeta" content="Hoteles, casas y cabañas en Juventino Rosas. Consulta disponibilidad y reserva en línea.">
+<link rel="canonical" id="lodgingCanonical" href="https://tupedidojr.com/web/hoteles">
+<meta property="og:title" id="lodgingOgTitle" content="Hoteles y alojamiento en Juventino Rosas | TuPedidoJR">
+<meta property="og:description" id="lodgingOgDescription" content="Consulta disponibilidad y reserva en línea.">
+<meta property="og:image" id="lodgingOgImage" content="https://tupedidojr.com/static/landing/hotel.webp">
+<meta property="og:url" id="lodgingOgUrl" content="https://tupedidojr.com/web/hoteles">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json" id="lodgingStructuredData">{}</script>
 <style>
   .lodging-cover { width: 100%; max-height: 380px; object-fit: cover; background: #eef2f7; border-radius: 16px; }
   .lodging-unit-img { width: 100%; height: 160px; object-fit: cover; background: #eef2f7; }
@@ -332,6 +339,99 @@
     if (unit) openLodgingBookingModal(unit);
   }
 
+  function reviewStars(rating) {
+    const value = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    return '★'.repeat(value) + '☆'.repeat(5 - value);
+  }
+
+  const SCHEMA_TYPES = {
+    hotel: 'Hotel', house: 'House', cabin: 'LodgingBusiness',
+    apartment: 'Apartment', room: 'LodgingBusiness',
+  };
+
+  function absoluteUrl(value, fallback) {
+    if (!value) return fallback;
+    try {
+      return new URL(value, window.location.origin).href;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function updateLodgingSeo(property, data) {
+    const canonical = `${window.location.origin}/web/hoteles/${property.id}`;
+    const title = `${property.name} | Hoteles y alojamiento en Juventino Rosas`;
+    const description = `${property.name} en ${property.neighborhood || 'Juventino Rosas'}. ${property.description || 'Consulta disponibilidad y reserva en línea.'}`;
+    const image = absoluteUrl(property.logo_url, `${window.location.origin}/static/landing/hotel.webp`);
+    document.getElementById('lodgingCanonical')?.setAttribute('href', canonical);
+    document.getElementById('lodgingOgUrl')?.setAttribute('content', canonical);
+    document.getElementById('lodgingOgTitle')?.setAttribute('content', title);
+    document.getElementById('lodgingOgDescription')?.setAttribute('content', description);
+    document.getElementById('lodgingOgImage')?.setAttribute('content', image);
+    const summary = data.review_summary || { count: 0, average: 0 };
+    const schema = {
+      '@context': 'https://schema.org',
+      '@type': SCHEMA_TYPES[property.lodging_type] || 'LodgingBusiness',
+      name: property.name,
+      description: property.description || description,
+      url: canonical,
+      image: [image],
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: property.address || '',
+        addressLocality: 'Santa Cruz de Juventino Rosas',
+        addressRegion: 'Guanajuato',
+        addressCountry: 'MX',
+      },
+      priceRange: `$${Math.round(Number(property.price_from || 0))} MXN`,
+    };
+    if (property.phone) schema.telephone = property.phone;
+    if (property.latitude != null && property.longitude != null) {
+      schema.geo = {
+        '@type': 'GeoCoordinates',
+        latitude: property.latitude,
+        longitude: property.longitude,
+      };
+    }
+    if (Number(summary.count) > 0) {
+      schema.aggregateRating = {
+        '@type': 'AggregateRating',
+        ratingValue: Number(summary.average),
+        reviewCount: Number(summary.count),
+      };
+    }
+    const node = document.getElementById('lodgingStructuredData');
+    if (node) node.textContent = JSON.stringify(schema);
+  }
+
+  function reviewsSection(data) {    const summary = data.review_summary || { count: 0, average: 0 };
+    const rows = data.reviews || [];
+    if (!Number(summary.count)) {
+      return `<div class="card p-3 mb-3">
+        <h2 class="h6 mb-1">Opiniones de huéspedes</h2>
+        <p class="small text-muted mb-0">Todavía no hay reseñas. Se muestran cuando un huésped termina su estancia.</p>
+      </div>`;
+    }
+    const average = Number(summary.average || 0).toFixed(1);
+    return `<div class="card p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <h2 class="h6 mb-0">Opiniones de huéspedes</h2>
+        <div><span class="text-warning">${reviewStars(summary.average)}</span>
+          <strong>${average}</strong>
+          <span class="text-muted small">(${summary.count} reseña${Number(summary.count) === 1 ? '' : 's'})</span></div>
+      </div>
+      ${rows.map(row => `<div class="border-top py-2">
+        <div class="d-flex justify-content-between gap-2">
+          <strong class="small">${esc(row.author)}</strong>
+          <span class="text-warning small">${reviewStars(row.rating)}</span>
+        </div>
+        ${row.unit_name ? `<div class="small text-muted">${esc(row.unit_name)}</div>` : ''}
+        ${row.comment ? `<div class="small mt-1">${esc(row.comment)}</div>` : ''}
+        <div class="small text-muted">${new Date(row.created_at).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })}</div>
+      </div>`).join('')}
+    </div>`;
+  }
+
   async function loadLodging() {
     const box = document.getElementById('lodgingDetail');
     const checkIn = document.getElementById('lodgingCheckIn')?.value || isoDate(1);
@@ -349,6 +449,7 @@
         'content',
         `${property.name} en ${property.neighborhood || 'Juventino Rosas'}. ${property.description || 'Consulta disponibilidad y reserva en línea.'}`,
       );
+      updateLodgingSeo(property, data);
       const cover = property.logo_url || '/static/logo.png';
       const type = TYPE_LABELS[property.lodging_type] || 'Alojamiento';
       const amenities = (property.amenities || []).map(item => `<span class="badge bg-light text-dark border me-1 mb-1">${esc(item)}</span>`).join('');
@@ -385,7 +486,8 @@
           </div>
         </div>
         <h2 class="h5 mb-2">Habitaciones y unidades</h2>
-        <div class="row g-3">${(data.units || []).map(unitCard).join('') || '<div class="col-12 text-muted">Este alojamiento todavía no publicó unidades.</div>'}</div>`;
+        <div class="row g-3">${(data.units || []).map(unitCard).join('') || '<div class="col-12 text-muted">Este alojamiento todavía no publicó unidades.</div>'}</div>
+        <div class="mt-3">${reviewsSection(data)}</div>`;
     } catch (error) {
       box.innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
     }

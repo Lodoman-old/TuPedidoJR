@@ -858,6 +858,18 @@ def _rental_summary(booking: RentalBooking) -> str:
     ) or "Renta"
 
 
+def _lodging_when(booking: RentalBooking) -> str:
+    start = booking.start_at
+    end = booking.end_at
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    start = start.astimezone(LOCAL_TZ)
+    end = end.astimezone(LOCAL_TZ)
+    return f"{start.strftime('%d/%m')} al {end.strftime('%d/%m')}"
+
+
 async def _rental_context(db, booking_id: str):
     booking = await db.get(RentalBooking, uuid.UUID(str(booking_id)))
     if not booking:
@@ -885,16 +897,26 @@ async def _notify_new_rental(booking_id: str) -> None:
             )
             user_ids = {restaurant.owner_id, *members_result.scalars().all()}
             name = client.name if client else booking.client_name
-            place = booking.address or "En el salón"
-            body = f"{name}: {_rental_summary(booking)} · {_appointment_when(booking)} · {place}"
+            is_lodging = (booking.booking_kind or "rental") == "lodging"
+            if is_lodging:
+                guests = int(booking.adults or 1) + int(booking.children or 0)
+                title = "Nueva reserva de alojamiento"
+                body = (
+                    f"{name}: {_rental_summary(booking)} · "
+                    f"{_lodging_when(booking)} · {guests} huésped(es)"
+                )
+            else:
+                title = "Nueva renta"
+                body = f"{name}: {_rental_summary(booking)} · {_appointment_when(booking)} · {booking.address or 'En el salón'}"
             for user_id in user_ids:
                 await send_to_user(
                     db,
                     user_id,
-                    "Nueva renta",
+                    title,
                     body,
                     {
                         "type": "restaurant_rental",
+                        "kind": booking.booking_kind or "rental",
                         "booking_id": str(booking.id),
                         "restaurant_id": str(restaurant.id),
                     },
@@ -967,6 +989,92 @@ async def _notify_rental_business_now(booking_id: str) -> None:
                 )
     except Exception:
         logger.exception("Push rental business reminder failed for %s", booking_id)
+
+
+async def _notify_lodging_status(booking_id: str, event: str) -> None:
+    messages = {
+        "checkin": (
+            "Llegada confirmada",
+            "Registramos tu llegada a {place}. Que disfrutes tu estancia.",
+            "Huésped en alojamiento",
+            "{name} confirmó su llegada · {when}",
+        ),
+        "checked_out": (
+            "Estancia finalizada",
+            "Terminó tu estancia en {place}. Ya puedes calificarla desde Mis reservaciones.",
+            "Check-out registrado",
+            "{name} terminó su estancia · {when}",
+        ),
+        "cancelled": (
+            "Reserva cancelada",
+            "Tu reserva en {place} fue cancelada.",
+            "Reserva cancelada",
+            "{name} canceló su reserva · {when}",
+        ),
+        "no_show": (
+            "Reserva marcada como no-show",
+            "El alojamiento {place} registró que no llegaste a la reserva.",
+            "No-show registrado",
+            "{name} no se presentó · {when}",
+        ),
+    }
+    if event not in messages:
+        return
+    client_title, client_body, business_title, business_body = messages[event]
+    try:
+        async with async_session() as db:
+            ctx = await _rental_context(db, booking_id)
+            if not ctx:
+                return
+            booking, restaurant, client = ctx
+            if not restaurant:
+                return
+            place = restaurant.name
+            when = _lodging_when(booking)
+            name = client.name if client else booking.client_name
+            if booking.client_user_id:
+                await send_to_user(
+                    db,
+                    booking.client_user_id,
+                    client_title,
+                    client_body.format(place=place),
+                    {
+                        "type": f"lodging_{event}",
+                        "booking_id": str(booking.id),
+                        "restaurant_id": str(restaurant.id),
+                    },
+                    "blue" if event == "checked_out" else "amber",
+                )
+            members_result = await db.execute(
+                select(RestaurantUser.user_id).where(
+                    RestaurantUser.restaurant_id == restaurant.id,
+                    RestaurantUser.is_active.is_(True),
+                    RestaurantUser.role.in_(ORDER_ROLES),
+                )
+            )
+            user_ids = {restaurant.owner_id, *members_result.scalars().all()}
+            for user_id in user_ids:
+                await send_to_user(
+                    db,
+                    user_id,
+                    business_title,
+                    business_body.format(name=name, when=when),
+                    {
+                        "type": f"lodging_{event}",
+                        "booking_id": str(booking.id),
+                        "restaurant_id": str(restaurant.id),
+                    },
+                    "amber" if event == "no_show" else "green",
+                )
+    except Exception:
+        logger.exception("Push lodging status notification failed for %s", booking_id)
+
+
+def schedule_lodging_status(booking_id: str, event: str) -> None:
+    try:
+        asyncio.create_task(_notify_lodging_status(str(booking_id), str(event)))
+    except RuntimeError:
+        logger.debug("No event loop for lodging notification")
 
 
 def schedule_new_rental(booking_id: str) -> None:

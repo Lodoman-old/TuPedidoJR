@@ -149,6 +149,20 @@ class LodgingExtraSelectionIn(BaseModel):
     quantity: int = Field(default=1, ge=1, le=99)
 
 
+class LodgingReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class LodgingReviewOut(BaseModel):
+    id: UUID
+    rating: int
+    comment: str | None = None
+    author: str
+    unit_name: str | None = None
+    created_at: datetime
+
+
 class LodgingNightRate(BaseModel):
     date: date
     price: Decimal
@@ -251,6 +265,8 @@ class LodgingBookingOut(BaseModel):
     items: list[LodgingBookingItemOut] = []
     extras: list[LodgingBookingExtraOut] = []
     refund_amount: Decimal = Decimal("0")
+    review_rating: int | None = None
+    review_comment: str | None = None
 
 
 class LodgingStatusUpdate(BaseModel):

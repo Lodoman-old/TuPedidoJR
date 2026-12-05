@@ -720,6 +720,12 @@ async function cancelLodgingBooking(id, bookingId) {
 async function checkinLodgingBooking(id, bookingId) {
   return await apiRequest('POST', `/lodging/${id}/bookings/${bookingId}/checkin`, {});
 }
+async function createLodgingReview(id, bookingId, data) {
+  return await apiRequest('POST', `/lodging/${id}/bookings/${bookingId}/review`, data);
+}
+async function listLodgingReviews(id) {
+  return await apiRequest('GET', `/lodging/${id}/reviews`);
+}
 async function createLodgingBlock(id, data) {
   return await apiRequest('POST', `/lodging/${id}/blocks`, data);
 }

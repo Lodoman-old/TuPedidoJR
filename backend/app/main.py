@@ -230,6 +230,8 @@ async def robots_txt():
         "Disallow: /web/register-restaurant\n"
         "Disallow: /web/profile\n"
         "Disallow: /web/cart\n"
+        "Disallow: /web/my-rentals\n"
+        "Disallow: /web/restaurants/\n"
         "Disallow: /api/\n"
         f"Sitemap: {base}/sitemap.xml\n"
     )
@@ -244,7 +246,7 @@ async def sitemap_xml():
     from app.db.session import async_session
 
     base = settings.APP_URL.rstrip("/")
-    paths = ["/web/inicio", "/web/app", "/manuales"]
+    paths = ["/web/inicio", "/web/app", "/web/hoteles", "/manuales", "/manuales/alojamiento"]
     try:
         async with async_session() as db:
             result = await db.execute(text(
@@ -253,12 +255,25 @@ async def sitemap_xml():
                 "ORDER BY name"
             ))
             paths += [f"/r/{slug}" for slug in result.scalars().all() if slug]
+            lodging = await db.execute(text(
+                "SELECT id FROM restaurants "
+                "WHERE business_type = 'lodging' AND status = 'active' "
+                "AND public_page_enabled = true "
+                "AND (affiliation_expires_at IS NULL OR affiliation_expires_at >= CURRENT_DATE) "
+                "ORDER BY name"
+            ))
+            paths += [f"/web/hoteles/{row_id}" for row_id in lodging.scalars().all() if row_id]
     except Exception:
         pass
 
     items = []
     for path in paths:
-        priority = "1.0" if path == "/web/inicio" else "0.7"
+        if path == "/web/inicio":
+            priority = "1.0"
+        elif path.startswith("/web/hoteles"):
+            priority = "0.8"
+        else:
+            priority = "0.7"
         items.append(
             f"<url><loc>{base}{path}</loc>"
             "<changefreq>weekly</changefreq>"

@@ -53,6 +53,64 @@
     });
   }
 
+  function stars(rating) {
+    const value = Math.max(0, Math.min(5, Number(rating) || 0));
+    return '★'.repeat(value) + '☆'.repeat(5 - value);
+  }
+
+  function openLodgingReviewModal(restaurantId, bookingId) {
+    const el = document.createElement('div');
+    el.className = 'modal fade';
+    el.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Calificar estancia</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <label class="form-label small mb-1">Tu calificación</label>
+            <select class="form-select mb-3" id="reviewRating">
+              <option value="5">★★★★★ Excelente</option>
+              <option value="4">★★★★☆ Muy buena</option>
+              <option value="3">★★★☆☆ Buena</option>
+              <option value="2">★★☆☆☆ Regular</option>
+              <option value="1">★☆☆☆☆ Mala</option>
+            </select>
+            <label class="form-label small mb-1">Comentario (opcional)</label>
+            <textarea class="form-control" id="reviewComment" rows="3"
+                      maxlength="1000" placeholder="Cuéntanos cómo fue tu estancia"></textarea>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="reviewSubmit">Enviar reseña</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const modal = new bootstrap.Modal(el);
+    modal.show();
+    el.querySelector('#reviewSubmit').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = 'Enviando...';
+      try {
+        await createLodgingReview(restaurantId, bookingId, {
+          rating: Number(el.querySelector('#reviewRating').value),
+          comment: el.querySelector('#reviewComment').value.trim() || null,
+        });
+        modal.hide();
+        showToast('¡Gracias por tu reseña!');
+        loadRentals();
+      } catch (error) {
+        showToast(error.message, 'danger');
+        button.disabled = false;
+        button.textContent = 'Enviar reseña';
+      }
+    });
+    el.addEventListener('hidden.bs.modal', () => el.remove());
+  }
+
   function rentalCard(booking) {
     const dateLabel = dayLabel(booking.start_at);
     const items = (booking.items || []).map((item) => {
@@ -96,6 +154,12 @@
       }
       actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="cancelMyLodging('${booking.restaurant_id}', '${booking.id}')">Cancelar reserva</button>`);
     }
+    let reviewBlock = '';
+    if (booking.status === 'checked_out' && booking.review_rating) {
+      reviewBlock = `<div class="small text-warning mt-2">Tu calificación: <strong>${stars(booking.review_rating)}</strong></div>`;
+    } else if (booking.status === 'checked_out') {
+      actions.push(`<button class="btn btn-sm btn-outline-warning" onclick="openLodgingReviewModal('${booking.restaurant_id}', '${booking.id}')">Calificar estancia</button>`);
+    }
     const refund = Number(booking.refund_amount || 0) > 0
       ? `<div class="small text-info mt-1">Reembolso: ${money(booking.refund_amount)} (pendiente de procesar)</div>`
       : '';
@@ -113,6 +177,7 @@
         <div class="small text-muted mt-2"><i class="bi bi-people"></i> ${guests}${booking.arrival_time ? ` · llegada ${esc(booking.arrival_time)}` : ''}</div>
         <div class="small text-muted mt-2">${paymentText(booking)}${booking.payment_method ? ` · ${esc(paymentMethodLabel(booking.payment_method))}` : ''}</div>
         ${refund}
+        ${reviewBlock}
         <div class="d-flex gap-2 flex-wrap mt-2">
           <a class="btn btn-sm btn-outline-primary" href="/web/hoteles/${booking.restaurant_id}">Ver alojamiento</a>
           ${actions.join('')}

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.business_service import BusinessService
 from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_rate import LodgingRate
+from app.models.lodging_review import LodgingReview
 from app.models.rental_booking import RentalBooking, RentalBookingExtra, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.schemas.lodging import (
@@ -118,6 +119,7 @@ def property_coords(restaurant: Restaurant) -> tuple[float | None, float | None]
 def booking_out(
     booking: RentalBooking,
     restaurant_name: str | None = None,
+    review: LodgingReview | None = None,
 ) -> LodgingBookingOut:
     return LodgingBookingOut(
         id=booking.id,
@@ -176,7 +178,45 @@ def booking_out(
             for extra in booking.extras
         ],
         refund_amount=booking.refund_amount or Decimal("0"),
+        review_rating=int(review.rating) if review else None,
+        review_comment=review.comment if review else None,
     )
+
+
+def reviewer_name(value: str | None) -> str:
+    """Muestra el nombre del huésped sin exponer el apellido completo."""
+    parts = str(value or "").strip().split()
+    if not parts:
+        return "Huésped"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0]}."
+
+
+async def lodging_review_rows(
+    db: AsyncSession,
+    restaurant_id,
+    limit: int = 30,
+) -> list[dict]:
+    rows = (await db.execute(
+        select(LodgingReview, RentalBooking)
+        .join(RentalBooking, RentalBooking.id == LodgingReview.booking_id)
+        .where(LodgingReview.restaurant_id == restaurant_id)
+        .order_by(LodgingReview.created_at.desc())
+        .limit(limit)
+    )).all()
+    result = []
+    for review, booking in rows:
+        unit_name = booking.items[0].name if booking.items else None
+        result.append({
+            "id": review.id,
+            "rating": int(review.rating),
+            "comment": review.comment,
+            "author": reviewer_name(booking.client_name),
+            "unit_name": unit_name,
+            "created_at": review.created_at,
+        })
+    return result
 
 
 async def active_units(
@@ -498,11 +538,22 @@ async def lodging_detail(
             LodgingExtra.is_active.is_(True),
         ).order_by(LodgingExtra.sort_order, LodgingExtra.name)
     )).scalars().all())
+    review_count, review_avg = (await db.execute(
+        select(func.count(LodgingReview.id), func.avg(LodgingReview.rating)).where(
+            LodgingReview.restaurant_id == restaurant.id
+        )
+    )).one()
+    reviews = await lodging_review_rows(db, restaurant.id)
     return {
         "property": item.model_dump(),
         "amenities": item.amenities,
         "units": [unit_out(unit).model_dump() for unit in units],
         "availability": [row.model_dump() for row in availability],
+        "reviews": reviews,
+        "review_summary": {
+            "count": int(review_count or 0),
+            "average": round(float(review_avg or 0), 1),
+        },
         "extras": [
             {
                 "id": extra.id,

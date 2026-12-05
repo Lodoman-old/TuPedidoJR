@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_optional_user
@@ -14,6 +14,7 @@ from app.models.business_service import BusinessService
 from app.models.coupon import Coupon
 from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_rate import LodgingRate
+from app.models.lodging_review import LodgingReview
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -27,6 +28,8 @@ from app.schemas.lodging import (
     LodgingExtraUpdate,
     LodgingRateIn,
     LodgingRateOut,
+    LodgingReviewIn,
+    LodgingReviewOut,
     LodgingStatusUpdate,
     LodgingUnitIn,
     LodgingUnitOut,
@@ -40,15 +43,18 @@ from app.services.lodging_service import (
     booking_out,
     create_lodging_booking,
     lodging_detail,
+    lodging_review_rows,
     nights_between,
     owner_bookings,
     owner_units,
+    reviewer_name,
     search_lodging,
     to_utc,
     local_dt,
     unit_available_quantity,
     unit_out,
 )
+from app.services.push_service import schedule_lodging_status
 from app.services.restaurant_access import MANAGE_ROLES, have_role
 
 router = APIRouter()
@@ -165,7 +171,18 @@ async def my_lodging_bookings(
             )
         )).scalars().all()
     } if rows else {}
-    return [booking_out(row, names.get(str(row.restaurant_id))) for row in rows]
+    reviews = {
+        row.booking_id: row
+        for row in (await db.execute(
+            select(LodgingReview).where(
+                LodgingReview.booking_id.in_({row.id for row in rows})
+            )
+        )).scalars().all()
+    } if rows else {}
+    return [
+        booking_out(row, names.get(str(row.restaurant_id)), reviews.get(row.id))
+        for row in rows
+    ]
 
 
 @router.get("/{restaurant_id}")
@@ -196,6 +213,15 @@ async def lodging_property(
     if not detail:
         raise HTTPException(status_code=404, detail="Alojamiento no encontrado")
     return detail
+
+
+@router.get("/{restaurant_id}/reviews", response_model=list[LodgingReviewOut])
+async def lodging_reviews(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    return await lodging_review_rows(db, restaurant.id)
 
 
 @router.get("/{restaurant_id}/availability")
@@ -606,6 +632,7 @@ async def update_booking_status(
         booking.paid_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(booking)
+    schedule_lodging_status(str(booking.id), body.status)
     return booking_out(booking, restaurant.name)
 
 
@@ -676,6 +703,7 @@ async def cancel_booking(
     )
     await db.commit()
     await db.refresh(booking)
+    schedule_lodging_status(str(booking.id), "cancelled")
     return booking_out(booking, restaurant.name)
 
 
@@ -715,7 +743,75 @@ async def checkin_booking(
     )
     await db.commit()
     await db.refresh(booking)
+    schedule_lodging_status(str(booking.id), "checkin")
     return booking_out(booking, restaurant.name)
+
+
+@router.post(
+    "/{restaurant_id}/bookings/{booking_id}/review",
+    status_code=201,
+    response_model=LodgingReviewOut,
+)
+async def review_lodging_booking(
+    restaurant_id: str,
+    booking_id: str,
+    body: LodgingReviewIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    try:
+        booking_uuid = uuid.UUID(booking_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada") from None
+    booking = await db.get(RentalBooking, booking_uuid)
+    if (
+        not booking
+        or booking.restaurant_id != restaurant.id
+        or booking.booking_kind != "lodging"
+    ):
+        raise HTTPException(status_code=404, detail="Reserva no encontrada")
+    if booking.client_user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="No puedes calificar esta estancia")
+    if booking.status != "checked_out":
+        raise HTTPException(
+            status_code=400,
+            detail="Solo puedes calificar estancias finalizadas",
+        )
+    existing = await db.scalar(
+        select(LodgingReview).where(LodgingReview.booking_id == booking.id)
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="Ya calificaste esta estancia")
+
+    review = LodgingReview(
+        booking_id=booking.id,
+        restaurant_id=restaurant.id,
+        user_id=current_user.id,
+        rating=body.rating,
+        comment=(body.comment or "").strip() or None,
+    )
+    unit_name = booking.items[0].name if booking.items else None
+    author = reviewer_name(booking.client_name)
+    db.add(review)
+    await db.flush()
+    average = await db.scalar(
+        select(func.avg(LodgingReview.rating)).where(
+            LodgingReview.restaurant_id == restaurant.id
+        )
+    )
+    if average is not None:
+        restaurant.rating = round(float(average), 1)
+    await db.commit()
+    await db.refresh(review)
+    return {
+        "id": review.id,
+        "rating": int(review.rating),
+        "comment": review.comment,
+        "author": author,
+        "unit_name": unit_name,
+        "created_at": review.created_at,
+    }
 
 
 @router.post("/{restaurant_id}/blocks", response_model=LodgingBookingOut, status_code=201)

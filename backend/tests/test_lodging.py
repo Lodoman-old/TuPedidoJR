@@ -519,6 +519,108 @@ class TestLodgingOwner:
         assert bookings.status_code == 200
         assert any(row["id"] == booking_id for row in bookings.json())
 
+    async def test_guest_can_review_after_checkout(
+        self, client, lodging, owner_token, customer_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=60)
+        check_out = check_in + timedelta(days=2)
+        created = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Reseña",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert created.status_code == 201, created.text
+        booking_id = created.json()["id"]
+
+        early = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
+            headers=_headers(customer_token),
+            json={"rating": 5, "comment": "Muy pronto"},
+        )
+        assert early.status_code == 400
+
+        await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}",
+            headers=_headers(owner_token),
+            json={"status": "checked_out"},
+        )
+        review = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
+            headers=_headers(customer_token),
+            json={"rating": 5, "comment": "Excelente estancia"},
+        )
+        assert review.status_code == 201, review.text
+        assert review.json()["rating"] == 5
+        assert review.json()["author"].startswith("Huésped")
+
+        duplicate = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
+            headers=_headers(customer_token),
+            json={"rating": 4},
+        )
+        assert duplicate.status_code == 400
+
+        listing = await client.get(f"/api/v1/lodging/{restaurant.id}/reviews")
+        assert listing.status_code == 200
+        assert len(listing.json()) == 1
+        assert listing.json()[0]["comment"] == "Excelente estancia"
+
+        detail = await client.get(f"/api/v1/lodging/{restaurant.id}")
+        assert detail.status_code == 200
+        assert detail.json()["review_summary"]["count"] == 1
+        assert detail.json()["review_summary"]["average"] == 5.0
+
+        mine = await client.get(
+            "/api/v1/lodging/my-bookings",
+            headers=_headers(customer_token),
+        )
+        row = next(item for item in mine.json() if item["id"] == booking_id)
+        assert row["review_rating"] == 5
+
+    async def test_other_user_cannot_review_booking(
+        self, client, lodging, owner_token, customer_token, other_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=70)
+        created = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": (check_in + timedelta(days=1)).isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Reservado",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        booking_id = created.json()["id"]
+        await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}",
+            headers=_headers(owner_token),
+            json={"status": "checked_out"},
+        )
+        denied = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
+            headers=_headers(other_token),
+            json={"rating": 1},
+        )
+        assert denied.status_code == 403
+
     async def test_earnings_include_lodging(
         self, client, lodging, owner_token, customer_token,
     ):

@@ -23,10 +23,11 @@ from app.models.menu_option import MenuOption, MenuOptionGroup
 from app.models.order_item import OrderItem
 from app.models.restaurant import Restaurant
 from app.models.restaurant_payout import RestaurantPayout
+from app.models.rental_booking import RentalBooking
 from app.models.user import User
 from app.models.order import Order
 from app.schemas.common import GeoPoint, PaginationParams
-from app.schemas.restaurant import (CategoryCreate, EarningsOrderItem, EarningsOut, MenuCategoryOut,
+from app.schemas.restaurant import (CategoryCreate, EarningsLodgingItem, EarningsOrderItem, EarningsOut, MenuCategoryOut,
                                     MenuItemCreate, MenuItemOut, MenuItemAvailabilityUpdate,
                                     MenuItemUpdate, MenuItemsBulkDelete,
                                     MenuItemOptionsUpdate, MenuOptionGroupOut,
@@ -1941,6 +1942,47 @@ async def restaurant_earnings(
     result = await db.execute(stmt)
     orders = result.scalars().all()
 
+    lodging_result = await db.execute(
+        select(RentalBooking)
+        .where(
+            RentalBooking.restaurant_id == restaurant_id,
+            RentalBooking.booking_kind == "lodging",
+        )
+        .order_by(RentalBooking.start_at.desc())
+    )
+    lodging_rows = lodging_result.scalars().all()
+    lodging_total_sales = Decimal("0")
+    lodging_total_client_fees = Decimal("0")
+    lodging_total_business_fees = Decimal("0")
+    lodging_total_net = Decimal("0")
+    lodging_items: list[EarningsLodgingItem] = []
+    for booking in lodging_rows:
+        subtotal = sum(((item.subtotal or Decimal("0")) for item in booking.items), Decimal("0"))
+        subtotal += sum(((extra.subtotal or Decimal("0")) for extra in booking.extras), Decimal("0"))
+        platform_fee = booking.platform_fee or Decimal("0")
+        business_fee = booking.business_fee or Decimal("0")
+        client_fee = max(platform_fee - business_fee, Decimal("0"))
+        net = (subtotal - business_fee).quantize(Decimal("0.01"))
+        if booking.status not in ("cancelled", "no_show"):
+            lodging_total_sales += subtotal
+            lodging_total_client_fees += client_fee
+            lodging_total_business_fees += business_fee
+            lodging_total_net += net
+        lodging_items.append(EarningsLodgingItem(
+            id=booking.id,
+            start_at=booking.start_at,
+            end_at=booking.end_at,
+            client_name=booking.client_name,
+            subtotal=subtotal,
+            platform_fee=platform_fee,
+            client_fee=client_fee,
+            business_fee=business_fee,
+            net=net,
+            payment_method=booking.payment_method or "cash",
+            payment_status=booking.payment_status,
+            status=booking.status,
+        ))
+
     total_orders = len(orders)
     total_subtotal = Decimal("0")
     total_commission = Decimal("0")
@@ -2073,6 +2115,12 @@ async def restaurant_earnings(
         pending_confirmation=pending_confirmation,
         restaurant_debt=restaurant_debt,
         loyalty_credit=loyalty_credit,
+        lodging_total_sales=lodging_total_sales.quantize(Decimal("0.01")),
+        lodging_total_client_fees=lodging_total_client_fees.quantize(Decimal("0.01")),
+        lodging_total_business_fees=lodging_total_business_fees.quantize(Decimal("0.01")),
+        lodging_total_net=lodging_total_net.quantize(Decimal("0.01")),
+        lodging_pending_settlement=lodging_total_net.quantize(Decimal("0.01")),
+        lodging_bookings=lodging_items,
         orders=items,
     )
 

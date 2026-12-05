@@ -175,6 +175,7 @@ def booking_out(
             }
             for extra in booking.extras
         ],
+        refund_amount=booking.refund_amount or Decimal("0"),
     )
 
 
@@ -520,9 +521,9 @@ async def lodging_detail(
         },
         "policy": {
             "cancellation": (
-                "Cancelación gratuita hasta 7 días antes de la llegada. "
-                "Entre 7 días y 48 horas se reembolsa el 50% del anticipo. "
-                "Menos de 48 horas o no-show no hay reembolso."
+                "Cancelación gratuita hasta 24 horas antes de la llegada. "
+                "Entre 24 y 12 horas se reembolsa el 50% del anticipo. "
+                "Menos de 12 horas o no-show no hay reembolso."
             ),
             "check_in": "La hora de llegada se confirma con el negocio.",
             "taxes": "Precios con impuestos incluidos.",

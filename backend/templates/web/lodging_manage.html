@@ -507,7 +507,14 @@
 
   async function setLodgingStatus(bookingId, status) {
     try {
-      await updateLodgingBookingStatus(RID, bookingId, status);
+      if (status === 'checked_in') {
+        await checkinLodgingBooking(RID, bookingId);
+      } else if (status === 'cancelled') {
+        if (!confirm('¿Cancelar la reserva y reembolsar el anticipo pagado en línea?')) return;
+        await cancelLodgingBooking(RID, bookingId);
+      } else {
+        await updateLodgingBookingStatus(RID, bookingId, status);
+      }
       showToast('Estado actualizado');
       await loadAll();
     } catch (error) {

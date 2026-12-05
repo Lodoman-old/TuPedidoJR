@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
@@ -11,11 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_optional_user
 from app.db.session import get_db
 from app.models.business_service import BusinessService
+from app.models.coupon import Coupon
 from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_rate import LodgingRate
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
+from app.services.audit_service import log_action
 from app.schemas.lodging import (
     LodgingBlockIn,
     LodgingBookingIn,
@@ -589,6 +591,11 @@ async def update_booking_status(
         or booking.booking_kind != "lodging"
     ):
         raise HTTPException(status_code=404, detail="Reserva no encontrada")
+    if booking.status == "checked_in" and body.status == "no_show":
+        raise HTTPException(
+            status_code=400,
+            detail="La llegada ya fue confirmada; no se puede marcar como no-show",
+        )
     booking.status = body.status
     if (
         body.status == "checked_out"
@@ -597,6 +604,115 @@ async def update_booking_status(
     ):
         booking.payment_status = "paid"
         booking.paid_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(booking)
+    return booking_out(booking, restaurant.name)
+
+
+@router.post("/{restaurant_id}/bookings/{booking_id}/cancel", response_model=LodgingBookingOut)
+async def cancel_booking(
+    restaurant_id: str,
+    booking_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    try:
+        booking_uuid = uuid.UUID(booking_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada") from None
+    booking = await db.get(RentalBooking, booking_uuid)
+    if (
+        not booking
+        or booking.restaurant_id != restaurant.id
+        or booking.booking_kind != "lodging"
+    ):
+        raise HTTPException(status_code=404, detail="Reserva no encontrada")
+    is_client = booking.client_user_id == current_user.id
+    is_staff = await have_role(db, restaurant.id, current_user, MANAGE_ROLES)
+    if not is_client and not is_staff:
+        raise HTTPException(status_code=403, detail="No puedes cancelar esta reserva")
+    if booking.status in ("cancelled", "checked_out"):
+        raise HTTPException(status_code=400, detail="La reserva ya está cerrada")
+    if booking.status == "checked_in" and is_client:
+        raise HTTPException(status_code=400, detail="Ya hiciste check-in; habla con el alojamiento")
+
+    now = datetime.now(timezone.utc)
+    start = booking.start_at
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    hours = max(0.0, (start - now).total_seconds() / 3600)
+    online = booking.online_amount or Decimal("0")
+    if is_staff:
+        refund = online
+    elif hours >= 24:
+        refund = online
+    elif hours >= 12:
+        refund = (online * Decimal("0.50")).quantize(Decimal("0.01"))
+    else:
+        refund = Decimal("0.00")
+
+    booking.refund_amount = refund.quantize(Decimal("0.01"))
+    booking.status = "cancelled"
+    if booking.refund_amount > 0:
+        booking.payment_status = "refund_pending"
+    elif online <= 0:
+        booking.payment_status = "cancelled"
+    if booking.coupon_id:
+        coupon = await db.get(Coupon, booking.coupon_id)
+        if coupon and (coupon.current_uses or 0) > 0:
+            coupon.current_uses -= 1
+    await log_action(
+        db,
+        current_user.id,
+        "lodging.booking.cancel",
+        "rental_booking",
+        booking.id,
+        {
+            "by_business": bool(is_staff and not is_client),
+            "refund": str(booking.refund_amount),
+            "hours_before": round(hours, 2),
+        },
+    )
+    await db.commit()
+    await db.refresh(booking)
+    return booking_out(booking, restaurant.name)
+
+
+@router.post("/{restaurant_id}/bookings/{booking_id}/checkin", response_model=LodgingBookingOut)
+async def checkin_booking(
+    restaurant_id: str,
+    booking_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    try:
+        booking_uuid = uuid.UUID(booking_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reserva no encontrada") from None
+    booking = await db.get(RentalBooking, booking_uuid)
+    if (
+        not booking
+        or booking.restaurant_id != restaurant.id
+        or booking.booking_kind != "lodging"
+    ):
+        raise HTTPException(status_code=404, detail="Reserva no encontrada")
+    is_client = booking.client_user_id == current_user.id
+    is_staff = await have_role(db, restaurant.id, current_user, MANAGE_ROLES)
+    if not is_client and not is_staff:
+        raise HTTPException(status_code=403, detail="No puedes confirmar esta reserva")
+    if booking.status in ("cancelled", "checked_out"):
+        raise HTTPException(status_code=400, detail="La reserva ya está cerrada")
+    booking.status = "checked_in"
+    await log_action(
+        db,
+        current_user.id,
+        "lodging.booking.checkin",
+        "rental_booking",
+        booking.id,
+        {"by_client": bool(is_client and not is_staff)},
+    )
     await db.commit()
     await db.refresh(booking)
     return booking_out(booking, restaurant.name)

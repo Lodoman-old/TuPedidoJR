@@ -50,7 +50,7 @@
           </div>
           <div class="col-6 col-md-3">
             <div class="card p-3 text-center ${available > 0 ? 'border-success' : ''}">
-              <small class="text-muted">Disponible para liquidar</small>
+              <small class="text-muted">Disponible pedidos</small>
               <strong class="fs-5 text-success">${money(available)}</strong>
             </div>
           </div>
@@ -95,6 +95,42 @@
           </table>
           <p class="small text-muted mb-0 mt-2">Las transferencias se depositan a TuPedidoJR. Tu ganancia neta se liquida desde la plataforma; no cobras la transferencia directamente al cliente.</p>
         </div>`;
+
+      html += `
+        <div class="card p-3 mb-3 border-info">
+          <h6 class="mb-2">Alojamiento</h6>
+          <div class="row g-2 mb-2">
+            <div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Ventas</div><strong>${money(data.lodging_total_sales)}</strong></div></div>
+            <div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Cuota cliente</div><strong>${money(data.lodging_total_client_fees)}</strong></div></div>
+            <div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Cuota negocio</div><strong class="text-danger">-${money(data.lodging_total_business_fees)}</strong></div></div>
+            <div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Neto alojamiento</div><strong class="text-success">${money(data.lodging_total_net)}</strong></div></div>
+          </div>
+          <div class="alert alert-info py-2 small mb-2">
+            Neto de alojamiento por liquidar: <strong>${money(data.lodging_pending_settlement)}</strong>.
+            Se muestra por separado de los pedidos y se integrará al corte automático en la siguiente fase.
+          </div>`;
+      if ((data.lodging_bookings || []).length) {
+        html += `<div class="table-responsive"><table class="table table-sm align-middle mb-0">
+          <thead><tr><th>Fechas</th><th>Huésped</th><th>Venta</th><th>Cuota</th><th>Neto</th><th>Pago</th><th>Estado</th></tr></thead><tbody>`;
+        for (const booking of data.lodging_bookings) {
+          const start = new Date(booking.start_at).toLocaleDateString('es-MX');
+          const end = new Date(booking.end_at).toLocaleDateString('es-MX');
+          const statusLabel = ({confirmed:'Confirmada', checked_in:'En alojamiento', checked_out:'Finalizada', cancelled:'Cancelada', no_show:'No-show'})[booking.status] || booking.status;
+          html += `<tr>
+            <td class="small">${start} → ${end}</td>
+            <td>${booking.client_name}</td>
+            <td>${money(booking.subtotal)}</td>
+            <td class="text-danger">-${money(booking.business_fee)}</td>
+            <td class="text-success">${money(booking.net)}</td>
+            <td class="small">${booking.payment_method} · ${booking.payment_status}</td>
+            <td><span class="badge bg-secondary">${statusLabel}</span></td>
+          </tr>`;
+        }
+        html += `</tbody></table></div>`;
+      } else {
+        html += `<p class="text-muted small mb-0">Todavía no hay reservas de alojamiento.</p>`;
+      }
+      html += `</div>`;
 
       html += `<h6 class="mt-3 mb-2">Historial de liquidaciones</h6>`;
       if (payouts.length) {

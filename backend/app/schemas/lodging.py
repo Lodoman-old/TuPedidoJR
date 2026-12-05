@@ -250,6 +250,7 @@ class LodgingBookingOut(BaseModel):
     arrival_time: str | None = None
     items: list[LodgingBookingItemOut] = []
     extras: list[LodgingBookingExtraOut] = []
+    refund_amount: Decimal = Decimal("0")
 
 
 class LodgingStatusUpdate(BaseModel):

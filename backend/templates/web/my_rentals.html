@@ -87,6 +87,18 @@
       `<div class="small">+ ${esc(extra.name)} ×${extra.quantity} · ${money(extra.subtotal)}</div>`
     )).join('');
     const guests = `${booking.adults || 1} adulto(s)${booking.children ? ` · ${booking.children} niño(s)` : ''}`;
+    const actions = [];
+    if (booking.status === 'confirmed') {
+      const start = new Date(booking.start_at);
+      const now = new Date();
+      if (start.getTime() - now.getTime() <= 86400000) {
+        actions.push(`<button class="btn btn-sm btn-success" onclick="checkinMyLodging('${booking.restaurant_id}', '${booking.id}')">Confirmar llegada</button>`);
+      }
+      actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="cancelMyLodging('${booking.restaurant_id}', '${booking.id}')">Cancelar reserva</button>`);
+    }
+    const refund = Number(booking.refund_amount || 0) > 0
+      ? `<div class="small text-info mt-1">Reembolso: ${money(booking.refund_amount)} (pendiente de procesar)</div>`
+      : '';
     return `<div class="card mb-3">
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
@@ -100,7 +112,11 @@
         ${extras ? `<div class="mt-1">${extras}</div>` : ''}
         <div class="small text-muted mt-2"><i class="bi bi-people"></i> ${guests}${booking.arrival_time ? ` · llegada ${esc(booking.arrival_time)}` : ''}</div>
         <div class="small text-muted mt-2">${paymentText(booking)}${booking.payment_method ? ` · ${esc(booking.payment_method)}` : ''}</div>
-        <a class="btn btn-sm btn-outline-primary mt-2" href="/web/hoteles/${booking.restaurant_id}">Ver alojamiento</a>
+        ${refund}
+        <div class="d-flex gap-2 flex-wrap mt-2">
+          <a class="btn btn-sm btn-outline-primary" href="/web/hoteles/${booking.restaurant_id}">Ver alojamiento</a>
+          ${actions.join('')}
+        </div>
       </div>
     </div>`;
   }
@@ -133,6 +149,30 @@
       loading.classList.add('d-none');
       error.textContent = err.message;
       error.classList.remove('d-none');
+    }
+  }
+
+  async function cancelMyLodging(restaurantId, bookingId) {
+    if (!confirm('¿Cancelar esta reserva? Se aplicará la política de cancelación.')) return;
+    try {
+      const booking = await cancelLodgingBooking(restaurantId, bookingId);
+      const refund = Number(booking.refund_amount || 0);
+      showToast(refund > 0
+        ? `Reserva cancelada. Reembolso pendiente: ${money(refund)}`
+        : 'Reserva cancelada');
+      loadRentals();
+    } catch (error) {
+      showToast(error.message, 'danger');
+    }
+  }
+
+  async function checkinMyLodging(restaurantId, bookingId) {
+    try {
+      await checkinLodgingBooking(restaurantId, bookingId);
+      showToast('Llegada confirmada. ¡Bienvenido!');
+      loadRentals();
+    } catch (error) {
+      showToast(error.message, 'danger');
     }
   }
 

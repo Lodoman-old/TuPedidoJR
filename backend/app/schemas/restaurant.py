@@ -243,6 +243,21 @@ class EarningsOrderItem(BaseModel):
     delivery_mode: str = "platform"
 
 
+class EarningsLodgingItem(BaseModel):
+    id: UUID
+    start_at: datetime
+    end_at: datetime
+    client_name: str
+    subtotal: Decimal
+    platform_fee: Decimal
+    client_fee: Decimal
+    business_fee: Decimal
+    net: Decimal
+    payment_method: str
+    payment_status: str
+    status: str
+
+
 class EarningsOut(BaseModel):
     total_orders: int
     total_subtotal: Decimal
@@ -260,6 +275,12 @@ class EarningsOut(BaseModel):
     pending_confirmation: Decimal = Decimal("0")
     restaurant_debt: Decimal = Decimal("0")
     loyalty_credit: Decimal = Decimal("0")
+    lodging_total_sales: Decimal = Decimal("0")
+    lodging_total_client_fees: Decimal = Decimal("0")
+    lodging_total_business_fees: Decimal = Decimal("0")
+    lodging_total_net: Decimal = Decimal("0")
+    lodging_pending_settlement: Decimal = Decimal("0")
+    lodging_bookings: list[EarningsLodgingItem] = []
     orders: list[EarningsOrderItem]
 
 

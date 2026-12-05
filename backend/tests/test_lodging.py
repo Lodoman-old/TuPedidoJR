@@ -519,6 +519,114 @@ class TestLodgingOwner:
         assert bookings.status_code == 200
         assert any(row["id"] == booking_id for row in bookings.json())
 
+    async def test_earnings_include_lodging(
+        self, client, lodging, owner_token, customer_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=25)
+        check_out = check_in + timedelta(days=1)
+        booking = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Ganancias",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert booking.status_code == 201, booking.text
+        earnings = await client.get(
+            f"/api/v1/restaurants/{restaurant.id}/earnings",
+            headers=_headers(owner_token),
+        )
+        assert earnings.status_code == 200, earnings.text
+        data = earnings.json()
+        assert float(data["lodging_total_sales"]) == 850.0
+        assert float(data["lodging_total_client_fees"]) == 10.0
+        assert float(data["lodging_total_business_fees"]) == 5.0
+        assert float(data["lodging_total_net"]) == 845.0
+        assert any(row["client_name"] == "Huésped Ganancias" for row in data["lodging_bookings"])
+
+    async def test_client_can_cancel_and_dates_are_released(
+        self, client, lodging, customer_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=30)
+        check_out = check_in + timedelta(days=1)
+        booking = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Cancelación",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert booking.status_code == 201
+        booking_id = booking.json()["id"]
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/cancel",
+            headers=_headers(customer_token),
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "cancelled"
+
+        availability = await client.get(
+            f"/api/v1/lodging/{restaurant.id}/availability",
+            params={"check_in": check_in.isoformat(), "check_out": check_out.isoformat(), "guests": 2},
+        )
+        assert availability.json()["units"][0]["available_quantity"] == 2
+
+    async def test_client_checkin_blocks_later_no_show(
+        self, client, lodging, owner_token, customer_token,
+    ):
+        restaurant, unit = lodging
+        check_in = date.today() + timedelta(days=35)
+        check_out = check_in + timedelta(days=1)
+        booking = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": check_out.isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Llegada",
+                "payment_mode": "cash",
+                "payment_method": "cash",
+                "accept_terms": True,
+            },
+        )
+        assert booking.status_code == 201
+        booking_id = booking.json()["id"]
+        checkin = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/checkin",
+            headers=_headers(customer_token),
+        )
+        assert checkin.status_code == 200
+        assert checkin.json()["status"] == "checked_in"
+
+        no_show = await client.patch(
+            f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}",
+            headers=_headers(owner_token),
+            json={"status": "no_show"},
+        )
+        assert no_show.status_code == 400
+        assert "no-show" in no_show.json()["detail"].lower()
+
     async def test_owner_can_block_dates(self, client, lodging, owner_token):
         restaurant, unit = lodging
         check_in = date.today() + timedelta(days=12)

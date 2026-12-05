@@ -42,9 +42,18 @@
   }
 
   function paymentText(booking) {
-    if (booking.payment_mode === 'cash') return `Pago al llegar: ${money(booking.cash_due)}`;
-    if (booking.payment_mode === 'deposit') return `Anticipo: ${money(booking.online_amount)} · Al llegar: ${money(booking.cash_due)}`;
-    return `Pagado: ${money(booking.online_amount)}`;
+    let text;
+    if (booking.payment_mode === 'cash') {
+      text = `Pago al llegar: ${money(booking.cash_due)}`;
+    } else if (booking.payment_mode === 'deposit') {
+      text = `Anticipo: ${money(booking.online_amount)} · Al llegar: ${money(booking.cash_due)}`;
+    } else {
+      text = `Pagado: ${money(booking.online_amount)}`;
+    }
+    const digital = ['transfer', 'mercadopago', 'mp', 'online', 'card'].includes(booking.payment_method);
+    return digital
+      ? `${text} · ${paymentStatusLabel(booking.payment_status)}`
+      : text;
   }
 
   function dayLabel(value) {

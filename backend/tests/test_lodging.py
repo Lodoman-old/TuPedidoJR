@@ -836,6 +836,125 @@ class TestLodgingOwner:
         )
         assert again.status_code == 400
 
+    async def _transfer_booking(self, client, restaurant, unit, customer_token, days=160):
+        check_in = date.today() + timedelta(days=days)
+        resp = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/bookings",
+            headers=_headers(customer_token),
+            json={
+                "unit_id": str(unit.id),
+                "quantity": 1,
+                "check_in": check_in.isoformat(),
+                "check_out": (check_in + timedelta(days=1)).isoformat(),
+                "adults": 2,
+                "client_name": "Huésped Transferencia",
+                "payment_mode": "deposit",
+                "payment_method": "transfer",
+                "proof_url": "https://example.com/comprobante.pdf",
+                "accept_terms": True,
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        return resp.json()
+
+    async def test_transfer_booking_schedules_receipt_validation(
+        self, client, lodging, customer_token, monkeypatch,
+    ):
+        from app.services import lodging_service
+
+        restaurant, unit = lodging
+        calls = []
+        monkeypatch.setattr(
+            lodging_service,
+            "schedule_rental_validation",
+            lambda booking_id: calls.append(str(booking_id)),
+        )
+        monkeypatch.setattr(lodging_service, "schedule_new_rental", lambda _bid: None)
+        booking = await self._transfer_booking(
+            client, restaurant, unit, customer_token, days=160
+        )
+        assert calls == [booking["id"]]
+
+    async def test_receipt_validation_updates_lodging_payment(
+        self, client, lodging, customer_token, monkeypatch, db_session,
+    ):
+        from types import SimpleNamespace
+
+        from app.services import lodging_service
+        from app.services import rental_payment_service as rps
+
+        restaurant, unit = lodging
+        monkeypatch.setattr(
+            lodging_service, "schedule_rental_validation", lambda _bid: None
+        )
+        monkeypatch.setattr(lodging_service, "schedule_new_rental", lambda _bid: None)
+        monkeypatch.setattr(rps, "async_session", lambda: db_session)
+        captured = {}
+
+        async def fake_create(
+            db, entity_type, entity_id, file_url, expected_kind,
+            expected_amount=None, expected_date=None,
+            expected_recipient=None, plan_months=None,
+        ):
+            captured.update({
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+                "file_url": file_url,
+                "expected_kind": expected_kind,
+                "expected_amount": str(expected_amount),
+            })
+            return SimpleNamespace(status="high")
+
+        monkeypatch.setattr(rps, "create_and_validate", fake_create)
+        booking = await self._transfer_booking(
+            client, restaurant, unit, customer_token, days=165
+        )
+        await rps._run_validation(booking["id"])
+
+        assert captured["entity_type"] == "rental_payment"
+        assert captured["expected_kind"] == "transfer_receipt"
+        assert captured["entity_id"] == booking["id"]
+        assert captured["file_url"] == "https://example.com/comprobante.pdf"
+        assert float(captured["expected_amount"]) > 0
+
+        mine = await client.get(
+            "/api/v1/lodging/my-bookings", headers=_headers(customer_token)
+        )
+        row = next(item for item in mine.json() if item["id"] == booking["id"])
+        assert row["receipt_status"] == "approved"
+        assert row["payment_status"] == "deposit_paid"
+
+    async def test_receipt_validation_review_keeps_lodging_pending(
+        self, client, lodging, customer_token, monkeypatch, db_session,
+    ):
+        from types import SimpleNamespace
+
+        from app.services import lodging_service
+        from app.services import rental_payment_service as rps
+
+        restaurant, unit = lodging
+        monkeypatch.setattr(
+            lodging_service, "schedule_rental_validation", lambda _bid: None
+        )
+        monkeypatch.setattr(lodging_service, "schedule_new_rental", lambda _bid: None)
+        monkeypatch.setattr(rps, "async_session", lambda: db_session)
+
+        async def fake_create(*args, **kwargs):
+            return SimpleNamespace(status="review")
+
+        monkeypatch.setattr(rps, "create_and_validate", fake_create)
+        booking = await self._transfer_booking(
+            client, restaurant, unit, customer_token, days=170
+        )
+        await rps._run_validation(booking["id"])
+
+        mine = await client.get(
+            "/api/v1/lodging/my-bookings", headers=_headers(customer_token)
+        )
+        row = next(item for item in mine.json() if item["id"] == booking["id"])
+        assert row["receipt_status"] == "review"
+        assert row["payment_status"] == "proof_review"
+
     async def test_owner_can_block_dates(self, client, lodging, owner_token):
         restaurant, unit = lodging
         check_in = date.today() + timedelta(days=12)

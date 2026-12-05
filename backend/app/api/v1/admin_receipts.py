@@ -30,7 +30,7 @@ ENTITY_LABELS = {
     "mandado_purchase": "Ticket de compra de mandado",
     "reservation_deposit": "Depósito de reservación",
     "appointment_payment": "Pago de cita",
-    "rental_payment": "Pago de renta",
+    "rental_payment": "Pago de renta o alojamiento",
     "affiliation_payment": "Afiliación anual",
     "order_transfer": "Transferencia de pedido",
     "recarga_transfer": "Transferencia de recarga",
@@ -68,12 +68,13 @@ def _whatsapp_number(phone: str | None) -> str:
     return digits
 
 
-def _row(record: ReceiptValidation) -> dict:
+def _row(record: ReceiptValidation, context: dict | None = None) -> dict:
     return {
         "id": str(record.id),
         "entity_type": record.entity_type,
         "entity_label": ENTITY_LABELS.get(record.entity_type, record.entity_type),
         "entity_id": str(record.entity_id),
+        "entity_context": context,
         "file_url": record.file_url,
         "expected_kind": record.expected_kind,
         "expected_kind_label": KIND_LABELS.get(record.expected_kind, record.expected_kind),
@@ -105,7 +106,33 @@ async def list_receipts(
         .order_by(ReceiptValidation.created_at.desc())
         .limit(300)
     )
-    return [_row(row) for row in result.scalars().all()]
+    records = list(result.scalars().all())
+    contexts: dict[str, dict] = {}
+    for record in records:
+        if record.entity_type == "rental_payment":
+            context = await _rental_context(db, record)
+            if context:
+                contexts[str(record.id)] = context
+    return [_row(row, contexts.get(str(row.id))) for row in records]
+
+
+async def _rental_context(db: AsyncSession, record: ReceiptValidation) -> dict | None:
+    booking = await db.get(RentalBooking, record.entity_id)
+    if not booking:
+        return None
+    restaurant = await db.get(Restaurant, booking.restaurant_id)
+    return {
+        "booking_id": str(booking.id),
+        "kind": booking.booking_kind or "rental",
+        "client_name": booking.client_name,
+        "client_phone": booking.client_phone,
+        "restaurant_name": restaurant.name if restaurant else None,
+        "start_at": booking.start_at.isoformat() if booking.start_at else None,
+        "end_at": booking.end_at.isoformat() if booking.end_at else None,
+        "status": booking.status,
+        "payment_mode": booking.payment_mode,
+        "payment_status": booking.payment_status,
+    }
 
 
 @router.get("/receipts/{receipt_id}/contact")

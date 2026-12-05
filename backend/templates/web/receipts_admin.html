@@ -77,6 +77,18 @@
         : '<div class="small text-success">Sin observaciones.</div>';
       const validation = ex.validation || {};
       const cepDetails = validation.cepDetails || {};
+      const ctx = v.entity_context || {};
+      const ctxDates = ctx.start_at && ctx.end_at
+        ? `${new Date(ctx.start_at).toLocaleDateString('es-MX')} → ${new Date(ctx.end_at).toLocaleDateString('es-MX')}`
+        : '';
+      const contextBlock = ctx.booking_id ? `<div class="alert alert-light border small mt-3 mb-0">
+        <strong>${ctx.kind === 'lodging' ? 'Alojamiento' : 'Renta'}:</strong>
+        ${esc(ctx.restaurant_name || 'Negocio')} ·
+        ${ctx.kind === 'lodging' ? 'Huésped' : 'Cliente'}: ${esc(ctx.client_name || '—')}
+        ${ctx.client_phone ? ` · ${esc(ctx.client_phone)}` : ''}
+        ${ctxDates ? ` · ${ctxDates}` : ''}
+        ${ctx.payment_mode ? ` · Pago: ${esc(ctx.payment_mode)}` : ''}
+      </div>` : '';
       const isTransfer = v.expected_kind === 'transfer_receipt' || v.entity_type === 'order_transfer';
       const trackingKey = ex.trackingKey || cepDetails.trackingKey || '—';
       const senderBank = ex.senderBank || cepDetails.senderBank || '—';
@@ -94,6 +106,8 @@
               <div class="small text-muted">${esc(v.status_label)}</div>
             </div>
           </div>
+
+          ${contextBlock}
 
           <div class="row g-2 mt-3">
             <div class="col-6 col-md-3"><div class="border rounded p-2"><small class="text-muted d-block">Monto leído</small><strong>${total}</strong></div></div>

@@ -43,6 +43,7 @@ from app.models.rental_booking import RentalBooking, RentalBookingItem, RentalBo
 from app.models.lodging_rate import LodgingRate
 from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_review import LodgingReview
+from app.models.integration_business import IntegrationBusiness
 from app.models.recarga_order import RecargaOrder
 from app.models.daily_visit import DailyVisit
 from app.models.courier_sos import CourierSOS
@@ -98,5 +99,6 @@ __all__ = [
     "LodgingRate",
     "LodgingExtra",
     "LodgingReview",
+    "IntegrationBusiness",
     "RecargaOrder",
 ]

@@ -19,6 +19,7 @@ from sqladmin import Admin
 
 from app.admin import AdminAuth, BalancePaymentAdmin, CashAdvanceAdmin, CouponAdmin, DeliveryLocationAdmin, DeliveryPayoutAdmin, DeliveryPersonAdmin, MandadoAdmin, MenuCategoryAdmin, MenuItemAdmin, OrderAdmin, OrderItemAdmin, ReceiptValidationAdmin, RestaurantAdmin, RestaurantPayoutAdmin, ReviewAdmin, SavedAddressAdmin, SettingAdmin, ShipmentAdmin, UserAdmin
 from app.api.v1.router import router as api_router
+from app.api.integration import router as integration_router
 from app.routes.web import router as web_router
 from app.routes.public import router as public_router
 from app.core.config import settings
@@ -313,6 +314,7 @@ _tiles_dir = Path(os.getenv("TILES_DIR", str(Path(__file__).parent.parent / "sta
 _tiles_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/tiles", StaticFiles(directory=_tiles_dir), name="tiles")
 app.include_router(api_router)
+app.include_router(integration_router)
 app.include_router(delivery_ws_router)
 app.include_router(tracking_ws_router)
 app.include_router(web_router)

@@ -59,6 +59,7 @@ from app.services.order_transfer_service import apply_preapproved_transfer
 from app.services import courier_availability, delivery_ops_service, recarga_service, sivetel_service
 from app.services.loyalty_service import apply_redemption, preview_redemption, award_on_delivery
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
+from app.services.beka_service import schedule_beka_order_webhook
 from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
 from app.services.tracking_service import build_tracking
@@ -961,6 +962,9 @@ async def create_order(
     result = await db.execute(
         select(Order).where(Order.id == order.id).options(selectinload(Order.items))
     )
+    if payment_method == "transfer" and order.payment_status != "approved":
+        # El pedido nace pendiente de pago: BEKA debe conocerlo desde ya.
+        schedule_beka_order_webhook(str(order.id))
     if payment_method != "transfer" or order.payment_status == "approved":
         schedule_new_order(str(order.id))
         schedule_order_status(str(order.id), "pending")
@@ -1226,6 +1230,7 @@ async def _apply_cep_payment(
             detail="Esa transferencia ya fue usada en otro pedido.",
         )
     schedule_order_release(str(order.id))
+    schedule_beka_order_webhook(str(order.id))
 
 
 async def _load_order_for_transfer(

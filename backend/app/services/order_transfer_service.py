@@ -22,6 +22,7 @@ from app.services.push_service import (
     schedule_order_release,
     send_to_user,
 )
+from app.services.beka_service import schedule_beka_order_webhook
 from app.services.rounding import round_half_down
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ async def apply_preapproved_transfer(
     )
     await db.commit()
     schedule_order_release(str(order.id))
+    schedule_beka_order_webhook(str(order.id))
 
 
 async def settle_order_transfer(
@@ -148,6 +150,7 @@ async def settle_order_transfer(
     if not already_paid:
         await db.commit()
         schedule_order_release(str(order.id))
+        schedule_beka_order_webhook(str(order.id))
 
 
 async def charge_failed_transfer(
@@ -236,6 +239,7 @@ async def charge_failed_transfer(
     )
     await db.commit()
     await _notify_customer_failed(db, customer, order, amount, cancelled=False)
+    schedule_beka_order_webhook(str(order.id))
     await notify_admin_transfer_failed(
         str(order.id),
         amount,
@@ -260,6 +264,7 @@ async def cancel_unpaid_transfer(
     await db.commit()
     customer = await db.get(User, order.user_id) if order.user_id else None
     await _notify_customer_failed(db, customer, order, Decimal("0"), cancelled=True)
+    schedule_beka_order_webhook(str(order.id))
     await notify_admin_transfer_failed(
         str(order.id),
         order.total_to_pay,

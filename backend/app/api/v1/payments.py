@@ -276,6 +276,9 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
                 .values(payment_status=new_status, payment_id=str(payment_id))
             )
             await db.commit()
+            from app.services.beka_service import schedule_beka_order_webhook
+
+            schedule_beka_order_webhook(str(external_ref))
             logger.info("Payment %s -> %s for order %s", payment_id, mp_status, external_ref)
 
         return {"status": "ok"}

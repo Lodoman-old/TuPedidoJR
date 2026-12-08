@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -126,3 +127,17 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with session_factory() as session:
         yield session
+
+
+@pytest.fixture
+def session_factory():
+    return async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+@pytest.fixture(autouse=True)
+def patch_beka_session(session_factory, monkeypatch):
+    """Las tareas de BEKA deben usar la base de pruebas, no la de desarrollo."""
+    from app.services import beka_service
+
+    monkeypatch.setattr(beka_service, "async_session", session_factory)
+    yield

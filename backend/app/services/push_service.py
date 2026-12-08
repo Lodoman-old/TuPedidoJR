@@ -1801,6 +1801,12 @@ def schedule_order_status(order_id: str, status: str) -> None:
         asyncio.create_task(notify_order_status(order_id, status))
     except RuntimeError:
         logger.debug("No event loop for push notification")
+    try:
+        from app.services.beka_service import schedule_beka_order_webhook
+
+        schedule_beka_order_webhook(order_id)
+    except Exception:
+        logger.debug("No se pudo programar el webhook BEKA")
 
 
 def schedule_available_order(order_id: str, ready: bool = False) -> None:

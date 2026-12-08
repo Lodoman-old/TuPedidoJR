@@ -1,6 +1,6 @@
 import secrets
 
-from sqlalchemy import Boolean, Column, DateTime, DECIMAL, ForeignKey, String, Text
+from sqlalchemy import Boolean, Column, DateTime, DECIMAL, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from geoalchemy2 import Geography
 
@@ -15,6 +15,13 @@ class Shipment(TimestampMixin, Base):
     """
 
     __tablename__ = "shipments"
+    __table_args__ = (
+        UniqueConstraint(
+            "store_id",
+            "external_reference",
+            name="uq_shipments_store_external_reference",
+        ),
+    )
 
     store_id = Column(
         UUID(as_uuid=True), ForeignKey("restaurants.id"), nullable=False, index=True
@@ -72,3 +79,4 @@ class Shipment(TimestampMixin, Base):
     cancellation_reason = Column(Text, nullable=True)
     failure_reason = Column(Text, nullable=True)
     return_fee = Column(DECIMAL(10, 2), default=0, nullable=False)
+    external_reference = Column(String(120), nullable=True, index=True)

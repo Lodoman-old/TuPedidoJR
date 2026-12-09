@@ -30,12 +30,14 @@ from app.schemas.lodging import (
     LodgingRateOut,
     LodgingReviewIn,
     LodgingReviewOut,
+    LodgingReviewReplyIn,
     LodgingStatusUpdate,
     LodgingUnitIn,
     LodgingUnitOut,
     LodgingUnitUpdate,
 )
 from app.services.file_service import delete_upload, save_upload
+from app.services.restaurant_access import MANAGE_ROLES, have_role
 from app.services.lodging_service import (
     amenities_list,
     amenities_text,
@@ -70,6 +72,21 @@ async def _lodging_restaurant(db: AsyncSession, restaurant_id: str) -> Restauran
 async def _manage(db: AsyncSession, restaurant: Restaurant, user: User) -> None:
     if not await have_role(db, restaurant.id, user, MANAGE_ROLES):
         raise HTTPException(status_code=403, detail="No puedes administrar este alojamiento")
+
+
+def _clean_review_photos(photos: list[str] | None) -> list[str]:
+    result = []
+    for url in photos or []:
+        value = str(url or "").strip()
+        if not value or len(value) > 500:
+            continue
+        if not value.startswith(("/static/", "http://", "https://")):
+            continue
+        if value not in result:
+            result.append(value)
+        if len(result) >= 6:
+            break
+    return result
 
 
 def _unit_payload(body: LodgingUnitIn | LodgingUnitUpdate, *, creating: bool = False) -> dict:
@@ -794,6 +811,7 @@ async def review_lodging_booking(
         user_id=current_user.id,
         rating=body.rating,
         comment=(body.comment or "").strip() or None,
+        photos=_clean_review_photos(body.photos),
     )
     unit_name = booking.items[0].name if booking.items else None
     author = reviewer_name(booking.client_name)
@@ -812,6 +830,54 @@ async def review_lodging_booking(
         "id": review.id,
         "rating": int(review.rating),
         "comment": review.comment,
+        "photos": list(review.photos or []),
+        "reply": review.reply,
+        "replied_at": review.replied_at,
+        "author": author,
+        "unit_name": unit_name,
+        "created_at": review.created_at,
+    }
+
+
+@router.post(
+    "/{restaurant_id}/reviews/{review_id}/reply",
+    response_model=LodgingReviewOut,
+)
+async def reply_lodging_review(
+    restaurant_id: str,
+    review_id: str,
+    body: LodgingReviewReplyIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    await _manage(db, restaurant, current_user)
+    try:
+        review_uuid = uuid.UUID(review_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reseña no encontrada") from None
+    review = await db.get(LodgingReview, review_uuid)
+    if not review or review.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Reseña no encontrada")
+
+    reply = body.reply.strip()
+    if len(reply) < 2:
+        raise HTTPException(status_code=400, detail="Escribe una respuesta")
+    review.reply = reply
+    review.replied_at = datetime.now(timezone.utc)
+    review.replied_by = current_user.id
+    await db.commit()
+    await db.refresh(review)
+    booking = await db.get(RentalBooking, review.booking_id)
+    unit_name = booking.items[0].name if booking and booking.items else None
+    author = reviewer_name(booking.client_name if booking else None)
+    return {
+        "id": review.id,
+        "rating": int(review.rating),
+        "comment": review.comment,
+        "photos": list(review.photos or []),
+        "reply": review.reply,
+        "replied_at": review.replied_at,
         "author": author,
         "unit_name": unit_name,
         "created_at": review.created_at,

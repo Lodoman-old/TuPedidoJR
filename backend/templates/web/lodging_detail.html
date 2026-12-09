@@ -435,7 +435,12 @@
         </div>
         ${row.unit_name ? `<div class="small text-muted">${esc(row.unit_name)}</div>` : ''}
         ${row.comment ? `<div class="small mt-1">${esc(row.comment)}</div>` : ''}
+        ${(Array.isArray(row.photos) && row.photos.length) ? `<div class="d-flex flex-wrap gap-2 mt-2">${row.photos.map(url => `
+          <a href="${esc(url)}" target="_blank" rel="noopener">
+            <img src="${esc(url)}" alt="Foto de la reseña" style="width:72px;height:72px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">
+          </a>`).join('')}</div>` : ''}
         <div class="small text-muted">${new Date(row.created_at).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })}</div>
+        ${row.reply ? `<div class="alert alert-light border small mt-2 mb-0"><strong>Respuesta del negocio:</strong> ${esc(row.reply)}</div>` : ''}
       </div>`).join('')}
     </div>`;
   }

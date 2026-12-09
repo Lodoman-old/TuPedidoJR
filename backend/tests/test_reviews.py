@@ -78,7 +78,7 @@ async def restaurant(db_session, owner_token):
 
 class TestOrderReviews:
     async def test_restaurant_and_courier_reviews_separately(
-        self, client: AsyncClient, db_session, customer_token, restaurant, courier,
+        self, client: AsyncClient, db_session, customer_token, owner_token, restaurant, courier,
     ):
         resto, item = restaurant
         created = await client.post(
@@ -107,10 +107,13 @@ class TestOrderReviews:
                 "restaurant_id": str(resto.id),
                 "rating": 5,
                 "comment": "Excelente comida",
+                "photos": ["/static/uploads/foto1.webp", "/static/uploads/foto2.webp"],
             },
             headers=_headers(customer_token),
         )
         assert restaurant_review.status_code == 201, restaurant_review.text
+        review_id = restaurant_review.json()["id"]
+        assert len(restaurant_review.json()["photos"]) == 2
 
         courier_review = await client.post(
             "/api/v1/reviews",
@@ -144,3 +147,29 @@ class TestOrderReviews:
         assert len(data) == 2
         assert any(row["restaurant_id"] for row in data)
         assert any(row["delivery_person_id"] for row in data)
+
+        denied = await client.post(
+            f"/api/v1/reviews/{review_id}/reply",
+            json={"reply": "Gracias por tu visita"},
+            headers=_headers(customer_token),
+        )
+        assert denied.status_code == 403
+
+        replied = await client.post(
+            f"/api/v1/reviews/{review_id}/reply",
+            json={"reply": "Gracias por tu visita"},
+            headers=_headers(owner_token),
+        )
+        assert replied.status_code == 200, replied.text
+        assert replied.json()["reply"] == "Gracias por tu visita"
+        assert replied.json()["replied_at"] is not None
+
+        public = await client.get(f"/api/v1/reviews/restaurant/{resto.id}")
+        assert public.status_code == 200
+        row = public.json()[0]
+        assert row["photos"] == [
+            "/static/uploads/foto1.webp",
+            "/static/uploads/foto2.webp",
+        ]
+        assert row["reply"] == "Gracias por tu visita"
+        assert row["author"]

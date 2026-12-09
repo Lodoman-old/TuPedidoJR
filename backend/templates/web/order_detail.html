@@ -541,6 +541,14 @@
         <div class="fw-bold small mb-1">${AddressUtils.escapeHtml(title)}</div>
         <div class="mb-1 rating-stars"></div>
         <textarea class="form-control form-control-sm mb-2 review-comment" rows="2" placeholder="Comentario (opcional)"></textarea>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <label class="btn btn-sm btn-outline-secondary mb-0">
+            <i class="bi bi-camera"></i> Agregar fotos
+            <input type="file" class="d-none review-photos-input" accept="image/jpeg,image/png,image/webp" multiple>
+          </label>
+          <span class="small text-muted review-photo-status">Hasta 6 fotos</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2 review-photo-preview"></div>
         <button class="btn btn-primary btn-sm review-submit"><i class="bi bi-send"></i> Enviar calificación</button>
         <div class="small mt-1 review-msg"></div>`;
       const starsWrap = block.querySelector('.rating-stars');
@@ -557,6 +565,42 @@
         selected = parseInt(star.dataset.val);
         stars.forEach(s => s.classList.toggle('active', parseInt(s.dataset.val) <= selected));
       }));
+      const photos = [];
+      const photoInput = block.querySelector('.review-photos-input');
+      const photoPreview = block.querySelector('.review-photo-preview');
+      const photoStatus = block.querySelector('.review-photo-status');
+      const renderPhotos = () => {
+        photoPreview.innerHTML = photos.map((url, index) => `
+          <div class="position-relative">
+            <img src="${AddressUtils.escapeHtml(url)}" alt="Foto de la reseña" style="width:64px;height:64px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">
+            <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 p-0 px-1 review-photo-remove" data-index="${index}" title="Quitar foto">&times;</button>
+          </div>`).join('');
+        photoStatus.textContent = photos.length
+          ? `${photos.length} de 6 fotos`
+          : 'Hasta 6 fotos';
+        photoPreview.querySelectorAll('.review-photo-remove').forEach(btn => {
+          btn.addEventListener('click', () => {
+            photos.splice(Number(btn.dataset.index), 1);
+            renderPhotos();
+          });
+        });
+      };
+      photoInput.addEventListener('change', async () => {
+        const files = [...photoInput.files].slice(0, 6 - photos.length);
+        photoInput.value = '';
+        if (!files.length) return;
+        photoStatus.textContent = 'Subiendo fotos...';
+        try {
+          for (const file of files) {
+            const uploaded = await uploadFile(file);
+            if (uploaded?.url) photos.push(uploaded.url);
+          }
+        } catch (e) {
+          message.className = 'small mt-1 text-danger';
+          message.textContent = e.message || 'No se pudieron subir las fotos.';
+        }
+        renderPhotos();
+      });
       const message = block.querySelector('.review-msg');
       const button = block.querySelector('.review-submit');
       button.addEventListener('click', async () => {
@@ -569,6 +613,7 @@
           order_id: OID,
           rating: selected,
           comment: block.querySelector('.review-comment').value.trim() || null,
+          photos,
         };
         if (target === 'restaurant') payload.restaurant_id = o.restaurant_id;
         else payload.delivery_person_id = o.delivery_person_id;

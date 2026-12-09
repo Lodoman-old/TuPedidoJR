@@ -579,11 +579,17 @@ class TestLodgingOwner:
         review = await client.post(
             f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
             headers=_headers(customer_token),
-            json={"rating": 5, "comment": "Excelente estancia"},
+            json={
+                "rating": 5,
+                "comment": "Excelente estancia",
+                "photos": ["/static/uploads/habitacion.webp"],
+            },
         )
         assert review.status_code == 201, review.text
         assert review.json()["rating"] == 5
         assert review.json()["author"].startswith("Huésped")
+        assert review.json()["photos"] == ["/static/uploads/habitacion.webp"]
+        lodging_review_id = review.json()["id"]
 
         duplicate = await client.post(
             f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
@@ -596,6 +602,18 @@ class TestLodgingOwner:
         assert listing.status_code == 200
         assert len(listing.json()) == 1
         assert listing.json()[0]["comment"] == "Excelente estancia"
+        assert listing.json()[0]["photos"] == ["/static/uploads/habitacion.webp"]
+
+        replied = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/reviews/{lodging_review_id}/reply",
+            headers=_headers(owner_token),
+            json={"reply": "Gracias por hospedarte con nosotros"},
+        )
+        assert replied.status_code == 200, replied.text
+        assert replied.json()["reply"] == "Gracias por hospedarte con nosotros"
+
+        listing = await client.get(f"/api/v1/lodging/{restaurant.id}/reviews")
+        assert listing.json()[0]["reply"] == "Gracias por hospedarte con nosotros"
 
         detail = await client.get(f"/api/v1/lodging/{restaurant.id}")
         assert detail.status_code == 200

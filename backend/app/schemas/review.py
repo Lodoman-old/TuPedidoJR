@@ -9,7 +9,12 @@ class ReviewCreate(BaseModel):
     restaurant_id: str | None = None
     delivery_person_id: str | None = None
     rating: int = Field(..., ge=1, le=5)
-    comment: str | None = None
+    comment: str | None = Field(default=None, max_length=1000)
+    photos: list[str] = Field(default_factory=list, max_length=6)
+
+
+class ReviewReplyIn(BaseModel):
+    reply: str = Field(..., min_length=2, max_length=1000)
 
 
 class ReviewOut(BaseModel):
@@ -20,6 +25,10 @@ class ReviewOut(BaseModel):
     delivery_person_id: UUID | None
     rating: int
     comment: str | None
+    photos: list[str] = Field(default_factory=list)
+    reply: str | None = None
+    replied_at: datetime | None = None
+    author: str | None = None
     created_at: datetime
 
     class Config:

@@ -89,6 +89,15 @@
             <label class="form-label small mb-1">Comentario (opcional)</label>
             <textarea class="form-control" id="reviewComment" rows="3"
                       maxlength="1000" placeholder="Cuéntanos cómo fue tu estancia"></textarea>
+            <label class="form-label small mb-1 mt-3">Fotos (opcional)</label>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <label class="btn btn-sm btn-outline-secondary mb-0">
+                <i class="bi bi-camera"></i> Agregar fotos
+                <input type="file" class="d-none" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple>
+              </label>
+              <span class="small text-muted" id="reviewPhotosCount">Hasta 6 fotos</span>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mt-2" id="reviewPhotosPreview"></div>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
@@ -99,6 +108,39 @@
     document.body.appendChild(el);
     const modal = new bootstrap.Modal(el);
     modal.show();
+    const photos = [];
+    const photosPreview = el.querySelector('#reviewPhotosPreview');
+    const photosCount = el.querySelector('#reviewPhotosCount');
+    const renderPhotos = () => {
+      photosPreview.innerHTML = photos.map((url, index) => `
+        <div class="position-relative">
+          <img src="${esc(url)}" alt="Foto de la reseña" style="width:64px;height:64px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">
+          <button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 p-0 px-1 review-photo-remove" data-index="${index}" title="Quitar foto">&times;</button>
+        </div>`).join('');
+      photosCount.textContent = photos.length ? `${photos.length} de 6 fotos` : 'Hasta 6 fotos';
+      photosPreview.querySelectorAll('.review-photo-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+          photos.splice(Number(btn.dataset.index), 1);
+          renderPhotos();
+        });
+      });
+    };
+    el.querySelector('#reviewPhotos').addEventListener('change', async (event) => {
+      const input = event.currentTarget;
+      const files = [...input.files].slice(0, 6 - photos.length);
+      input.value = '';
+      if (!files.length) return;
+      photosCount.textContent = 'Subiendo fotos...';
+      try {
+        for (const file of files) {
+          const uploaded = await uploadFile(file);
+          if (uploaded?.url) photos.push(uploaded.url);
+        }
+      } catch (error) {
+        showToast(error.message || 'No se pudieron subir las fotos', 'danger');
+      }
+      renderPhotos();
+    });
     el.querySelector('#reviewSubmit').addEventListener('click', async (event) => {
       const button = event.currentTarget;
       button.disabled = true;
@@ -107,6 +149,7 @@
         await createLodgingReview(restaurantId, bookingId, {
           rating: Number(el.querySelector('#reviewRating').value),
           comment: el.querySelector('#reviewComment').value.trim() || null,
+          photos,
         });
         modal.hide();
         showToast('¡Gracias por tu reseña!');

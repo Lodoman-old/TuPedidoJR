@@ -152,15 +152,23 @@ class LodgingExtraSelectionIn(BaseModel):
 class LodgingReviewIn(BaseModel):
     rating: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
+    photos: list[str] = Field(default_factory=list, max_length=6)
 
 
 class LodgingReviewOut(BaseModel):
     id: UUID
     rating: int
     comment: str | None = None
+    photos: list[str] = Field(default_factory=list)
+    reply: str | None = None
+    replied_at: datetime | None = None
     author: str
     unit_name: str | None = None
     created_at: datetime
+
+
+class LodgingReviewReplyIn(BaseModel):
+    reply: str = Field(min_length=2, max_length=1000)
 
 
 class LodgingNightRate(BaseModel):

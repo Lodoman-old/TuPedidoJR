@@ -32,6 +32,7 @@
 <div id="agendaServicesBox" class="mb-3"></div>
 <div id="menuContainer"></div>
 <div id="menuLoading" class="text-center py-3"><div class="spinner-border text-primary"></div></div>
+<div id="reviewsSection" class="mt-3"></div>
 
 <div class="modal fade" id="menuImageModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-centered">
@@ -488,6 +489,8 @@
         header.insertAdjacentHTML('beforeend', `<div class="alert alert-info py-2 small mt-2 mb-0">${esc(note)}</div>`);
       }
 
+      loadBusinessReviews();
+
       if (isLodging) {
         container.innerHTML = `<div class="card p-4">
           <h5 class="mb-2"><i class="bi bi-building"></i> Alojamiento</h5>
@@ -588,6 +591,103 @@
       loading.classList.add('d-none');
       showToast(ex.message, 'danger');
     }
+  }
+
+  function reviewStars(rating) {
+    const value = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    return '★'.repeat(value) + '☆'.repeat(5 - value);
+  }
+
+  function reviewPhotos(photos) {
+    const rows = Array.isArray(photos) ? photos : [];
+    if (!rows.length) return '';
+    return `<div class="d-flex flex-wrap gap-2 mt-2">${rows.map(url => `
+      <a href="${esc(url)}" target="_blank" rel="noopener">
+        <img src="${esc(url)}" alt="Foto de la reseña" style="width:72px;height:72px;object-fit:cover;border-radius:8px"
+             onerror="this.style.display='none'">
+      </a>`).join('')}</div>`;
+  }
+
+  async function loadBusinessReviews() {
+    const box = document.getElementById('reviewsSection');
+    if (!box) return;
+    let rows = [];
+    try {
+      rows = (await apiRequest('GET', `/reviews/restaurant/${RID}`)) || [];
+      rows = rows.map(row => ({ ...row, review_source: 'order' }));
+    } catch (e) { /* sin reseñas */ }
+    if (restaurantData && restaurantData.business_type === 'lodging') {
+      try {
+        const lodgingRows = (await apiRequest('GET', `/lodging/${RID}/reviews`)) || [];
+        rows = rows.concat(lodgingRows.map(row => ({ ...row, review_source: 'lodging' })));
+      } catch (e) { /* sin reseñas de alojamiento */ }
+    }
+    rows.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    if (!rows.length) {
+      box.innerHTML = isOwner
+        ? `<div class="card p-3 mb-3"><h6 class="mb-1">Reseñas</h6>
+             <p class="small text-muted mb-0">Todavía no hay reseñas. Cuando un cliente califique un pedido o una estancia aparecerá aquí.</p></div>`
+        : '';
+      return;
+    }
+    const average = rows.reduce((sum, row) => sum + Number(row.rating || 0), 0) / rows.length;
+    box.innerHTML = `<div class="card p-3 mb-3">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <h6 class="mb-0"><i class="bi bi-chat-square-heart"></i> Opiniones de clientes</h6>
+        <div><span class="text-warning">${reviewStars(average)}</span>
+          <strong>${average.toFixed(1)}</strong>
+          <span class="small text-muted">(${rows.length} reseña${rows.length === 1 ? '' : 's'})</span></div>
+      </div>
+      ${rows.map(row => `
+        <div class="border-top py-2">
+          <div class="d-flex justify-content-between gap-2">
+            <strong class="small">${esc(row.author || 'Cliente')}</strong>
+            <span class="text-warning small">${reviewStars(row.rating)}</span>
+          </div>
+          ${row.unit_name ? `<div class="small text-muted">${esc(row.unit_name)}</div>` : ''}
+          ${row.comment ? `<div class="small mt-1">${esc(row.comment)}</div>` : ''}
+          ${reviewPhotos(row.photos)}
+          <div class="small text-muted mt-1">${new Date(row.created_at).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' })}</div>
+          ${row.reply ? `<div class="alert alert-light border small mt-2 mb-0">
+            <strong>Respuesta del negocio:</strong> ${esc(row.reply)}
+          </div>` : ''}
+          ${isOwner ? `<div class="mt-2 review-reply-box">
+            <textarea class="form-control form-control-sm mb-1 review-reply-text" rows="2" maxlength="1000"
+              placeholder="${row.reply ? 'Actualizar respuesta' : 'Responder al cliente'}">${row.reply ? esc(row.reply) : ''}</textarea>
+            <button type="button" class="btn btn-sm btn-outline-primary review-reply-btn"
+              data-id="${row.id}" data-source="${row.review_source || 'order'}">
+              ${row.reply ? 'Actualizar respuesta' : 'Publicar respuesta'}
+            </button>
+            <span class="small ms-2 review-reply-msg"></span>
+          </div>` : ''}
+        </div>`).join('')}
+    </div>`;
+    box.querySelectorAll('.review-reply-btn').forEach(button => {
+      button.addEventListener('click', async () => {
+        const wrap = button.closest('.review-reply-box');
+        const textarea = wrap.querySelector('.review-reply-text');
+        const message = wrap.querySelector('.review-reply-msg');
+        const reply = textarea.value.trim();
+        if (reply.length < 2) {
+          message.className = 'small ms-2 text-danger review-reply-msg';
+          message.textContent = 'Escribe una respuesta.';
+          return;
+        }
+        try {
+          button.disabled = true;
+          const path = button.dataset.source === 'lodging'
+            ? `/lodging/${RID}/reviews/${button.dataset.id}/reply`
+            : `/reviews/${button.dataset.id}/reply`;
+          await apiRequest('POST', path, { reply });
+          showToast('Respuesta publicada');
+          loadBusinessReviews();
+        } catch (e) {
+          message.className = 'small ms-2 text-danger review-reply-msg';
+          message.textContent = e.message;
+          button.disabled = false;
+        }
+      });
+    });
   }
 
   function itemMeta(el) {

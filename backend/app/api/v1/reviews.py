@@ -1,3 +1,6 @@
+import uuid
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,9 +13,51 @@ from app.models.order import Order
 from app.models.restaurant import Restaurant
 from app.models.review import Review
 from app.models.user import User
-from app.schemas.review import ReviewCreate, ReviewOut
+from app.schemas.review import ReviewCreate, ReviewOut, ReviewReplyIn
+from app.services.restaurant_access import MANAGE_ROLES, have_role
 
 router = APIRouter()
+
+
+def _author_name(value: str | None) -> str:
+    parts = str(value or "").strip().split()
+    if not parts:
+        return "Cliente"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0]}."
+
+
+def _clean_photos(photos: list[str] | None) -> list[str]:
+    result = []
+    for url in photos or []:
+        value = str(url or "").strip()
+        if not value or len(value) > 500:
+            continue
+        if not value.startswith(("/static/", "http://", "https://")):
+            continue
+        if value not in result:
+            result.append(value)
+        if len(result) >= 6:
+            break
+    return result
+
+
+def _review_out(review: Review, author: str | None = None) -> dict:
+    return {
+        "id": review.id,
+        "order_id": review.order_id,
+        "user_id": review.user_id,
+        "restaurant_id": review.restaurant_id,
+        "delivery_person_id": review.delivery_person_id,
+        "rating": int(review.rating),
+        "comment": review.comment,
+        "photos": list(review.photos or []),
+        "reply": review.reply,
+        "replied_at": review.replied_at,
+        "author": author,
+        "created_at": review.created_at,
+    }
 
 
 @router.post("", response_model=ReviewOut, status_code=201)
@@ -59,7 +104,8 @@ async def create_review(
         restaurant_id=body.restaurant_id,
         delivery_person_id=body.delivery_person_id,
         rating=body.rating,
-        comment=body.comment,
+        comment=(body.comment or "").strip() or None,
+        photos=_clean_photos(body.photos),
     )
     db.add(review)
     await db.flush()
@@ -72,7 +118,7 @@ async def create_review(
 
     await db.commit()
     await db.refresh(review)
-    return review
+    return _review_out(review, _author_name(current_user.name))
 
 
 async def _update_avg_rating(db, model_cls, entity_id: str):
@@ -100,7 +146,7 @@ async def get_order_reviews(
             Review.user_id == current_user.id,
         )
     )
-    return result.scalars().all()
+    return [_review_out(review, _author_name(current_user.name)) for review in result.scalars().all()]
 
 
 @router.get("/restaurant/{restaurant_id}", response_model=list[ReviewOut])
@@ -109,9 +155,15 @@ async def get_restaurant_reviews(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(Review).where(Review.restaurant_id == restaurant_id).order_by(Review.created_at.desc())
+        select(Review, User.name)
+        .join(User, User.id == Review.user_id)
+        .where(Review.restaurant_id == restaurant_id)
+        .order_by(Review.created_at.desc())
     )
-    return result.scalars().all()
+    return [
+        _review_out(review, _author_name(name))
+        for review, name in result.all()
+    ]
 
 
 @router.get("/delivery/{delivery_person_id}", response_model=list[ReviewOut])
@@ -122,4 +174,33 @@ async def get_delivery_reviews(
     result = await db.execute(
         select(Review).where(Review.delivery_person_id == delivery_person_id).order_by(Review.created_at.desc())
     )
-    return result.scalars().all()
+    return [_review_out(review, None) for review in result.scalars().all()]
+
+
+@router.post("/{review_id}/reply", response_model=ReviewOut)
+async def reply_review(
+    review_id: str,
+    body: ReviewReplyIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        review_uuid = uuid.UUID(review_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reseña no encontrada") from None
+    review = await db.get(Review, review_uuid)
+    if not review or not review.restaurant_id:
+        raise HTTPException(status_code=404, detail="Reseña no encontrada")
+    if not await have_role(db, review.restaurant_id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No puedes responder esta reseña")
+
+    reply = body.reply.strip()
+    if len(reply) < 2:
+        raise HTTPException(status_code=400, detail="Escribe una respuesta")
+    review.reply = reply
+    review.replied_at = datetime.now(timezone.utc)
+    review.replied_by = current_user.id
+    await db.commit()
+    await db.refresh(review)
+    author = await db.scalar(select(User.name).where(User.id == review.user_id))
+    return _review_out(review, _author_name(author))

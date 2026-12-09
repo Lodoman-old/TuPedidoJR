@@ -69,13 +69,13 @@
     document.getElementById('reportDetailBody').innerHTML = `
       <div class="row g-2 mb-3">
         ${summaryCard('Pedidos', row.orders)}
-        ${summaryCard('Subtotal', money(row.subtotal))}
-        ${summaryCard('Comisión', money(row.commissions))}
-        ${summaryCard('Cuotas', money(row.flat_fees))}
-        ${summaryCard('Total cobrado', money(row.total))}
+        ${summaryCard('Ventas negocio', money(row.subtotal))}
+        ${summaryCard('Comisión negocio', money(row.commissions))}
+        ${summaryCard('Cuota cliente', money(row.flat_fees))}
+        ${summaryCard('Cobrado al cliente', money(row.total))}
       </div>
       <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-        <thead><tr><th>Pedido</th><th>Fecha</th><th>Pago</th><th>Entrega</th><th class="text-end">Ventas negocio</th><th class="text-end">Comisión negocio</th><th class="text-end">Descuento</th><th class="text-end">Cuota cliente</th><th class="text-end">Ganancia repartidor</th><th class="text-end">Cobrado al cliente</th></tr></thead>
+        <thead><tr><th>Pedido</th><th>Fecha</th><th>Pago</th><th>Entrega</th><th class="text-end">Ventas negocio</th><th class="text-end">Comisión negocio</th><th class="text-end">Descuento</th><th class="text-end">Cuota cliente</th><th class="text-end">Ganancia repartidor</th><th class="text-end">Cobrado al cliente</th><th></th></tr></thead>
         <tbody>${items.map(o => `<tr>
           <td>#${esc(String(o.id).slice(0, 8))}</td>
           <td class="small">${o.date ? new Date(o.date).toLocaleDateString('es-MX') : '—'}</td>
@@ -87,10 +87,94 @@
           <td class="text-end">${money(o.flat_fee)}</td>
           <td class="text-end">${money(o.delivery_earnings || 0)}</td>
           <td class="text-end fw-bold">${money(o.total)}</td>
-        </tr>`).join('') || '<tr><td colspan="10" class="text-center text-muted">Sin pedidos entregados.</td></tr>'}</tbody>
+          <td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="openOrderDistribution('${row.restaurant_id}', '${o.id}')">Distribución</button></td>
+        </tr>`).join('') || '<tr><td colspan="11" class="text-center text-muted">Sin pedidos entregados.</td></tr>'}</tbody>
       </table></div>
       <p class="small text-muted mt-3 mb-0">Solo se incluyen pedidos entregados. “Ventas negocio” es el producto; “Cobrado al cliente” incluye producto, envío y cuota.</p>`;
     new bootstrap.Modal(document.getElementById('reportDetailModal')).show();
+  }
+
+  function openOrderDistribution(restaurantId, orderId) {
+    const row = reportRowsById[String(restaurantId)];
+    const o = (row?.order_items || []).find(x => String(x.id) === String(orderId));
+    if (!o) return;
+    const paid = parseFloat(o.total_to_pay ?? o.total ?? 0);
+    const subtotal = parseFloat(o.subtotal || 0);
+    const commission = parseFloat(o.commission || 0);
+    const flat = parseFloat(o.flat_fee || 0);
+    const discount = parseFloat(o.discount || 0);
+    const delivery = parseFloat(o.delivery_fee || 0);
+    const tip = parseFloat(o.tip_amount || 0);
+    const courierEarn = parseFloat(o.delivery_earnings || 0);
+    const owes = parseFloat(o.restaurant_owes_platform || 0);
+    const recharge = parseFloat(o.recharge_total || 0);
+    const isCash = o.payment_method === 'cash';
+    const isPlatform = o.delivery_mode === 'platform' && o.fulfillment_type !== 'pickup';
+    const isOwn = o.delivery_mode === 'own';
+    const businessNet = subtotal - commission - discount + (isOwn ? delivery + tip : 0);
+    const platformFee = commission + flat;
+    const courierDebt = isCash && isPlatform ? Math.max(paid - courierEarn, 0) : 0;
+    const businessCash = isCash && !isPlatform ? Math.max(paid - recharge, 0) : 0;
+    const businessDebt = isCash && !isPlatform ? owes : 0;
+    const el = document.createElement('div');
+    el.className = 'modal fade';
+    el.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h6 class="modal-title">Distribución del pedido #${esc(String(o.id).slice(0, 8))}</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="alert alert-light border small">
+              <strong>Cliente pagó:</strong> ${money(paid)}
+              ${recharge > 0 ? `<br><span class="text-muted">Incluye recarga de tiempo aire: ${money(recharge)}</span>` : ''}
+              <br><span class="text-muted">${isCash ? 'Pago en efectivo' : 'Pago en línea/transferencia'} · ${deliveryLabel(o)}</span>
+            </div>
+            <div class="row g-2">
+              <div class="col-12 col-md-4">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">Negocio</div>
+                  <div class="small">Ventas producto: <strong>${money(subtotal)}</strong></div>
+                  <div class="small">Comisión: <strong>-${money(commission)}</strong></div>
+                  ${discount > 0 ? `<div class="small">Descuento: <strong>-${money(discount)}</strong></div>` : ''}
+                  ${isOwn ? `<div class="small">Envío propio + propina: <strong>${money(delivery + tip)}</strong></div>` : ''}
+                  <div class="small mt-1">Neto del negocio: <strong>${money(businessNet)}</strong></div>
+                  ${isCash && !isPlatform ? `<div class="small mt-1 text-muted">Cobró en efectivo: ${money(businessCash)}<br>Debe a plataforma: <strong class="text-danger">${money(businessDebt)}</strong><br>Se queda: <strong>${money(businessCash - businessDebt)}</strong></div>` : ''}
+                </div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">Repartidor</div>
+                  <div class="small">Ganancia por entrega: <strong>${money(courierEarn)}</strong></div>
+                  ${isCash && isPlatform ? `<div class="small mt-1 text-muted">Cobró al cliente: ${money(paid)}<br>Debe entregar a plataforma: <strong class="text-danger">${money(courierDebt)}</strong></div>` : `<div class="small mt-1 text-muted">La plataforma le paga su ganancia.</div>`}
+                </div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="border rounded p-2 h-100">
+                  <div class="small text-muted">Plataforma</div>
+                  <div class="small">Comisión + cuota cliente: <strong>${money(platformFee)}</strong></div>
+                  ${isCash && !isPlatform ? `<div class="small mt-1 text-muted">Recibe del negocio: <strong>${money(businessDebt)}</strong></div>` : ''}
+                  ${isCash && isPlatform ? `<div class="small mt-1 text-muted">Recibe del repartidor: <strong>${money(courierDebt)}</strong></div>` : ''}
+                  ${!isCash ? `<div class="small mt-1 text-muted">Cobra al cliente y paga al negocio y al repartidor.</div>` : ''}
+                  ${discount > 0 ? `<div class="small mt-1 text-muted">El descuento lo absorbe el negocio.</div>` : ''}
+                </div>
+              </div>
+            </div>
+            <p class="small text-muted mt-3 mb-0">Esta es la distribución del pedido. Los cortes pueden incluir otros movimientos, propinas, recargas o ajustes.</p>
+          </div>
+          <div class="modal-footer flex-wrap gap-1">
+            <a class="btn btn-sm btn-outline-primary" href="/web/restaurants/${restaurantId}/earnings">Ganancias del negocio</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/web/admin/payouts">Pagos y cobros</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/web/admin/couriers">Repartidores</a>
+            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const modal = new bootstrap.Modal(el);
+    modal.show();
+    el.addEventListener('hidden.bs.modal', () => el.remove());
   }
 
   function esc(value) {

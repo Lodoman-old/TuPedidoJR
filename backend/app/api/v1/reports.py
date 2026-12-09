@@ -18,6 +18,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.services.restaurant_access import FINANCE_ROLES, have_role, my_restaurants
 from app.models.delivery_payout import DeliveryPayout
+from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
 from app.models.restaurant import Restaurant
 from app.models.restaurant_payout import RestaurantPayout
@@ -158,6 +159,20 @@ async def _businesses(
     }
 
 
+async def _courier_names(db: AsyncSession, orders: list[Order]) -> dict:
+    ids = {o.delivery_person_id for o in orders if o.delivery_person_id}
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(DeliveryPerson.id, User.name)
+            .join(User, User.id == DeliveryPerson.user_id)
+            .where(DeliveryPerson.id.in_(ids))
+        )
+    ).all()
+    return {str(row[0]): row[1] for row in rows}
+
+
 def _summary(orders: list[Order]) -> dict:
     totals = {
         "orders_total": 0,
@@ -234,6 +249,7 @@ async def report_summary(
     orders = await _load_orders(db, start, end, restaurant_ids)
     restaurants, _users = await _names(db, orders)
     businesses = await _businesses(db, restaurant_ids)
+    courier_names = await _courier_names(db, orders)
     totals = _summary(orders)
 
     daily: dict[str, dict] = {}
@@ -310,7 +326,19 @@ async def report_summary(
                 "flat_fee": _money(order.flat_usage_fee),
                 "discount": _money(order.discount_amount),
                 "delivery_earnings": _money(order.delivery_earnings),
+                "delivery_fee": _money(order.delivery_fee),
+                "tip_amount": _money(order.tip_amount),
+                "flat_fee": _money(order.flat_usage_fee),
+                "recharge_total": _money(order.recharge_total),
                 "total": _money(order.total),
+                "total_to_pay": _money(order.total_to_pay),
+                "restaurant_owes_platform": _money(order.restaurant_owes_platform),
+                "delivery_person_id": str(order.delivery_person_id)
+                if order.delivery_person_id
+                else None,
+                "courier_name": courier_names.get(str(order.delivery_person_id))
+                if order.delivery_person_id
+                else None,
                 "payment_method": order.payment_method,
                 "delivery_mode": order.delivery_mode,
                 "fulfillment_type": order.fulfillment_type,

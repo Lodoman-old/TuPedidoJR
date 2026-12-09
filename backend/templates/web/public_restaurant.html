@@ -243,6 +243,31 @@
       if (code) sessionStorage.setItem('coupon_code', code.trim().toUpperCase());
     })();
   </script>
+  <script>
+    (function () {
+      const restaurantId = {{ restaurant.id|string|tojson }};
+      try {
+        let visitorId = localStorage.getItem('analytics_visitor_id');
+        if (!visitorId) {
+          visitorId = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : `v-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+          localStorage.setItem('analytics_visitor_id', visitorId);
+        }
+        fetch('/api/v1/analytics/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            event_type: 'business_view',
+            restaurant_id: restaurantId,
+            path: location.pathname,
+            visitor_id: visitorId,
+          }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch (e) { /* la analítica no debe afectar la página pública */ }
+    })();
+  </script>
 {% endif %}
 </body>
 </html>

@@ -455,6 +455,7 @@
         check_in: checkIn, check_out: checkOut, guests,
       });
       lodgingData = data;
+      trackBusinessEvent('business_view', RID);
       lastAvailability = { units: data.availability || [] };
       const property = data.property;
       document.title = `${property.name} | Hoteles y alojamiento en Juventino Rosas`;

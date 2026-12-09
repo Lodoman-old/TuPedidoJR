@@ -74,6 +74,8 @@ def screen_label(path: str | None) -> str:
     clean = (path or "").split("?", 1)[0].strip().rstrip("/") or "/"
     if clean in SCREEN_LABELS:
         return SCREEN_LABELS[clean]
+    if clean.startswith("/web/restaurants/") and clean.endswith("/analytics"):
+        return "Negocio · Analítica"
     for prefix, label in SCREEN_PREFIXES:
         if clean == prefix or clean.startswith(prefix + "/"):
             if prefix.startswith("/web/admin"):

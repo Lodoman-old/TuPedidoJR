@@ -217,4 +217,4 @@ async def test_analytics_business_can_only_see_own_business(
         headers=_headers(token),
     )
     assert allowed.status_code == 200, allowed.text
-    assert allowed.json()["scope"]["restaurant_id"] is None
+    assert allowed.json()["scope"]["restaurant_id"] == str(restaurant.id)

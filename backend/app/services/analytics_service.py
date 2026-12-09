@@ -72,7 +72,7 @@ async def analytics_scope(
         if not match:
             raise HTTPException(status_code=403, detail="No tienes acceso a este negocio")
         return [match.id], match
-    return [restaurant.id for restaurant in owned], None
+    return [restaurant.id for restaurant in owned], owned[0] if len(owned) == 1 else None
 
 
 async def analytics_range(

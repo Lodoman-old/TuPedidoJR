@@ -14,10 +14,10 @@ router = APIRouter()
 async def validate_coupon(
     body: ValidateCouponRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ):
     coupon, discount, error = await evaluate_coupon(
-        db, body.code, body.restaurant_id, body.subtotal
+        db, body.code, body.restaurant_id, body.subtotal, user_id=current_user.id
     )
     if error:
         return ValidateCouponResponse(valid=False, message=error)

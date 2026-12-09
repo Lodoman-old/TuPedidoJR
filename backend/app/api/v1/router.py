@@ -36,6 +36,7 @@ from app.api.v1.admin_users import router as admin_users_router
 from app.api.v1.admin_online import router as admin_online_router
 from app.api.v1.admin_agenda import router as admin_agenda_router
 from app.api.v1.admin_lodging import router as admin_lodging_router
+from app.api.v1.admin_coupons import router as admin_coupons_router
 from app.api.v1.agenda import router as agenda_router
 from app.api.v1.rentals import router as rentals_router
 from app.api.v1.lodging import router as lodging_router
@@ -88,6 +89,7 @@ router.include_router(admin_users_router, prefix="/admin/users", tags=["Usuarios
 router.include_router(admin_online_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_agenda_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_lodging_router, prefix="/admin", tags=["Administración"])
+router.include_router(admin_coupons_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_recargas_router, prefix="/admin", tags=["Recargas"])
 router.include_router(recargas_router, prefix="/recargas", tags=["Recargas"])
 router.include_router(agenda_router, prefix="/agenda", tags=["Agenda"])

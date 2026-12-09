@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-ticket-perforated"></i> Cupones de plataforma</h4>
+    <small class="text-muted">Se generan manualmente. El cliente escribe el código; no se aplican solos.</small>
+  </div>
+  <button class="btn btn-sm btn-outline-secondary" onclick="loadCoupons()"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+</div>
+
+<div id="couponsError" class="alert alert-danger d-none"></div>
+
+<div class="card p-3 mb-3">
+  <h6 class="mb-3">Generar cupón</h6>
+  <div class="row g-2">
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Cantidad</label>
+      <input type="number" class="form-control form-control-sm" id="cqQuantity" min="1" max="200" value="1">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Prefijo</label>
+      <input class="form-control form-control-sm" id="cqPrefix" maxlength="8" placeholder="JR">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Tipo</label>
+      <select class="form-select form-select-sm" id="cqType">
+        <option value="percentage">Porcentaje</option>
+        <option value="fixed">Monto fijo</option>
+      </select>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Valor</label>
+      <input type="number" class="form-control form-control-sm" id="cqValue" min="0.01" step="0.01">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Mínimo de compra</label>
+      <input type="number" class="form-control form-control-sm" id="cqMin" min="0" step="0.01" value="0">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Tope de descuento</label>
+      <input type="number" class="form-control form-control-sm" id="cqMaxDiscount" min="0" step="0.01" placeholder="Sin tope">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Usos totales</label>
+      <input type="number" class="form-control form-control-sm" id="cqMaxUses" min="0" step="1" value="0">
+      <div class="form-text">0 = ilimitado</div>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Usos por usuario</label>
+      <input type="number" class="form-control form-control-sm" id="cqMaxPerUser" min="0" step="1" value="1">
+      <div class="form-text">0 = ilimitado</div>
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Válido desde</label>
+      <input type="datetime-local" class="form-control form-control-sm" id="cqFrom">
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label small mb-1">Válido hasta</label>
+      <input type="datetime-local" class="form-control form-control-sm" id="cqUntil">
+    </div>
+    <div class="col-6 col-md-2 d-flex align-items-end">
+      <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" id="cqFirstOrder">
+        <label class="form-check-label small" for="cqFirstOrder">Solo primera compra</label>
+      </div>
+    </div>
+    <div class="col-12 col-md-10">
+      <label class="form-label small mb-1">Descripción</label>
+      <input class="form-control form-control-sm" id="cqDescription" maxlength="255" placeholder="Ej. Bienvenida primera compra">
+    </div>
+    <div class="col-12">
+      <button class="btn btn-primary btn-sm" onclick="createCoupons()"><i class="bi bi-plus-circle"></i> Generar cupón(es)</button>
+    </div>
+  </div>
+</div>
+
+<div class="card p-3">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead class="table-light">
+        <tr>
+          <th>Código</th><th>Descuento</th><th>Mínimo</th><th>Usos</th><th>Por usuario</th><th>Primera compra</th><th>Vigencia</th><th>Canjes</th><th>Activo</th>
+        </tr>
+      </thead>
+      <tbody id="couponsRows"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const money = (value) => '$' + Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function discountLabel(coupon) {
+    return coupon.discount_type === 'percentage'
+      ? `${Number(coupon.discount_value)}%`
+      : money(coupon.discount_value);
+  }
+
+  function dateLabel(value) {
+    return value ? new Date(value).toLocaleDateString('es-MX') : '—';
+  }
+
+  async function loadCoupons() {
+    const error = document.getElementById('couponsError');
+    try {
+      const data = await apiRequest('GET', '/admin/coupons');
+      const rows = data.coupons || [];
+      document.getElementById('couponsRows').innerHTML = rows.length ? rows.map(c => `
+        <tr>
+          <td><code>${esc(c.code)}</code>${c.description ? `<div class="small text-muted">${esc(c.description)}</div>` : ''}</td>
+          <td>${discountLabel(c)}</td>
+          <td>${money(c.min_order_amount)}</td>
+          <td>${c.current_uses}${c.max_uses > 0 ? ` / ${c.max_uses}` : ''}</td>
+          <td>${c.max_uses_per_user > 0 ? c.max_uses_per_user : 'Ilimitado'}</td>
+          <td>${c.first_order_only ? '<span class="badge bg-info text-dark">Sí</span>' : 'No'}</td>
+          <td class="small">${dateLabel(c.valid_from)} → ${dateLabel(c.valid_until)}</td>
+          <td>${c.redemptions_count || 0}</td>
+          <td>
+            <button class="btn btn-sm ${c.is_active ? 'btn-outline-success' : 'btn-outline-secondary'}" onclick="toggleCoupon('${c.id}', ${c.is_active ? 'false' : 'true'})">
+              ${c.is_active ? 'Activo' : 'Inactivo'}
+            </button>
+          </td>
+        </tr>`).join('') : '<tr><td colspan="9" class="text-muted text-center">Todavía no hay cupones de plataforma.</td></tr>';
+      error.classList.add('d-none');
+    } catch (e) {
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  async function createCoupons() {
+    const quantity = Math.max(1, Number(document.getElementById('cqQuantity').value || 1));
+    const body = {
+      quantity,
+      prefix: document.getElementById('cqPrefix').value.trim() || null,
+      discount_type: document.getElementById('cqType').value,
+      discount_value: Number(document.getElementById('cqValue').value || 0),
+      min_order_amount: Number(document.getElementById('cqMin').value || 0),
+      max_discount: document.getElementById('cqMaxDiscount').value ? Number(document.getElementById('cqMaxDiscount').value) : null,
+      max_uses: Number(document.getElementById('cqMaxUses').value || 0),
+      max_uses_per_user: Number(document.getElementById('cqMaxPerUser').value || 0),
+      first_order_only: document.getElementById('cqFirstOrder').checked,
+      description: document.getElementById('cqDescription').value.trim() || null,
+      valid_from: document.getElementById('cqFrom').value || null,
+      valid_until: document.getElementById('cqUntil').value || null,
+    };
+    if (!body.discount_value || body.discount_value <= 0) {
+      showToast('Escribe un valor de descuento', 'warning');
+      return;
+    }
+    try {
+      const data = await apiRequest('POST', '/admin/coupons', body);
+      showToast(`Cupón(es) generado(s): ${(data.coupons || []).map(c => c.code).join(', ')}`);
+      loadCoupons();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  }
+
+  async function toggleCoupon(id, active) {
+    try {
+      await apiRequest('PATCH', `/admin/coupons/${id}`, { is_active: active });
+      loadCoupons();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  }
+
+  loadCoupons();
+</script>
+{% endblock %}

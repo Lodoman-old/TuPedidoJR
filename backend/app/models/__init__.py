@@ -14,6 +14,7 @@ from app.models.setting import Setting
 from app.models.saved_address import SavedAddress
 from app.models.coupon import Coupon
 from app.models.coupon_campaign import CouponCampaign
+from app.models.coupon_redemption import CouponRedemption
 from app.models.delivery_payout import DeliveryPayout
 from app.models.restaurant_payout import RestaurantPayout
 from app.models.mandado import Mandado
@@ -67,6 +68,7 @@ __all__ = [
     "SavedAddress",
     "Coupon",
     "CouponCampaign",
+    "CouponRedemption",
     "DeliveryPayout",
     "RestaurantPayout",
     "Mandado",

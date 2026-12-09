@@ -176,6 +176,9 @@ async def apply_cancellation(
         coupon = result.scalar_one_or_none()
         if coupon and coupon.current_uses and coupon.current_uses > 0:
             coupon.current_uses -= 1
+        from app.services.coupon_service import remove_redemption
+
+        await remove_redemption(db, order.id)
 
     if order.points_redeemed:
         from app.models.user import User

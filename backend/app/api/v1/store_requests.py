@@ -291,6 +291,7 @@ async def confirm_store_request(
         delivery_lat=float(location["lat"]),
         delivery_lng=float(location["lng"]),
         is_guest=bool(current_user.is_guest),
+        user_id=current_user.id,
     )
 
     order = Order(

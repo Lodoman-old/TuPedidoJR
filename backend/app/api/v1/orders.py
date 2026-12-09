@@ -59,6 +59,7 @@ from app.services.order_transfer_service import apply_preapproved_transfer
 from app.services import courier_availability, delivery_ops_service, recarga_service, sivetel_service
 from app.services.loyalty_service import apply_redemption, preview_redemption, award_on_delivery
 from app.services.referral_service import apply_credit, preview_credit
+from app.services.coupon_service import record_redemption
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
 from app.services.beka_service import schedule_beka_order_webhook
 from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
@@ -414,6 +415,7 @@ async def estimate_price(
         tip_amount=Decimal("0") if pickup else round_half_down(body.tip_amount),
         pickup=pickup,
         is_guest=bool(current_user.is_guest),
+        user_id=current_user.id,
     )
     if coupon_error:
         raise HTTPException(status_code=400, detail=coupon_error)
@@ -724,6 +726,7 @@ async def create_order(
         tip_amount=tip_amount,
         pickup=pickup,
         is_guest=bool(current_user.is_guest),
+        user_id=current_user.id,
     )
     if coupon_error:
         raise HTTPException(status_code=400, detail=coupon_error)
@@ -912,6 +915,11 @@ async def create_order(
     )
     db.add(order)
     await db.flush()
+
+    if coupon:
+        await record_redemption(
+            db, coupon, current_user.id, order.id, discount
+        )
 
     referral_credit = await apply_credit(db, current_user, order, cap=order.total)
     if referral_credit:

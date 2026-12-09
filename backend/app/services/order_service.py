@@ -164,6 +164,7 @@ async def calculate_order_totals(
     loyalty_discount: Decimal = Decimal("0"),
     pickup: bool = False,
     is_guest: bool = False,
+    user_id=None,
 ) -> tuple:
     rate = Decimal("0")
     base_subtotal = Decimal("0.00")
@@ -256,7 +257,7 @@ async def calculate_order_totals(
     coupon_error = None
     if coupon_code:
         coupon, discount, coupon_error = await evaluate_coupon(
-            db, coupon_code, restaurant.id, subtotal
+            db, coupon_code, restaurant.id, subtotal, user_id=user_id
         )
         if coupon_error:
             coupon = None

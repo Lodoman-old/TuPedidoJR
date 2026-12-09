@@ -506,6 +506,11 @@ async def web_admin_lodging(request: Request):
     return templates.TemplateResponse(request, "admin_lodging.html")
 
 
+@router.get("/admin/coupons")
+async def web_admin_coupons(request: Request):
+    return templates.TemplateResponse(request, "admin_coupons.html")
+
+
 @router.get("/admin/recargas")
 async def web_admin_recargas(request: Request):
     return templates.TemplateResponse(request, "recargas_admin.html")

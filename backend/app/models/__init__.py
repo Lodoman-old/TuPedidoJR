@@ -5,6 +5,7 @@ from app.models.postal_code_area import PostalCodeArea
 from app.models.colonia_area import AgebArea, ColoniaArea
 from app.models.menu_category import MenuCategory
 from app.models.menu_item import MenuItem
+from app.models.menu_item_stock_movement import MenuItemStockMovement
 from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.delivery_person import DeliveryPerson
@@ -59,6 +60,7 @@ __all__ = [
     "AgebArea",
     "MenuCategory",
     "MenuItem",
+    "MenuItemStockMovement",
     "Order",
     "OrderItem",
     "DeliveryPerson",

@@ -356,6 +356,9 @@ async def return_to_business(
             order.status = "cancelled"
             order.cancelled_at = _now()
             order.cancellation_reason = "Producto devuelto al negocio"
+            from app.services.inventory_service import restore_for_order
+
+            await restore_for_order(db, order)
             if order.payment_method in ("transfer", "mp") and order.payment_status in ("approved", "paid"):
                 # No perecedero pagado: se devuelve el producto, se descuenta el envío.
                 # El monto de la recarga no se reembolsa porque ya se aplicó.

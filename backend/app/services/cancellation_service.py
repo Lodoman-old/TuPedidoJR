@@ -193,6 +193,10 @@ async def apply_cancellation(
 
         await restore_credit(db, order)
 
+    from app.services.inventory_service import restore_for_order
+
+    await restore_for_order(db, order)
+
     if order.delivery_person_id:
         from app.models.delivery_person import DeliveryPerson
 

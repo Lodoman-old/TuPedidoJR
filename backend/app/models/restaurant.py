@@ -21,6 +21,7 @@ class Restaurant(TimestampMixin, Base):
     neighborhood = Column(String(120), nullable=True)
     landmark = Column(String(200), nullable=True)
     catalog_enabled = Column(Boolean, default=True, nullable=False)
+    inventory_enabled = Column(Boolean, default=False, nullable=False)
     accepts_custom_requests = Column(Boolean, default=True, nullable=False)
     appointments_enabled = Column(Boolean, default=False, nullable=False)
     pickup_enabled = Column(Boolean, default=False, nullable=False)

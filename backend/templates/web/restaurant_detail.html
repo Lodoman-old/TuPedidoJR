@@ -186,6 +186,11 @@
           <strong>${esc(item.name)}</strong>
           <p class="mb-0 text-muted small">${esc(item.description || '')}</p>
           <small class="text-muted">${priceLabel}</small>
+          ${(isOwner || viewerIsStaff) && restaurantData?.inventory_enabled && item.stock_quantity != null
+            ? `<div class="small ${item.stock_quantity <= (item.low_stock_threshold || 0) ? 'text-danger' : 'text-muted'}">
+                 Existencia: ${item.stock_quantity}${item.stock_quantity <= (item.low_stock_threshold || 0) ? ' · Stock bajo' : ''}
+               </div>`
+            : ''}
         </div>
       </div>
       <div class="text-end menu-item-actions">${ownerActions}</div>
@@ -1176,7 +1181,19 @@
         <div id="openPriceNoteWrap" class="mt-2 d-none">
           <label class="form-label small mb-1" for="itemPriceNote">Leyenda para el cliente</label>
           <input type="text" id="itemPriceNote" class="form-control" maxlength="100" placeholder="Ej. Precio según tamaño">
-        </div>`,
+        </div>
+        ${restaurantData?.inventory_enabled ? `
+        <div class="row g-2 mt-3">
+          <div class="col-6">
+            <label class="form-label small mb-1" for="itemStock">Existencia inicial</label>
+            <input type="number" id="itemStock" class="form-control" min="0" step="1" placeholder="Ilimitado">
+            <div class="form-text">Vacío = sin límite de inventario.</div>
+          </div>
+          <div class="col-6">
+            <label class="form-label small mb-1" for="itemLowStock">Aviso de stock bajo</label>
+            <input type="number" id="itemLowStock" class="form-control" min="0" step="1" value="0">
+          </div>
+        </div>` : ''}`,
       onSave: async (el) => {
         const name = el.querySelector('#itemName').value.trim();
         const description = el.querySelector('#itemDesc').value.trim();
@@ -1194,6 +1211,12 @@
           price_on_request: priceOnRequest,
           open_price: openPrice,
           price_note: openPrice ? (priceNote || null) : null,
+          ...(el.querySelector('#itemStock') ? {
+            stock_quantity: el.querySelector('#itemStock').value === ''
+              ? null
+              : Number(el.querySelector('#itemStock').value),
+            low_stock_threshold: Number(el.querySelector('#itemLowStock').value || 0),
+          } : {}),
         });
         showToast(businessIsStore ? 'Producto creado' : 'Platillo creado');
         loadMenu();
@@ -1764,7 +1787,19 @@
         <div id="openPriceNoteWrap" class="mt-2 ${item.open_price ? '' : 'd-none'}">
           <label class="form-label small mb-1" for="itemPriceNote">Leyenda para el cliente</label>
           <input type="text" id="itemPriceNote" class="form-control" maxlength="100" value="${esc(item.price_note || '')}" placeholder="Ej. Precio según tamaño">
-        </div>`,
+        </div>
+        ${restaurantData?.inventory_enabled && !item.external_sku ? `
+        <div class="row g-2 mt-3">
+          <div class="col-6">
+            <label class="form-label small mb-1" for="itemStock">Existencia</label>
+            <input type="number" id="itemStock" class="form-control" min="0" step="1" value="${item.stock_quantity ?? ''}" placeholder="Ilimitado">
+            <div class="form-text">Vacío = sin límite.</div>
+          </div>
+          <div class="col-6">
+            <label class="form-label small mb-1" for="itemLowStock">Aviso de stock bajo</label>
+            <input type="number" id="itemLowStock" class="form-control" min="0" step="1" value="${item.low_stock_threshold || 0}">
+          </div>
+        </div>` : ''}`,
       saveLabel: 'Guardar cambios',
       onSave: async (el) => {
         const name = el.querySelector('#itemName').value.trim();
@@ -1787,6 +1822,12 @@
           price_note: openPrice ? (priceNote || null) : null,
           category_id: categoryId,
           is_available: el.querySelector('#itemAvailable').checked,
+          ...(el.querySelector('#itemStock') ? {
+            stock_quantity: el.querySelector('#itemStock').value === ''
+              ? null
+              : Number(el.querySelector('#itemStock').value),
+            low_stock_threshold: Number(el.querySelector('#itemLowStock').value || 0),
+          } : {}),
         });
         showToast('Cambios guardados');
         loadMenu();

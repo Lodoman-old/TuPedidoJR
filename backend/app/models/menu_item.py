@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DECIMAL, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, DECIMAL, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -29,6 +29,9 @@ class MenuItem(TimestampMixin, Base):
     external_sku = Column(String(100), nullable=True, index=True)
     availability_status = Column(String(20), default="in_stock", nullable=False)
     lead_time_days = Column(Integer, default=0, nullable=False)
+    stock_quantity = Column(Integer, nullable=True)
+    low_stock_threshold = Column(Integer, default=0, nullable=False)
+    low_stock_alerted_at = Column(DateTime(timezone=True), nullable=True)
 
     option_groups = relationship(
         "MenuOptionGroup",

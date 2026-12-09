@@ -60,6 +60,7 @@ from app.services import courier_availability, delivery_ops_service, recarga_ser
 from app.services.loyalty_service import apply_redemption, preview_redemption, award_on_delivery
 from app.services.referral_service import apply_credit, preview_credit
 from app.services.coupon_service import record_redemption
+from app.services.inventory_service import reserve_for_order
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
 from app.services.beka_service import schedule_beka_order_webhook
 from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
@@ -915,6 +916,8 @@ async def create_order(
     )
     db.add(order)
     await db.flush()
+
+    await reserve_for_order(db, restaurant, items_data, order.id)
 
     if coupon:
         await record_redemption(

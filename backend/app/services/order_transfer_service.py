@@ -23,6 +23,7 @@ from app.services.push_service import (
     send_to_user,
 )
 from app.services.beka_service import schedule_beka_order_webhook
+from app.services.inventory_service import restore_for_order
 from app.services.rounding import round_half_down
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,7 @@ async def settle_order_transfer(
             order.status = "cancelled"
             order.cancellation_reason = "Pago rechazado por el administrador."
             order.cancelled_at = datetime.now(timezone.utc)
+            await restore_for_order(db, order)
         order.cep_status = "rejected"
         customer = await db.get(User, order.user_id) if order.user_id else None
         await _notify_customer_failed(
@@ -174,6 +176,7 @@ async def charge_failed_transfer(
             order.status = "cancelled"
             order.cancellation_reason = "Pago no confirmado por Banxico."
             order.cancelled_at = datetime.now(timezone.utc)
+            await restore_for_order(db, order)
         order.cep_status = "failed"
         order.cep_payload = {
             **(order.cep_payload or {}),
@@ -257,6 +260,7 @@ async def cancel_unpaid_transfer(
         order.status = "cancelled"
         order.cancellation_reason = reason
         order.cancelled_at = datetime.now(timezone.utc)
+        await restore_for_order(db, order)
     order.cep_status = "expired"
     await recarga_service.cancel_pending_checkout_recharge(
         db, order, "Transferencia no confirmada a tiempo."

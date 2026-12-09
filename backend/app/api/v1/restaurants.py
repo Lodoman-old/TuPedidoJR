@@ -19,6 +19,7 @@ from app.api.deps import get_current_user, get_optional_user, require_superuser
 from app.db.session import get_db
 from app.models.menu_category import MenuCategory
 from app.models.menu_item import MenuItem
+from app.models.menu_item_stock_movement import MenuItemStockMovement
 from app.models.menu_option import MenuOption, MenuOptionGroup
 from app.models.order_item import OrderItem
 from app.models.restaurant import Restaurant
@@ -629,6 +630,9 @@ async def create_menu_item(
         )
 
     item = MenuItem(restaurant_id=restaurant.id, **body.model_dump())
+    if item.stock_quantity is not None and item.stock_quantity <= 0:
+        item.is_available = False
+        item.availability_status = "out_of_stock"
     db.add(item)
     await db.commit()
     await db.refresh(item)
@@ -1095,6 +1099,7 @@ async def update_menu_item(
     if not item:
         raise HTTPException(status_code=404, detail="Platillo no encontrado")
 
+    stock_before = item.stock_quantity
     data = body.model_dump(exclude_unset=True)
     if data.get("price_on_request") is True and not restaurant.accepts_custom_requests:
         raise HTTPException(
@@ -1123,6 +1128,28 @@ async def update_menu_item(
 
     for key, value in data.items():
         setattr(item, key, value)
+
+    if "stock_quantity" in data and item.stock_quantity is not None:
+        previous = int(stock_before or 0)
+        current = int(item.stock_quantity)
+        if current != previous:
+            db.add(
+                MenuItemStockMovement(
+                    menu_item_id=item.id,
+                    delta=current - previous,
+                    reason="adjustment",
+                    note="Ajuste manual desde el menú",
+                )
+            )
+        if current <= 0:
+            item.is_available = False
+            item.availability_status = "out_of_stock"
+        elif "is_available" not in data:
+            item.is_available = True
+            item.availability_status = "in_stock"
+        if item.low_stock_alerted_at and current > int(item.low_stock_threshold or 0):
+            item.low_stock_alerted_at = None
+
     await db.commit()
     await db.refresh(item)
     return item

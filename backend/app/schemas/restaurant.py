@@ -28,6 +28,9 @@ class MenuItemOut(BaseModel):
     image_url: str | None
     is_available: bool
     preparation_time_min: int | None
+    external_sku: str | None = None
+    stock_quantity: int | None = None
+    low_stock_threshold: int = 0
     option_groups: list["MenuOptionGroupOut"] = []
 
     class Config:
@@ -94,6 +97,8 @@ class MenuItemCreate(BaseModel):
     price_note: str | None = Field(default=None, max_length=100)
     image_url: str | None = None
     preparation_time_min: int | None = None
+    stock_quantity: int | None = Field(default=None, ge=0)
+    low_stock_threshold: int = Field(default=0, ge=0)
 
 
 class MenuItemAvailabilityUpdate(BaseModel):
@@ -110,6 +115,8 @@ class MenuItemUpdate(BaseModel):
     price_note: str | None = Field(default=None, max_length=100)
     preparation_time_min: int | None = None
     is_available: bool | None = None
+    stock_quantity: int | None = Field(default=None, ge=0)
+    low_stock_threshold: int | None = Field(default=None, ge=0)
 
 
 class MenuItemsBulkDelete(BaseModel):
@@ -145,6 +152,7 @@ class RestaurantOut(BaseModel):
     neighborhood: str | None = None
     landmark: str | None = None
     catalog_enabled: bool = True
+    inventory_enabled: bool = False
     accepts_custom_requests: bool = True
     appointments_enabled: bool = False
     pickup_enabled: bool = False
@@ -301,6 +309,7 @@ class RestaurantProfileUpdate(BaseModel):
     delivery_enabled: bool | None = None
     pickup_enabled: bool | None = None
     catalog_enabled: bool | None = None
+    inventory_enabled: bool | None = None
     accepts_custom_requests: bool | None = None
     reservations_enabled: bool | None = None
     reservation_deposit_percent: Decimal | None = Field(default=None, ge=0, le=100)

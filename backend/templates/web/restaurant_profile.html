@@ -144,6 +144,11 @@
           <input class="form-check-input" type="checkbox" id="bizCatalogEnabled">
           <label class="form-check-label" for="bizCatalogEnabled">Mostrar catálogo de productos</label>
         </div>
+        <div class="form-check mb-1" id="inventoryEnabledRow">
+          <input class="form-check-input" type="checkbox" id="bizInventoryEnabled">
+          <label class="form-check-label" for="bizInventoryEnabled">Controlar inventario de productos</label>
+          <div class="form-text">Si lo activas, podrás llevar existencias. Se descuentan al crear un pedido y se devuelven si se cancela. Los productos de BEKA se controlan desde BEKA.</div>
+        </div>
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="bizAcceptsRequests">
           <label class="form-check-label" for="bizAcceptsRequests" id="acceptsRequestsLabel">Aceptar solicitudes de productos no publicados</label>
@@ -336,6 +341,7 @@
     el('bizReservationAdvance').value = Number((r.reservation_min_advance_min ?? 120) / 60).toFixed(2).replace(/\.?0+$/, '');
     el('bizReservationTolerance').value = Number(r.reservation_late_tolerance_min ?? 60);
     el('bizCatalogEnabled').checked = r.catalog_enabled !== false;
+    el('bizInventoryEnabled').checked = Boolean(r.inventory_enabled);
     el('bizAcceptsRequests').checked = r.accepts_custom_requests !== false;
     const isStoreProfile = Boolean(r.business_type && r.business_type !== 'restaurant');
     const businessType = r.business_type || 'restaurant';
@@ -610,6 +616,7 @@
       reservation_min_advance_min: Math.round(Number(el('bizReservationAdvance').value || 2) * 60),
       reservation_late_tolerance_min: Math.round(Number(el('bizReservationTolerance').value || 60)),
       catalog_enabled: el('bizCatalogEnabled').checked,
+      inventory_enabled: el('bizInventoryEnabled').checked,
       accepts_custom_requests: el('bizAcceptsRequests').checked,
     };
     try {

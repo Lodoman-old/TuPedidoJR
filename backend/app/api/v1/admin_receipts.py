@@ -10,6 +10,8 @@ from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.order import Order
 from app.models.rental_booking import RentalBooking
+from app.models.user_membership import UserMembership
+from app.models.membership_plan import MembershipPlan
 from app.models.receipt_validation import ReceiptValidation
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -35,6 +37,7 @@ ENTITY_LABELS = {
     "order_transfer": "Transferencia de pedido",
     "recarga_transfer": "Transferencia de recarga",
     "balance_payment": "Pago de saldo pendiente",
+    "membership_payment": "Membresía de envíos",
 }
 KIND_LABELS = {
     "purchase_receipt": "Ticket de compra",
@@ -113,7 +116,28 @@ async def list_receipts(
             context = await _rental_context(db, record)
             if context:
                 contexts[str(record.id)] = context
+        elif record.entity_type == "membership_payment":
+            context = await _membership_context(db, record)
+            if context:
+                contexts[str(record.id)] = context
     return [_row(row, contexts.get(str(row.id))) for row in records]
+
+
+async def _membership_context(db: AsyncSession, record: ReceiptValidation) -> dict | None:
+    membership = await db.get(UserMembership, record.entity_id)
+    if not membership:
+        return None
+    user = await db.get(User, membership.user_id)
+    plan = await db.get(MembershipPlan, membership.plan_id)
+    return {
+        "membership_id": str(membership.id),
+        "user_name": user.name if user else "",
+        "user_email": user.email if user else "",
+        "plan_name": plan.name if plan else "",
+        "status": membership.status,
+        "price_paid": str(membership.price_paid or 0),
+        "ends_at": membership.ends_at.isoformat() if membership.ends_at else None,
+    }
 
 
 async def _rental_context(db: AsyncSession, record: ReceiptValidation) -> dict | None:
@@ -189,6 +213,12 @@ async def revalidate(
         if record.status in ("high", "preapproved"):
             await _settle_recarga(db, record, True)
         await db.commit()
+    elif record.entity_type == "membership_payment":
+        if record.status in ("high", "preapproved"):
+            from app.services import membership_service
+
+            await membership_service.sync_receipt(db, record, True)
+        await db.commit()
     return _row(record)
 
 
@@ -211,6 +241,10 @@ async def _settle_entity(db: AsyncSession, record: ReceiptValidation, approved: 
         await settle_balance_payment_record(db, record, approved)
     elif record.entity_type == "recarga_transfer":
         await _settle_recarga(db, record, approved)
+    elif record.entity_type == "membership_payment":
+        from app.services import membership_service
+
+        await membership_service.sync_receipt(db, record, approved)
     return False
 
 

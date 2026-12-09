@@ -197,6 +197,10 @@ async def apply_cancellation(
 
     await restore_for_order(db, order)
 
+    from app.services.membership_service import restore_delivery
+
+    await restore_delivery(db, order)
+
     if order.delivery_person_id:
         from app.models.delivery_person import DeliveryPerson
 

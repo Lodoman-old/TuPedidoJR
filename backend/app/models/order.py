@@ -79,6 +79,13 @@ class Order(TimestampMixin, Base):
     points_redeemed = Column(Integer, default=0, nullable=False)
     loyalty_discount = Column(DECIMAL(10, 2), default=0, nullable=False)
     referral_credit_amount = Column(DECIMAL(10, 2), default=0, nullable=False)
+    membership_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("user_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    membership_discount = Column(DECIMAL(10, 2), default=0, nullable=False)
     points_awarded = Column(Boolean, default=False, nullable=False)
     requires_courier_approval = Column(Boolean, default=False, nullable=False)
     no_courier_hold = Column(Boolean, default=False, nullable=False)

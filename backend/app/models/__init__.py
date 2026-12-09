@@ -47,6 +47,8 @@ from app.models.lodging_extra import LodgingExtra
 from app.models.lodging_review import LodgingReview
 from app.models.integration_business import IntegrationBusiness
 from app.models.user_credit import UserCredit
+from app.models.membership_plan import MembershipPlan
+from app.models.user_membership import UserMembership, MembershipDeliveryUse
 from app.models.recarga_order import RecargaOrder
 from app.models.daily_visit import DailyVisit
 from app.models.courier_sos import CourierSOS
@@ -106,5 +108,8 @@ __all__ = [
     "LodgingReview",
     "IntegrationBusiness",
     "UserCredit",
+    "MembershipPlan",
+    "UserMembership",
+    "MembershipDeliveryUse",
     "RecargaOrder",
 ]

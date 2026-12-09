@@ -511,6 +511,16 @@ async def web_admin_coupons(request: Request):
     return templates.TemplateResponse(request, "admin_coupons.html")
 
 
+@router.get("/admin/memberships")
+async def web_admin_memberships(request: Request):
+    return templates.TemplateResponse(request, "admin_memberships.html")
+
+
+@router.get("/memberships")
+async def web_memberships(request: Request):
+    return templates.TemplateResponse(request, "memberships.html")
+
+
 @router.get("/admin/recargas")
 async def web_admin_recargas(request: Request):
     return templates.TemplateResponse(request, "recargas_admin.html")

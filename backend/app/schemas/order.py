@@ -133,6 +133,7 @@ class OrderOut(BaseModel):
     points_redeemed: int = 0
     loyalty_discount: Decimal = Decimal("0")
     referral_credit_amount: Decimal = Decimal("0")
+    membership_discount: Decimal = Decimal("0")
     requires_courier_approval: bool = False
     no_courier_hold: bool = False
     no_courier_notified_at: datetime | None = None

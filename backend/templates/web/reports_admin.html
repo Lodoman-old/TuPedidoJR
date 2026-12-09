@@ -54,6 +54,11 @@
 {% block scripts %}
 <script>
   const money = n => '$' + parseFloat(n || 0).toFixed(2);
+  const BUSINESS_TYPE_LABELS = {
+    restaurant: 'Restaurante', store: 'Tienda', services: 'Servicios',
+    rental: 'Rentas', lodging: 'Alojamiento', pharmacy: 'Farmacia',
+    grocery: 'Abarrotes', hardware: 'Ferretería', other: 'Otro',
+  };
   let reportRowsById = {};
 
   function openReportDetail(id) {
@@ -70,18 +75,21 @@
         ${summaryCard('Total cobrado', money(row.total))}
       </div>
       <div class="table-responsive"><table class="table table-sm align-middle mb-0">
-        <thead><tr><th>Pedido</th><th>Fecha</th><th>Pago</th><th>Entrega</th><th class="text-end">Productos</th><th class="text-end">Comisión negocio</th><th class="text-end">Comisión cliente</th><th class="text-end">Total</th></tr></thead>
+        <thead><tr><th>Pedido</th><th>Fecha</th><th>Pago</th><th>Entrega</th><th class="text-end">Ventas negocio</th><th class="text-end">Comisión negocio</th><th class="text-end">Descuento</th><th class="text-end">Cuota cliente</th><th class="text-end">Ganancia repartidor</th><th class="text-end">Cobrado al cliente</th></tr></thead>
         <tbody>${items.map(o => `<tr>
           <td>#${esc(String(o.id).slice(0, 8))}</td>
           <td class="small">${o.date ? new Date(o.date).toLocaleDateString('es-MX') : '—'}</td>
           <td>${o.payment_method === 'cash' ? 'Efectivo' : o.payment_method === 'transfer' ? 'Transferencia' : 'En línea'}</td>
+          <td>${deliveryLabel(o)}</td>
           <td class="text-end">${money(o.subtotal)}</td>
           <td class="text-end">${money(o.commission)}</td>
+          <td class="text-end">${money(o.discount || 0)}</td>
           <td class="text-end">${money(o.flat_fee)}</td>
+          <td class="text-end">${money(o.delivery_earnings || 0)}</td>
           <td class="text-end fw-bold">${money(o.total)}</td>
-        </tr>`).join('') || '<tr><td colspan="7" class="text-center text-muted">Sin pedidos entregados.</td></tr>'}</tbody>
+        </tr>`).join('') || '<tr><td colspan="10" class="text-center text-muted">Sin pedidos entregados.</td></tr>'}</tbody>
       </table></div>
-      <p class="small text-muted mt-3 mb-0">Solo se incluyen pedidos entregados. Cada fila muestra cómo se forma el total del negocio.</p>`;
+      <p class="small text-muted mt-3 mb-0">Solo se incluyen pedidos entregados. “Ventas negocio” es el producto; “Cobrado al cliente” incluye producto, envío y cuota.</p>`;
     new bootstrap.Modal(document.getElementById('reportDetailModal')).show();
   }
 
@@ -118,7 +126,7 @@
     try {
       let restaurants = [];
       if (sessionStorage.getItem('is_superuser') === 'true') {
-        restaurants = await apiRequest('GET', '/restaurants?limit=100');
+        restaurants = await apiRequest('GET', '/restaurants?business_type=all&limit=200');
         document.getElementById('restaurantWrap').classList.remove('d-none');
       } else {
         restaurants = await apiRequest('GET', '/restaurants/my');
@@ -153,17 +161,29 @@
         ${data.date_from} a ${data.date_to} · Zona horaria: ${data.timezone}
         ${data.restaurant ? ' · ' + data.restaurant.name : ''}
       </div>
+      <div class="alert alert-light border small">
+        <strong>¿Qué significa cada cifra?</strong>
+        <ul class="mb-0 mt-1">
+          <li><strong>Ventas de productos:</strong> lo que corresponde al negocio antes de comisión.</li>
+          <li><strong>Cobrado al cliente:</strong> producto + envío + cuota de servicio. No todo es del negocio.</li>
+          <li><strong>Comisión negocio:</strong> lo que retiene la plataforma del negocio.</li>
+          <li><strong>Cuota cliente:</strong> cargo de servicio que paga el cliente.</li>
+          <li><strong>Ganancia repartidor:</strong> el envío; no es ingreso del negocio.</li>
+          <li><strong>Alcance:</strong> este reporte suma pedidos de productos. Los envíos de negocio y el alojamiento se revisan en sus paneles de liquidación.</li>
+        </ul>
+      </div>
       <div class="row g-2 mb-3">
         ${summaryCard('Pedidos', t.orders_total)}
         ${summaryCard('Entregados', t.orders_delivered)}
         ${summaryCard('Pendientes', t.orders_pending || 0, (t.orders_pending || 0) ? 'border-warning' : '')}
         ${summaryCard('Cancelados', t.orders_cancelled)}
         ${summaryCard('Ticket promedio', money(t.average_ticket))}
-        ${summaryCard('Ventas de productos', money(t.gross_subtotal))}
-        ${summaryCard('Total cobrado', money(t.total_collected || 0), 'border-success')}
-        ${summaryCard('Comisión al negocio', money(t.commissions), 'border-primary')}
-        ${summaryCard('Comisión al cliente', money(t.flat_fees))}
-        ${summaryCard('Ingreso plataforma', money(t.platform_revenue), 'border-success')}
+        ${summaryCard('Ventas de productos (negocio)', money(t.gross_subtotal))}
+        ${summaryCard('Neto de productos del negocio', money(parseFloat(t.gross_subtotal || 0) - parseFloat(t.commissions || 0) - parseFloat(t.discounts || 0)), 'border-primary')}
+        ${summaryCard('Cobrado al cliente (total)', money(t.total_collected || 0), 'border-success')}
+        ${summaryCard('Comisión que paga el negocio', money(t.commissions), 'border-primary')}
+        ${summaryCard('Cuota que paga el cliente', money(t.flat_fees))}
+        ${summaryCard('Ingreso plataforma (comisiones)', money(t.platform_revenue), 'border-success')}
         ${summaryCard('Envíos cobrados al cliente', money(t.delivery_fees))}
         ${summaryCard('Ganancia del repartidor (envío)', money(t.delivery_earnings))}
         ${summaryCard('Efectivo recibido por repartidor', money(t.cash_collected))}
@@ -182,21 +202,26 @@
       </div>
     </div>`;
 
-    if ((data.by_restaurant || []).length > 1) {
+    if ((data.by_restaurant || []).length) {
       html += `<div class="card p-3 mb-3">
-        <h6>Negocios que más venden</h6>
-        <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:900px">
-          <thead><tr><th>Negocio</th><th class="text-end">Pedidos</th><th class="text-end">Subtotal</th><th class="text-end">Comisión negocio</th><th class="text-end">Comisión cliente</th><th class="text-end">Total</th><th></th></tr></thead>
-          <tbody>${data.by_restaurant.map(r => `<tr>
+        <h6>Negocios en el rango</h6>
+        <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:1000px">
+          <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Pedidos</th><th class="text-end">Ventas negocio</th><th class="text-end">Comisión negocio</th><th class="text-end">Descuentos</th><th class="text-end">Neto producto</th><th class="text-end">Cuota cliente</th><th class="text-end">Ganancia repartidor</th><th class="text-end">Cobrado al cliente</th><th></th></tr></thead>
+          <tbody>${data.by_restaurant.map(r => `<tr class="${Number(r.orders) === 0 ? 'text-muted' : ''}">
             <td>${esc(r.restaurant_name)}</td>
+            <td><span class="badge bg-light text-dark border">${esc(BUSINESS_TYPE_LABELS[r.business_type] || r.business_type || 'Negocio')}</span></td>
             <td class="text-end">${r.orders}</td>
             <td class="text-end">${money(r.subtotal)}</td>
             <td class="text-end">${money(r.commissions)}</td>
+            <td class="text-end">${money(r.discounts || 0)}</td>
+            <td class="text-end">${money(parseFloat(r.subtotal || 0) - parseFloat(r.commissions || 0) - parseFloat(r.discounts || 0))}</td>
             <td class="text-end">${money(r.flat_fees)}</td>
+            <td class="text-end">${money(r.delivery_earnings || 0)}</td>
             <td class="text-end">${money(r.total)}</td>
             <td class="text-end"><button class="btn btn-sm btn-outline-secondary" onclick="openReportDetail('${r.restaurant_id}')">Detalle</button></td>
           </tr>`).join('')}</tbody>
         </table></div>
+        <p class="small text-muted mt-2 mb-0">Los negocios sin pedidos aparecen en cero para que veas todo el catálogo, no solo los que vendieron.</p>
       </div>`;
     }
 
@@ -217,8 +242,9 @@
 
     html += `<div class="card p-3">
       <h6>Por día</h6>
-      <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:900px">
-        <thead><tr><th>Fecha</th><th class="text-end">Pedidos</th><th class="text-end">Entregados</th><th class="text-end">Pendientes</th><th class="text-end">Cancelados</th><th class="text-end">Subtotal</th><th class="text-end">Comisión negocio</th><th class="text-end">Comisión cliente</th><th class="text-end">Total</th></tr></thead>
+      <p class="small text-muted mb-2">“Cobrado al cliente” es producto + envío + cuota. La ganancia del repartidor es solo el envío.</p>
+      <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:1100px">
+        <thead><tr><th>Fecha</th><th class="text-end">Pedidos</th><th class="text-end">Entregados</th><th class="text-end">Pendientes</th><th class="text-end">Cancelados</th><th class="text-end">Ventas negocio</th><th class="text-end">Comisión negocio</th><th class="text-end">Descuentos</th><th class="text-end">Neto producto</th><th class="text-end">Cuota cliente</th><th class="text-end">Ganancia repartidor</th><th class="text-end">Cobrado al cliente</th></tr></thead>
         <tbody>${(data.daily || []).slice().reverse().map(d => `<tr>
           <td>${d.date}</td>
           <td class="text-end">${d.orders}</td>
@@ -227,8 +253,11 @@
           <td class="text-end">${d.cancelled}</td>
           <td class="text-end">${money(d.subtotal)}</td>
           <td class="text-end">${money(d.commissions)}</td>
+          <td class="text-end">${money(d.discounts || 0)}</td>
+          <td class="text-end">${money(parseFloat(d.subtotal || 0) - parseFloat(d.commissions || 0) - parseFloat(d.discounts || 0))}</td>
           <td class="text-end">${money(d.flat_fees)}</td>
-          <td class="text-end">${money(d.total)}</td>
+          <td class="text-end">${money(d.delivery_earnings || 0)}</td>
+          <td class="text-end fw-bold">${money(d.total)}</td>
         </tr>`).join('')}</tbody>
       </table></div>
     </div>`;

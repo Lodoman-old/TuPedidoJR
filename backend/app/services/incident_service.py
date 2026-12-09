@@ -359,6 +359,9 @@ async def return_to_business(
             from app.services.inventory_service import restore_for_order
 
             await restore_for_order(db, order)
+            from app.services.membership_service import restore_delivery
+
+            await restore_delivery(db, order)
             if order.payment_method in ("transfer", "mp") and order.payment_status in ("approved", "paid"):
                 # No perecedero pagado: se devuelve el producto, se descuenta el envío.
                 # El monto de la recarga no se reembolsa porque ya se aplicó.

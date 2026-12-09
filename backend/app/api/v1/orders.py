@@ -61,6 +61,7 @@ from app.services.loyalty_service import apply_redemption, preview_redemption, a
 from app.services.referral_service import apply_credit, preview_credit
 from app.services.coupon_service import record_redemption
 from app.services.inventory_service import reserve_for_order
+from app.services import membership_service
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
 from app.services.beka_service import schedule_beka_order_webhook
 from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
@@ -436,6 +437,19 @@ async def estimate_price(
     if referral_credit:
         total = max(total - referral_credit, Decimal("0"))
 
+    membership_discount = Decimal("0.00")
+    if not pickup:
+        _, membership_discount = await membership_service.preview_delivery(
+            db,
+            current_user,
+            subtotal,
+            delivery_fee,
+            distance_km,
+            platform_delivery=restaurant.delivery_mode == "platform",
+        )
+        if membership_discount:
+            total = max(total - membership_discount, Decimal("0"))
+
     recharge_amount = round_half_down(
         min(
             max(Decimal(body.recharge_amount or 0), Decimal("0")),
@@ -507,6 +521,7 @@ async def estimate_price(
         "points_redeemed": points_redeemed,
         "loyalty_discount": f"{loyalty_discount:.2f}",
         "referral_credit": f"{referral_credit:.2f}",
+        "membership_discount": f"{membership_discount:.2f}",
         "total": f"{total:.2f}",
         "recharge_company": body.recharge_company,
         "recharge_phone": body.recharge_phone,
@@ -916,6 +931,19 @@ async def create_order(
     )
     db.add(order)
     await db.flush()
+
+    if not pickup:
+        membership_discount = await membership_service.apply_delivery(
+            db,
+            current_user,
+            order,
+            subtotal,
+            delivery_fee,
+            distance_km,
+            platform_delivery=restaurant.delivery_mode == "platform",
+        )
+        if membership_discount:
+            order.total = max(order.total - membership_discount, 0)
 
     await reserve_for_order(db, restaurant, items_data, order.id)
 

@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-gem"></i> Membresías</h4>
+    <small class="text-muted">Planes de envío y membresías de clientes.</small>
+  </div>
+  <button class="btn btn-sm btn-outline-secondary" onclick="loadMemberships()"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+</div>
+<div id="membershipsError" class="alert alert-danger d-none"></div>
+
+<div class="card p-3 mb-3">
+  <h6 class="mb-2">Crear plan</h6>
+  <div class="row g-2">
+    <div class="col-12 col-md-3"><label class="form-label small mb-1">Nombre</label><input class="form-control form-control-sm" id="mpName" placeholder="Envío Básico"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Precio</label><input type="number" class="form-control form-control-sm" id="mpPrice" min="0" step="0.01"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Envíos gratis</label><input type="number" class="form-control form-control-sm" id="mpFree" min="0" step="1" value="2"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Máx. por día</label><input type="number" class="form-control form-control-sm" id="mpPerDay" min="0" step="1" value="1"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Máx. por envío</label><input type="number" class="form-control form-control-sm" id="mpMaxFee" min="0" step="0.01" value="25"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Descuento %</label><input type="number" class="form-control form-control-sm" id="mpDiscount" min="0" max="100" step="0.01" value="0"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Pedido mínimo</label><input type="number" class="form-control form-control-sm" id="mpMin" min="0" step="0.01" value="150"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Máx. km</label><input type="number" class="form-control form-control-sm" id="mpKm" min="0" step="0.1" value="6"></div>
+    <div class="col-6 col-md-2"><label class="form-label small mb-1">Días</label><input type="number" class="form-control form-control-sm" id="mpDays" min="1" step="1" value="30"></div>
+    <div class="col-12 col-md-6"><label class="form-label small mb-1">Descripción</label><input class="form-control form-control-sm" id="mpDescription"></div>
+    <div class="col-12"><button class="btn btn-primary btn-sm" onclick="createPlan()"><i class="bi bi-plus-circle"></i> Crear plan</button></div>
+  </div>
+</div>
+
+<div class="card p-3 mb-3">
+  <h6 class="mb-2">Planes</h6>
+  <div class="table-responsive"><table class="table table-sm align-middle">
+    <thead class="table-light"><tr><th>Plan</th><th>Precio</th><th>Envíos</th><th>Máx/día</th><th>Cobertura</th><th>Mínimo</th><th>Km</th><th>Activo</th></tr></thead>
+    <tbody id="plansRows"></tbody>
+  </table></div>
+</div>
+
+<div class="card p-3">
+  <h6 class="mb-2">Membresías de clientes</h6>
+  <div class="table-responsive"><table class="table table-sm align-middle">
+    <thead class="table-light"><tr><th>Cliente</th><th>Plan</th><th>Estado</th><th>Comprobante</th><th>Vigencia</th><th>Usados</th><th></th></tr></thead>
+    <tbody id="membershipsRows"></tbody>
+  </table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const mmoney = (v) => '$' + Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const mesc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const mdate = (v) => v ? new Date(v).toLocaleDateString('es-MX') : '—';
+
+  async function loadMemberships() {
+    const error = document.getElementById('membershipsError');
+    try {
+      const [plansData, membershipsData] = await Promise.all([
+        apiRequest('GET', '/admin/membership-plans'),
+        apiRequest('GET', '/admin/memberships'),
+      ]);
+      document.getElementById('plansRows').innerHTML = (plansData.plans || []).map(p => `
+        <tr>
+          <td><strong>${mesc(p.name)}</strong><div class="small text-muted">${mesc(p.description || '')}</div></td>
+          <td>${mmoney(p.price)}</td>
+          <td>${p.free_deliveries}</td>
+          <td>${p.max_per_day}</td>
+          <td>${mmoney(p.max_delivery_fee)}</td>
+          <td>${mmoney(p.min_order_amount)}</td>
+          <td>${p.max_distance_km}</td>
+          <td>${p.is_active ? '<span class="badge bg-success">Sí</span>' : '<span class="badge bg-secondary">No</span>'}</td>
+        </tr>`).join('') || '<tr><td colspan="8" class="text-muted text-center">Sin planes.</td></tr>';
+      document.getElementById('membershipsRows').innerHTML = (membershipsData.memberships || []).map(m => `
+        <tr>
+          <td>${mesc(m.user_name)}<div class="small text-muted">${mesc(m.user_email)}</div></td>
+          <td>${mesc(m.plan_name)}<div class="small text-muted">${mmoney(m.price_paid)}</div></td>
+          <td><span class="badge bg-${m.status === 'active' ? 'success' : (m.status === 'pending_review' ? 'warning text-dark' : 'secondary')}">${mesc(m.status)}</span></td>
+          <td>${mesc(m.receipt_status)}</td>
+          <td class="small">${mdate(m.starts_at)} → ${mdate(m.ends_at)}</td>
+          <td>${m.deliveries_used}</td>
+          <td class="text-end">
+            ${m.status !== 'active' ? `<button class="btn btn-sm btn-success" onclick="activateMembership('${m.id}')">Activar</button>` : ''}
+            ${m.status !== 'rejected' ? `<button class="btn btn-sm btn-outline-danger ms-1" onclick="rejectMembership('${m.id}')">Rechazar</button>` : ''}
+          </td>
+        </tr>`).join('') || '<tr><td colspan="7" class="text-muted text-center">Sin membresías.</td></tr>';
+      error.classList.add('d-none');
+    } catch (e) {
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  async function createPlan() {
+    const body = {
+      name: document.getElementById('mpName').value.trim(),
+      description: document.getElementById('mpDescription').value.trim() || null,
+      price: Number(document.getElementById('mpPrice').value || 0),
+      period_days: Number(document.getElementById('mpDays').value || 30),
+      free_deliveries: Number(document.getElementById('mpFree').value || 0),
+      max_per_day: Number(document.getElementById('mpPerDay').value || 1),
+      max_delivery_fee: Number(document.getElementById('mpMaxFee').value || 25),
+      discount_percent: Number(document.getElementById('mpDiscount').value || 0),
+      min_order_amount: Number(document.getElementById('mpMin').value || 0),
+      max_distance_km: Number(document.getElementById('mpKm').value || 6),
+      is_active: true,
+      sort_order: 0,
+    };
+    if (!body.name || body.price <= 0) { showToast('Nombre y precio válido requeridos', 'warning'); return; }
+    try {
+      await apiRequest('POST', '/admin/membership-plans', body);
+      showToast('Plan creado');
+      loadMemberships();
+    } catch (e) { showToast(e.message, 'danger'); }
+  }
+
+  async function activateMembership(id) {
+    try {
+      await apiRequest('POST', `/admin/memberships/${id}/activate`, {});
+      showToast('Membresía activada');
+      loadMemberships();
+    } catch (e) { showToast(e.message, 'danger'); }
+  }
+
+  async function rejectMembership(id) {
+    if (!confirm('¿Rechazar esta membresía?')) return;
+    try {
+      await apiRequest('POST', `/admin/memberships/${id}/reject`, {});
+      showToast('Membresía rechazada');
+      loadMemberships();
+    } catch (e) { showToast(e.message, 'danger'); }
+  }
+
+  loadMemberships();
+</script>
+{% endblock %}

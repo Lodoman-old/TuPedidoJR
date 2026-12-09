@@ -274,6 +274,7 @@
               <li><a class="dropdown-item" href="/web/admin/payouts"><i class="bi bi-wallet2"></i> Pagos y cobros <span id="pendingPayoutsBadge" class="badge rounded-pill bg-danger d-none">0</span></a></li>
               <li><a class="dropdown-item" href="/web/admin/lodging"><i class="bi bi-building"></i> Reservas de alojamiento</a></li>
               <li><a class="dropdown-item" href="/web/admin/coupons"><i class="bi bi-ticket-perforated"></i> Cupones de plataforma</a></li>
+              <li><a class="dropdown-item" href="/web/admin/memberships"><i class="bi bi-gem"></i> Membresías</a></li>
               <li><a class="dropdown-item" href="/web/admin/incidents"><i class="bi bi-exclamation-triangle"></i> Incidencias</a></li>
               <li><a class="dropdown-item" href="/web/admin/receipts"><i class="bi bi-patch-check"></i> Comprobantes</a></li>
               <li><a class="dropdown-item" href="/web/admin/transfers"><i class="bi bi-arrow-left-right"></i> Transferencias pendientes</a></li>
@@ -929,6 +930,12 @@ async function createPreference(orderId) { return await apiRequest('POST', '/pay
 async function paymentStatus(orderId) { return await apiRequest('GET', `/payments/${orderId}/status`); }
 async function getProfile() { return await apiRequest('GET', '/profile/me'); }
 async function getReferralInfo() { return await apiRequest('GET', '/profile/referrals'); }
+async function listMembershipPlans() { return await apiRequest('GET', '/memberships/plans'); }
+async function getMyMembership() { return await apiRequest('GET', '/memberships/me'); }
+async function getBankDetails() { return await apiRequest('GET', '/payments/bank-details'); }
+async function purchaseMembership(planId, proofUrl) {
+  return await apiRequest('POST', '/memberships/purchase', { plan_id: planId, proof_url: proofUrl });
+}
 async function listAddresses() { return await apiRequest('GET', '/profile/addresses'); }
 async function createAddress(name, address, lat, lng, isDefault, notes) {
   return await apiRequest('POST', '/profile/addresses', { name, address, location: { lat, lng }, is_default: isDefault, notes: notes || null });

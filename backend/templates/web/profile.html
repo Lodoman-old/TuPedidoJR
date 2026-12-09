@@ -107,6 +107,10 @@
       if (!profile.is_guest) {
         try { referralInfo = await getReferralInfo(); } catch (e) { /* ignore */ }
       }
+      let membershipInfo = null;
+      if (!profile.is_guest) {
+        try { membershipInfo = await getMyMembership(); } catch (e) { /* ignore */ }
+      }
       loading.classList.add('d-none');
       let html = `
         <div class="card p-3 mb-3">
@@ -178,6 +182,20 @@
             </div>` : ''}
             <div class="form-text">Quien se registre con tu enlace recibe $10 de crédito, y tú también cuando complete su primer pedido.</div>
           </div>` : ''}
+        </div>` : ''}
+        ${membershipInfo ? `
+        <div class="card p-3 mb-3">
+          <div class="d-flex justify-content-between align-items-center">
+            <h6 class="m-0"><i class="bi bi-gem"></i> Membresía de envíos</h6>
+            <span class="badge ${membershipInfo.status === 'active' ? 'bg-success' : (membershipInfo.status === 'pending_review' ? 'bg-warning text-dark' : 'bg-secondary')}">
+              ${membershipInfo.status === 'active' ? 'Activa' : (membershipInfo.status === 'pending_review' ? 'En revisión' : 'Sin membresía')}
+            </span>
+          </div>
+          ${membershipInfo.status === 'active' ? `
+            <p class="small text-muted mb-1 mt-2">${esc(membershipInfo.plan_name || '')} · ${membershipInfo.deliveries_remaining} de ${membershipInfo.deliveries_total} envíos disponibles.</p>
+            <p class="small text-muted mb-2">Vence: ${membershipInfo.ends_at ? new Date(membershipInfo.ends_at).toLocaleDateString('es-MX') : '—'}</p>` : `
+            <p class="small text-muted mb-2 mt-2">${membershipInfo.status === 'pending_review' ? 'Tu pago está en revisión.' : 'Ahorra en tus envíos con un plan mensual.'}</p>`}
+          <a class="btn btn-sm btn-outline-primary" href="/web/memberships">${membershipInfo.status === 'active' ? 'Ver mi membresía' : 'Ver planes'}</a>
         </div>` : ''}
         <div class="card p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">

@@ -145,6 +145,19 @@ async def _names(db: AsyncSession, orders: list[Order]) -> tuple[dict, dict]:
     return restaurants, users
 
 
+async def _businesses(
+    db: AsyncSession, restaurant_ids: list | None
+) -> dict:
+    stmt = select(Restaurant.id, Restaurant.name, Restaurant.business_type)
+    if restaurant_ids:
+        stmt = stmt.where(Restaurant.id.in_(restaurant_ids))
+    rows = (await db.execute(stmt.order_by(Restaurant.name))).all()
+    return {
+        str(row[0]): {"name": row[1], "business_type": row[2] or "restaurant"}
+        for row in rows
+    }
+
+
 def _summary(orders: list[Order]) -> dict:
     totals = {
         "orders_total": 0,
@@ -186,7 +199,11 @@ def _summary(orders: list[Order]) -> dict:
             totals["cash_collected"] += _money(order.total)
 
     totals["platform_revenue"] = totals["commissions"] + totals["flat_fees"]
-    totals["net_restaurant"] = totals["gross_subtotal"] - totals["commissions"]
+    totals["net_restaurant"] = (
+        totals["gross_subtotal"]
+        - totals["commissions"]
+        - totals["discounts"]
+    )
     totals["average_ticket"] = (
         (totals["gross_subtotal"] / totals["orders_delivered"]).quantize(Decimal("0.01"))
         if totals["orders_delivered"]
@@ -216,17 +233,35 @@ async def report_summary(
     tz = await get_timezone(db)
     orders = await _load_orders(db, start, end, restaurant_ids)
     restaurants, _users = await _names(db, orders)
+    businesses = await _businesses(db, restaurant_ids)
     totals = _summary(orders)
 
     daily: dict[str, dict] = {}
-    by_restaurant: dict[str, dict] = {}
+    by_restaurant: dict[str, dict] = {
+        rid: {
+            "restaurant_id": rid,
+            "restaurant_name": info["name"],
+            "business_type": info["business_type"],
+            "orders": 0,
+            "subtotal": Decimal("0.00"),
+            "commissions": Decimal("0.00"),
+            "flat_fees": Decimal("0.00"),
+            "discounts": Decimal("0.00"),
+            "delivery_earnings": Decimal("0.00"),
+            "total": Decimal("0.00"),
+            "order_items": [],
+        }
+        for rid, info in businesses.items()
+    }
     for order in orders:
         placed = order.placed_at.astimezone(tz) if order.placed_at.tzinfo else order.placed_at
         day_key = placed.date().isoformat()
         day = daily.setdefault(day_key, {
             "date": day_key, "orders": 0, "delivered": 0, "cancelled": 0, "pending": 0,
             "subtotal": Decimal("0.00"), "commissions": Decimal("0.00"),
-            "flat_fees": Decimal("0.00"), "total": Decimal("0.00"),
+            "flat_fees": Decimal("0.00"), "discounts": Decimal("0.00"),
+            "delivery_earnings": Decimal("0.00"),
+            "total": Decimal("0.00"),
         })
         day["orders"] += 1
         if order.status == "delivered":
@@ -239,16 +274,22 @@ async def report_summary(
             day["subtotal"] += _money(order.subtotal)
             day["commissions"] += _money(order.platform_commission)
             day["flat_fees"] += _money(order.flat_usage_fee)
+            day["discounts"] += _money(order.discount_amount)
+            day["delivery_earnings"] += _money(order.delivery_earnings)
             day["total"] += _money(order.total)
 
         rid = str(order.restaurant_id)
+        info = businesses.get(rid, {})
         bucket = by_restaurant.setdefault(rid, {
             "restaurant_id": rid,
-            "restaurant_name": restaurants.get(rid, "—"),
+            "restaurant_name": info.get("name") or restaurants.get(rid, "—"),
+            "business_type": info.get("business_type") or "restaurant",
             "orders": 0,
             "subtotal": Decimal("0.00"),
             "commissions": Decimal("0.00"),
             "flat_fees": Decimal("0.00"),
+            "discounts": Decimal("0.00"),
+            "delivery_earnings": Decimal("0.00"),
             "total": Decimal("0.00"),
             "order_items": [],
         })
@@ -257,6 +298,8 @@ async def report_summary(
             bucket["subtotal"] += _money(order.subtotal)
             bucket["commissions"] += _money(order.platform_commission)
             bucket["flat_fees"] += _money(order.flat_usage_fee)
+            bucket["discounts"] += _money(order.discount_amount)
+            bucket["delivery_earnings"] += _money(order.delivery_earnings)
             bucket["total"] += _money(order.total)
             bucket["order_items"].append({
                 "id": str(order.id),
@@ -265,6 +308,8 @@ async def report_summary(
                 "subtotal": _money(order.subtotal),
                 "commission": _money(order.platform_commission),
                 "flat_fee": _money(order.flat_usage_fee),
+                "discount": _money(order.discount_amount),
+                "delivery_earnings": _money(order.delivery_earnings),
                 "total": _money(order.total),
                 "payment_method": order.payment_method,
                 "delivery_mode": order.delivery_mode,
@@ -410,7 +455,7 @@ async def export_orders_csv(
     return _csv_response(
         rows,
         [
-            "Folio", "Fecha", "Restaurante", "Cliente", "Estado", "Método de pago",
+            "Folio", "Fecha", "Negocio", "Cliente", "Estado", "Método de pago",
             "Estado del pago", "Subtotal", "Envío", "Cuota fija", "Comisión",
             "Descuento", "Propina", "Total", "Ganancia repartidor", "Distancia km",
             "Motivo de cancelación", "Reembolso", "Estado del reembolso",
@@ -469,7 +514,7 @@ async def export_payouts_csv(
     return _csv_response(
         rows,
         [
-            "Folio", "Solicitada", "Restaurante", "Periodo inicio", "Periodo fin",
+            "Folio", "Solicitada", "Negocio", "Periodo inicio", "Periodo fin",
             "Pedidos", "Subtotal", "Comisión", "Cuotas", "Liquidación neta",
             "Estado", "Pagada",
         ],

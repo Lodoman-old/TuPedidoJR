@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Membresía de envíos | TuPedidoJR{% endblock %}
+{% block content %}
+<div class="container py-3">
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+      <h4 class="mb-0"><i class="bi bi-gem"></i> Membresía de envíos</h4>
+      <small class="text-muted">Ahorra en tus envíos y recibe beneficios cada mes.</small>
+    </div>
+    <a class="btn btn-sm btn-outline-secondary" href="/web/profile">Mi perfil</a>
+  </div>
+
+  <div id="membershipStatus" class="mb-3"></div>
+  <div id="membershipError" class="alert alert-danger d-none"></div>
+  <div id="membershipLoading" class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+  <div id="membershipPlans" class="row g-3 d-none"></div>
+
+  <div class="alert alert-light border small mt-3 mb-0">
+    <strong>Cómo se paga:</strong> elige tu plan, transfiere el monto exacto y sube tu comprobante.
+    El sistema intenta validarlo con <strong>apiCEP/Banxico</strong>. Si no lo confirma, queda en revisión
+    y un administrador lo aprueba manualmente. La membresía se activa al confirmarse el pago.
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const MEMBERSHIP_MONEY = (value) => '$' + Number(value || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const MEMBERSHIP_ESC = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function membershipStatusCard(data) {
+    if (!data || data.status === 'none') {
+      return `<div class="card p-3"><strong>No tienes membresía activa.</strong><div class="small text-muted mt-1">Elige un plan para empezar a ahorrar en envíos.</div></div>`;
+    }
+    if (data.status === 'active') {
+      return `<div class="card p-3 border-success">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div><strong><i class="bi bi-gem"></i> ${MEMBERSHIP_ESC(data.plan_name)}</strong><div class="small text-muted">Activa hasta ${data.ends_at ? new Date(data.ends_at).toLocaleDateString('es-MX') : '—'}</div></div>
+          <span class="badge bg-success">${data.deliveries_remaining} de ${data.deliveries_total} envíos disponibles</span>
+        </div>
+        <div class="small text-muted mt-2">Envíos usados: ${data.deliveries_used}. ${data.can_use_today ? 'Puedes usar uno hoy.' : 'Hoy ya usaste un envío.'}</div>
+      </div>`;
+    }
+    return `<div class="card p-3 border-warning">
+      <strong><i class="bi bi-hourglass-split"></i> Membresía en revisión</strong>
+      <div class="small text-muted mt-1">Recibimos tu comprobante. Te avisaremos cuando el pago quede confirmado.</div>
+    </div>`;
+  }
+
+  function membershipPlanCard(plan) {
+    return `<div class="col-12 col-md-4">
+      <div class="card h-100 p-3">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <h5 class="h6 mb-0">${MEMBERSHIP_ESC(plan.name)}</h5>
+          <span class="badge bg-primary">${MEMBERSHIP_MONEY(plan.price)}/mes</span>
+        </div>
+        <p class="small text-muted mt-2 mb-2">${MEMBERSHIP_ESC(plan.description || '')}</p>
+        <ul class="small text-muted mb-3">
+          <li><strong>${plan.free_deliveries}</strong> envíos gratis al mes</li>
+          <li>Máximo ${plan.max_per_day} por día</li>
+          <li>Pedido mínimo ${MEMBERSHIP_MONEY(plan.min_order_amount)}</li>
+          <li>Cobertura hasta ${plan.max_distance_km} km</li>
+          <li>Envío cubierto hasta ${MEMBERSHIP_MONEY(plan.max_delivery_fee)}</li>
+          ${Number(plan.discount_percent) > 0 ? `<li>${plan.discount_percent}% de descuento adicional</li>` : ''}
+        </ul>
+        <button class="btn btn-primary mt-auto" onclick="openMembershipPurchase('${plan.id}', '${MEMBERSHIP_ESC(plan.name)}', '${plan.price}')">
+          <i class="bi bi-gem"></i> Contratar
+        </button>
+      </div>
+    </div>`;
+  }
+
+  async function loadMembershipPage() {
+    const loading = document.getElementById('membershipLoading');
+    const box = document.getElementById('membershipPlans');
+    const statusBox = document.getElementById('membershipStatus');
+    const error = document.getElementById('membershipError');
+    if (!sessionStorage.getItem('token')) {
+      loading.classList.add('d-none');
+      box.classList.remove('d-none');
+      box.innerHTML = `<div class="col-12"><div class="card p-4 text-center">
+        <p class="mb-2">Inicia sesión para contratar una membresía.</p>
+        <a class="btn btn-primary" href="/web/login?next=%2Fweb%2Fmemberships">Iniciar sesión</a>
+      </div></div>`;
+      return;
+    }
+    try {
+      const [plansData, my] = await Promise.all([
+        listMembershipPlans(),
+        getMyMembership().catch(() => null),
+      ]);
+      if (my) statusBox.innerHTML = membershipStatusCard(my);
+      const plans = plansData.plans || [];
+      box.innerHTML = plans.length
+        ? plans.map(membershipPlanCard).join('')
+        : '<div class="col-12 text-muted">Todavía no hay planes disponibles.</div>';
+      loading.classList.add('d-none');
+      box.classList.remove('d-none');
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  function openMembershipPurchase(planId, planName, price) {
+    const el = document.createElement('div');
+    el.className = 'modal fade';
+    el.innerHTML = `
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">Contratar ${MEMBERSHIP_ESC(planName)}</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="alert alert-light border small">
+              Transfiere <strong>${MEMBERSHIP_MONEY(price)}</strong> a la cuenta de TuPedidoJR y sube tu comprobante.
+              La validación es automática con apiCEP; si no confirma, queda en revisión manual.
+            </div>
+            <div class="mb-3" id="membershipBankBox"></div>
+            <label class="form-label small mb-1">Comprobante de transferencia</label>
+            <input type="file" class="form-control" id="membershipProof" accept="image/*,application/pdf">
+            <div class="form-text">Formatos: imagen o PDF.</div>
+            <div id="membershipPurchaseMsg" class="small mt-2"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="membershipPayBtn">Enviar comprobante</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    const modal = new bootstrap.Modal(el);
+    modal.show();
+    getBankDetails().then((banks) => {
+      const box = el.querySelector('#membershipBankBox');
+      const accounts = banks.accounts && banks.accounts.length ? banks.accounts : [banks];
+      box.innerHTML = `<div class="small text-muted mb-1">Datos para transferir</div>` +
+        accounts.filter(a => a.clabe).map(a => `<div class="border rounded p-2 small mb-1">
+          <strong>${MEMBERSHIP_ESC(a.bank_name || banks.bank_name || 'Banco')}</strong> · ${MEMBERSHIP_ESC(a.account_holder || banks.account_holder || '')}<br>
+          CLABE: <code>${MEMBERSHIP_ESC(a.clabe)}</code>
+        </div>`).join('');
+    }).catch(() => {});
+    el.querySelector('#membershipPayBtn').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      const file = el.querySelector('#membershipProof').files?.[0];
+      const msg = el.querySelector('#membershipPurchaseMsg');
+      if (!file) { showToast('Selecciona tu comprobante', 'warning'); return; }
+      button.disabled = true;
+      button.textContent = 'Validando...';
+      try {
+        const uploaded = await uploadDocument(file);
+        const result = await purchaseMembership(planId, uploaded.url || uploaded.path);
+        modal.hide();
+        showToast(result.status === 'active' ? 'Membresía activada' : 'Comprobante recibido. Quedó en revisión.');
+        loadMembershipPage();
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = 'small mt-2 text-danger';
+        button.disabled = false;
+        button.textContent = 'Enviar comprobante';
+      }
+    });
+    el.addEventListener('hidden.bs.modal', () => el.remove());
+  }
+
+  loadMembershipPage();
+</script>
+{% endblock %}

@@ -512,6 +512,7 @@ async def payout_reconciliation(
         "courier_earnings": Decimal("0"), "cash_orders": 0, "transfer_orders": 0,
         "loyalty_discount": Decimal("0"),
         "referral_credit": Decimal("0"),
+        "membership_discount": Decimal("0"),
     }
 
     for order, restaurant_name in orders:
@@ -533,6 +534,7 @@ async def payout_reconciliation(
             "restaurant_owes": Decimal("0"), "courier_earnings": Decimal("0"),
             "loyalty_discount": Decimal("0"), "order_items": [],
             "referral_credit": Decimal("0"),
+            "membership_discount": Decimal("0"),
         })
         row["order_items"].append({
             "id": str(order.id),
@@ -549,6 +551,7 @@ async def payout_reconciliation(
             "delivery_mode": order.delivery_mode,
             "fulfillment_type": order.fulfillment_type,
             "referral_credit": _money(order.referral_credit_amount or 0),
+            "membership_discount": _money(order.membership_discount or 0),
         })
         row["orders"] += 1
         row["subtotal"] += subtotal
@@ -561,6 +564,7 @@ async def payout_reconciliation(
         row["courier_earnings"] += earnings
         row["loyalty_discount"] += Decimal(order.loyalty_discount or 0)
         row["referral_credit"] += Decimal(order.referral_credit_amount or 0)
+        row["membership_discount"] += Decimal(order.membership_discount or 0)
 
         totals["orders"] += 1
         totals["subtotal"] += subtotal
@@ -573,6 +577,7 @@ async def payout_reconciliation(
         totals["courier_earnings"] += earnings
         totals["loyalty_discount"] += Decimal(order.loyalty_discount or 0)
         totals["referral_credit"] += Decimal(order.referral_credit_amount or 0)
+        totals["membership_discount"] += Decimal(order.membership_discount or 0)
         if order.payment_method == "cash":
             totals["cash_orders"] += 1
         elif order.payment_method == "transfer":

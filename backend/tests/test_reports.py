@@ -7,7 +7,9 @@ import pytest
 
 from app.core.security import decode_access_token
 from app.models.order import Order
+from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
+from app.models.shipment import Shipment
 from app.models.user import User
 
 
@@ -78,6 +80,59 @@ async def test_report_includes_all_business_types(
         membership_discount=Decimal("0.00"),
     )
     db_session.add(order)
+    shipment = Shipment(
+        store_id=store.id,
+        created_by_id=admin_id,
+        status="delivered",
+        recipient_name="Cliente Envío",
+        recipient_phone="5550000000",
+        delivery_address="Calle 3",
+        delivery_location="SRID=4326;POINT(-99.14 19.44)",
+        package_description="Paquete de prueba",
+        declared_value=Decimal("0.00"),
+        collect_amount=Decimal("0.00"),
+        amount_to_collect=Decimal("30.00"),
+        shipping_paid_by="recipient",
+        delivery_fee=Decimal("30.00"),
+        platform_fee=Decimal("15.00"),
+        store_charge=Decimal("15.00"),
+        store_credit=Decimal("0.00"),
+        courier_earnings=Decimal("30.00"),
+        payment_status="pending",
+        cod_status="pending",
+        external_reference="REP-1",
+    )
+    db_session.add(shipment)
+    booking = RentalBooking(
+        restaurant_id=restaurant.id,
+        client_user_id=admin_id,
+        client_name="Huésped Reporte",
+        start_at=datetime.now(timezone.utc) - timedelta(days=2),
+        end_at=datetime.now(timezone.utc),
+        booking_kind="lodging",
+        status="checked_out",
+        payment_method="cash",
+        payment_status="paid",
+        payment_mode="cash",
+        adults=2,
+        children=0,
+        business_fee=Decimal("5.00"),
+        platform_fee=Decimal("15.00"),
+        business_credit=Decimal("500.00"),
+        business_debt=Decimal("0.00"),
+    )
+    booking.items.append(
+        RentalBookingItem(
+            name="Habitación",
+            quantity=1,
+            unit_price=Decimal("500.00"),
+            duration_min=2880,
+            start_at=datetime.now(timezone.utc) - timedelta(days=2),
+            end_at=datetime.now(timezone.utc),
+            subtotal=Decimal("500.00"),
+        )
+    )
+    db_session.add(booking)
     await db_session.commit()
 
     resp = await client.get(
@@ -100,6 +155,13 @@ async def test_report_includes_all_business_types(
     assert day["delivery_earnings"] == "25.00"
     assert day["total"] == "130.00"
     assert data["totals"]["net_restaurant"] == "95.00"
+    assert data["shipment_totals"]["count"] == 1
+    assert data["shipment_totals"]["courier_earnings"] == "30.00"
+    assert data["shipment_totals"]["store_charge"] == "15.00"
+    assert data["lodging_totals"]["count"] == 1
+    assert data["lodging_totals"]["subtotal"] == "500.00"
+    assert data["lodging_totals"]["business_fee"] == "5.00"
+    assert data["lodging_totals"]["business_credit"] == "500.00"
 
     csv_resp = await client.get(
         "/api/v1/reports/orders.csv",

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
@@ -20,8 +21,10 @@ from app.services.restaurant_access import FINANCE_ROLES, have_role, my_restaura
 from app.models.delivery_payout import DeliveryPayout
 from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
+from app.models.rental_booking import RentalBooking
 from app.models.restaurant import Restaurant
 from app.models.restaurant_payout import RestaurantPayout
+from app.models.shipment import Shipment
 from app.models.user import User
 from app.services.schedule_service import get_timezone, local_today
 
@@ -159,6 +162,172 @@ async def _businesses(
     }
 
 
+async def _other_income(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    restaurant_ids: list | None,
+    businesses: dict,
+) -> dict:
+    shipment_stmt = select(Shipment).where(
+        Shipment.status.in_(("delivered", "failed")),
+        Shipment.created_at >= start,
+        Shipment.created_at < end,
+    )
+    if restaurant_ids:
+        shipment_stmt = shipment_stmt.where(Shipment.store_id.in_(restaurant_ids))
+    shipments = list((await db.execute(shipment_stmt)).scalars().all())
+
+    lodging_stmt = (
+        select(RentalBooking)
+        .where(
+            RentalBooking.booking_kind == "lodging",
+            RentalBooking.status == "checked_out",
+            RentalBooking.end_at >= start,
+            RentalBooking.end_at < end,
+        )
+        .options(
+            selectinload(RentalBooking.items),
+            selectinload(RentalBooking.extras),
+        )
+    )
+    if restaurant_ids:
+        lodging_stmt = lodging_stmt.where(
+            RentalBooking.restaurant_id.in_(restaurant_ids)
+        )
+    lodgings = list((await db.execute(lodging_stmt)).scalars().all())
+
+    shipment_rows: dict[str, dict] = {
+        rid: {
+            "restaurant_id": rid,
+            "restaurant_name": info["name"],
+            "business_type": info["business_type"],
+            "count": 0,
+            "store_charge": Decimal("0.00"),
+            "store_credit": Decimal("0.00"),
+            "delivery_fee": Decimal("0.00"),
+            "courier_earnings": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "amount_to_collect": Decimal("0.00"),
+        }
+        for rid, info in businesses.items()
+    }
+    shipment_totals = {
+        "count": 0,
+        "store_charge": Decimal("0.00"),
+        "store_credit": Decimal("0.00"),
+        "delivery_fee": Decimal("0.00"),
+        "courier_earnings": Decimal("0.00"),
+        "platform_fee": Decimal("0.00"),
+        "amount_to_collect": Decimal("0.00"),
+    }
+    for shipment in shipments:
+        rid = str(shipment.store_id)
+        info = businesses.get(rid, {})
+        row = shipment_rows.setdefault(rid, {
+            "restaurant_id": rid,
+            "restaurant_name": info.get("name", "—"),
+            "business_type": info.get("business_type", "store"),
+            "count": 0,
+            "store_charge": Decimal("0.00"),
+            "store_credit": Decimal("0.00"),
+            "delivery_fee": Decimal("0.00"),
+            "courier_earnings": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "amount_to_collect": Decimal("0.00"),
+        })
+        values = {
+            "store_charge": _money(shipment.store_charge),
+            "store_credit": _money(shipment.store_credit),
+            "delivery_fee": _money(shipment.delivery_fee),
+            "courier_earnings": _money(shipment.courier_earnings),
+            "platform_fee": _money(shipment.platform_fee),
+            "amount_to_collect": _money(shipment.amount_to_collect),
+        }
+        row["count"] += 1
+        shipment_totals["count"] += 1
+        for key, value in values.items():
+            row[key] += value
+            shipment_totals[key] += value
+
+    lodging_rows: dict[str, dict] = {
+        rid: {
+            "restaurant_id": rid,
+            "restaurant_name": info["name"],
+            "business_type": info["business_type"],
+            "count": 0,
+            "subtotal": Decimal("0.00"),
+            "business_fee": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "business_credit": Decimal("0.00"),
+            "business_debt": Decimal("0.00"),
+        }
+        for rid, info in businesses.items()
+    }
+    lodging_totals = {
+        "count": 0,
+        "subtotal": Decimal("0.00"),
+        "business_fee": Decimal("0.00"),
+        "platform_fee": Decimal("0.00"),
+        "business_credit": Decimal("0.00"),
+        "business_debt": Decimal("0.00"),
+    }
+    for booking in lodgings:
+        rid = str(booking.restaurant_id)
+        info = businesses.get(rid, {})
+        row = lodging_rows.setdefault(rid, {
+            "restaurant_id": rid,
+            "restaurant_name": info.get("name", "—"),
+            "business_type": info.get("business_type", "lodging"),
+            "count": 0,
+            "subtotal": Decimal("0.00"),
+            "business_fee": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "business_credit": Decimal("0.00"),
+            "business_debt": Decimal("0.00"),
+        })
+        subtotal = sum(
+            (_money(item.subtotal) for item in booking.items), Decimal("0.00")
+        ) + sum(
+            (_money(extra.subtotal) for extra in booking.extras), Decimal("0.00")
+        )
+        values = {
+            "subtotal": subtotal,
+            "business_fee": _money(booking.business_fee),
+            "platform_fee": _money(booking.platform_fee),
+            "business_credit": _money(booking.business_credit),
+            "business_debt": _money(booking.business_debt),
+        }
+        row["count"] += 1
+        lodging_totals["count"] += 1
+        for key, value in values.items():
+            row[key] += value
+            lodging_totals[key] += value
+
+    def _rows(rows, sort_key):
+        result = [
+            {key: _serialize(value) for key, value in row.items()}
+            for row in rows.values()
+            if row["count"] > 0
+        ]
+        return sorted(
+            result,
+            key=lambda item: float(item.get(sort_key, 0)),
+            reverse=True,
+        )
+
+    return {
+        "shipments": _rows(shipment_rows, "store_charge"),
+        "shipment_totals": {
+            key: _serialize(value) for key, value in shipment_totals.items()
+        },
+        "lodging": _rows(lodging_rows, "subtotal"),
+        "lodging_totals": {
+            key: _serialize(value) for key, value in lodging_totals.items()
+        },
+    }
+
+
 async def _courier_names(db: AsyncSession, orders: list[Order]) -> dict:
     ids = {o.delivery_person_id for o in orders if o.delivery_person_id}
     if not ids:
@@ -250,6 +419,9 @@ async def report_summary(
     restaurants, _users = await _names(db, orders)
     businesses = await _businesses(db, restaurant_ids)
     courier_names = await _courier_names(db, orders)
+    other_income = await _other_income(
+        db, start, end, restaurant_ids, businesses
+    )
     totals = _summary(orders)
 
     daily: dict[str, dict] = {}
@@ -339,6 +511,7 @@ async def report_summary(
                 "courier_name": courier_names.get(str(order.delivery_person_id))
                 if order.delivery_person_id
                 else None,
+                "admin_delivery": bool(order.admin_delivery),
                 "payment_method": order.payment_method,
                 "delivery_mode": order.delivery_mode,
                 "fulfillment_type": order.fulfillment_type,
@@ -415,6 +588,10 @@ async def report_summary(
             for row in sorted(by_restaurant.values(), key=lambda r: r["subtotal"], reverse=True)
         ],
         "top_couriers": top_couriers,
+        "shipments": other_income["shipments"],
+        "shipment_totals": other_income["shipment_totals"],
+        "lodging": other_income["lodging"],
+        "lodging_totals": other_income["lodging_totals"],
         "restaurant_payouts": _payout_totals(restaurant_payouts, "net_payout"),
         "delivery_payouts": _payout_totals(delivery_payouts, "total_earnings"),
     }

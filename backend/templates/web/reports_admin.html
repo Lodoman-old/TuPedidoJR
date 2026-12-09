@@ -109,13 +109,15 @@
     const owes = parseFloat(o.restaurant_owes_platform || 0);
     const recharge = parseFloat(o.recharge_total || 0);
     const isCash = o.payment_method === 'cash';
-    const isPlatform = o.delivery_mode === 'platform' && o.fulfillment_type !== 'pickup';
+    const adminDelivery = Boolean(o.admin_delivery);
+    const isPlatform = o.delivery_mode === 'platform' && o.fulfillment_type !== 'pickup' && !adminDelivery;
     const isOwn = o.delivery_mode === 'own';
     const businessNet = subtotal - commission - discount + (isOwn ? delivery + tip : 0);
     const platformFee = commission + flat;
     const courierDebt = isCash && isPlatform ? Math.max(paid - courierEarn, 0) : 0;
-    const businessCash = isCash && !isPlatform ? Math.max(paid - recharge, 0) : 0;
-    const businessDebt = isCash && !isPlatform ? owes : 0;
+    const businessCash = isCash && !isPlatform && !adminDelivery ? Math.max(paid - recharge, 0) : 0;
+    const businessDebt = isCash && !isPlatform && !adminDelivery ? owes : 0;
+    const adminKeeps = adminDelivery ? Math.max(paid - businessNet, 0) : 0;
     const el = document.createElement('div');
     el.className = 'modal fade';
     el.innerHTML = `
@@ -140,23 +142,25 @@
                   ${discount > 0 ? `<div class="small">Descuento: <strong>-${money(discount)}</strong></div>` : ''}
                   ${isOwn ? `<div class="small">Envío propio + propina: <strong>${money(delivery + tip)}</strong></div>` : ''}
                   <div class="small mt-1">Neto del negocio: <strong>${money(businessNet)}</strong></div>
-                  ${isCash && !isPlatform ? `<div class="small mt-1 text-muted">Cobró en efectivo: ${money(businessCash)}<br>Debe a plataforma: <strong class="text-danger">${money(businessDebt)}</strong><br>Se queda: <strong>${money(businessCash - businessDebt)}</strong></div>` : ''}
+                  ${isCash && !isPlatform && !adminDelivery ? `<div class="small mt-1 text-muted">Cobró en efectivo: ${money(businessCash)}<br>Debe a plataforma: <strong class="text-danger">${money(businessDebt)}</strong><br>Se queda: <strong>${money(businessCash - businessDebt)}</strong></div>` : ''}
                 </div>
               </div>
               <div class="col-12 col-md-4">
                 <div class="border rounded p-2 h-100">
                   <div class="small text-muted">Repartidor</div>
+                  ${adminDelivery ? `<div class="small mt-1 text-muted">Sin repartidor asignado. La entrega la hizo administración, por eso no hay ganancia de reparto.</div>` : `
                   <div class="small">Ganancia por entrega: <strong>${money(courierEarn)}</strong></div>
-                  ${isCash && isPlatform ? `<div class="small mt-1 text-muted">Cobró al cliente: ${money(paid)}<br>Debe entregar a plataforma: <strong class="text-danger">${money(courierDebt)}</strong></div>` : `<div class="small mt-1 text-muted">La plataforma le paga su ganancia.</div>`}
+                  ${isCash && isPlatform ? `<div class="small mt-1 text-muted">Cobró al cliente: ${money(paid)}<br>Debe entregar a plataforma: <strong class="text-danger">${money(courierDebt)}</strong></div>` : `<div class="small mt-1 text-muted">La plataforma le paga su ganancia.</div>`}`}
                 </div>
               </div>
               <div class="col-12 col-md-4">
                 <div class="border rounded p-2 h-100">
                   <div class="small text-muted">Plataforma</div>
                   <div class="small">Comisión + cuota cliente: <strong>${money(platformFee)}</strong></div>
-                  ${isCash && !isPlatform ? `<div class="small mt-1 text-muted">Recibe del negocio: <strong>${money(businessDebt)}</strong></div>` : ''}
-                  ${isCash && isPlatform ? `<div class="small mt-1 text-muted">Recibe del repartidor: <strong>${money(courierDebt)}</strong></div>` : ''}
-                  ${!isCash ? `<div class="small mt-1 text-muted">Cobra al cliente y paga al negocio y al repartidor.</div>` : ''}
+                  ${adminDelivery ? `<div class="small mt-1 text-muted">Entrega administrativa: cobró ${money(paid)}, paga al negocio ${money(businessNet)} y se queda <strong>${money(adminKeeps)}</strong> (incluye envío y cuotas).</div>` : ''}
+                  ${!adminDelivery && isCash && !isPlatform ? `<div class="small mt-1 text-muted">Recibe del negocio: <strong>${money(businessDebt)}</strong></div>` : ''}
+                  ${!adminDelivery && isCash && isPlatform ? `<div class="small mt-1 text-muted">Recibe del repartidor: <strong>${money(courierDebt)}</strong></div>` : ''}
+                  ${!adminDelivery && !isCash ? `<div class="small mt-1 text-muted">Cobra al cliente y paga al negocio y al repartidor.</div>` : ''}
                   ${discount > 0 ? `<div class="small mt-1 text-muted">El descuento lo absorbe el negocio.</div>` : ''}
                 </div>
               </div>
@@ -184,6 +188,7 @@
   }
 
   function deliveryLabel(order) {
+    if (order.admin_delivery) return 'Entrega administrativa';
     if (order.fulfillment_type === 'pickup' || order.delivery_mode === 'pickup') return 'Recoger en negocio';
     if (order.delivery_mode === 'own') return 'Reparto del negocio';
     return 'Repartidor TuPedidoJR';
@@ -306,6 +311,66 @@
           </tr>`).join('')}</tbody>
         </table></div>
         <p class="small text-muted mt-2 mb-0">Los negocios sin pedidos aparecen en cero para que veas todo el catálogo, no solo los que vendieron.</p>
+      </div>`;
+    }
+
+    if ((data.shipments || []).length || Number(data.shipment_totals?.count || 0) > 0) {
+      const st = data.shipment_totals || {};
+      html += `<div class="card p-3 mb-3">
+        <h6>Envíos de negocio</h6>
+        <p class="small text-muted mb-2">Envíos de tienda o motomandados. El repartidor gana el envío; la plataforma cobra su comisión al negocio.</p>
+        <div class="row g-2 small mb-2">
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Envíos</span><strong>${st.count || 0}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cobro contra entrega</span><strong>${money(st.amount_to_collect)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Comisión plataforma</span><strong>${money(st.platform_fee)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Ganancia repartidor</span><strong>${money(st.courier_earnings)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cargo al negocio</span><strong class="text-danger">${money(st.store_charge)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Crédito al negocio</span><strong class="text-success">${money(st.store_credit)}</strong></div></div>
+        </div>
+        <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:1000px">
+          <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Envíos</th><th class="text-end">Cobro contra entrega</th><th class="text-end">Comisión plataforma</th><th class="text-end">Ganancia repartidor</th><th class="text-end">Cargo al negocio</th><th class="text-end">Crédito al negocio</th><th></th></tr></thead>
+          <tbody>${(data.shipments || []).map(r => `<tr>
+            <td>${esc(r.restaurant_name)}</td>
+            <td><span class="badge bg-light text-dark border">${esc(BUSINESS_TYPE_LABELS[r.business_type] || r.business_type || 'Negocio')}</span></td>
+            <td class="text-end">${r.count}</td>
+            <td class="text-end">${money(r.amount_to_collect)}</td>
+            <td class="text-end">${money(r.platform_fee)}</td>
+            <td class="text-end">${money(r.courier_earnings)}</td>
+            <td class="text-end text-danger">${money(r.store_charge)}</td>
+            <td class="text-end text-success">${money(r.store_credit)}</td>
+            <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/web/restaurants/${r.restaurant_id}/earnings">Ganancias</a></td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
+    }
+
+    if ((data.lodging || []).length || Number(data.lodging_totals?.count || 0) > 0) {
+      const lt = data.lodging_totals || {};
+      html += `<div class="card p-3 mb-3">
+        <h6>Alojamiento</h6>
+        <p class="small text-muted mb-2">Reservas finalizadas. La cuota al negocio y al cliente se descuentan según la liquidación de alojamiento.</p>
+        <div class="row g-2 small mb-2">
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Reservas</span><strong>${lt.count || 0}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Ventas</span><strong>${money(lt.subtotal)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cuota negocio</span><strong class="text-danger">${money(lt.business_fee)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cuota cliente</span><strong>${money(parseFloat(lt.platform_fee || 0) - parseFloat(lt.business_fee || 0))}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Crédito al negocio</span><strong class="text-success">${money(lt.business_credit)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Adeudo del negocio</span><strong class="text-danger">${money(lt.business_debt)}</strong></div></div>
+        </div>
+        <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:1000px">
+          <thead><tr><th>Alojamiento</th><th>Tipo</th><th class="text-end">Reservas</th><th class="text-end">Ventas</th><th class="text-end">Cuota negocio</th><th class="text-end">Cuota cliente</th><th class="text-end">Crédito al negocio</th><th class="text-end">Adeudo del negocio</th><th></th></tr></thead>
+          <tbody>${(data.lodging || []).map(r => `<tr>
+            <td>${esc(r.restaurant_name)}</td>
+            <td><span class="badge bg-light text-dark border">${esc(BUSINESS_TYPE_LABELS[r.business_type] || r.business_type || 'Alojamiento')}</span></td>
+            <td class="text-end">${r.count}</td>
+            <td class="text-end">${money(r.subtotal)}</td>
+            <td class="text-end text-danger">${money(r.business_fee)}</td>
+            <td class="text-end">${money(parseFloat(r.platform_fee || 0) - parseFloat(r.business_fee || 0))}</td>
+            <td class="text-end text-success">${money(r.business_credit)}</td>
+            <td class="text-end text-danger">${money(r.business_debt)}</td>
+            <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/web/restaurants/${r.restaurant_id}/earnings">Ganancias</a></td>
+          </tr>`).join('')}</tbody>
+        </table></div>
       </div>`;
     }
 

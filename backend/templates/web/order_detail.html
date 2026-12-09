@@ -190,6 +190,23 @@
     return `<div class="card p-3 mb-3"><h6>Seguimiento</h6>${eta}${steps}</div>`;
   }
 
+  function renderChatCard(o) {
+    return `<div class="card p-3 mb-3">
+      <h6 class="mb-1"><i class="bi bi-chat-dots"></i> Chat del pedido</h6>
+      <p class="small text-muted mb-2">Habla con el negocio o con el repartidor sin compartir tu teléfono.</p>
+      <div class="d-flex gap-2 flex-wrap">
+        <button type="button" class="btn btn-sm btn-outline-dark" onclick="openOrderChat('${o.id}', 'business', 'Chat con el negocio')">
+          <i class="bi bi-shop"></i> Chat con el negocio
+        </button>
+        ${o.delivery_person_id
+          ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="openOrderChat('${o.id}', 'courier', 'Chat con el repartidor')">
+               <i class="bi bi-bicycle"></i> Chat con el repartidor
+             </button>`
+          : '<span class="small text-muted align-self-center">El chat con el repartidor se habilita cuando acepta tu pedido.</span>'}
+      </div>
+    </div>`;
+  }
+
   function renderOrder(o, t) {
     const statusLabel = o.fulfillment_type === 'pickup' && o.status === 'delivered'
       ? 'Recogido'
@@ -203,6 +220,7 @@
         <span class="status-pill ${statusColor}">${statusLabel}</span>
       </div>
       ${renderTimeline(t)}
+      ${renderChatCard(o)}
       ${o.fulfillment_type === 'pickup'
         ? `<div class="alert alert-info py-2 small"><i class="bi bi-shop"></i> Pedido para recoger en el negocio</div>`
         : (o.delivery_mode === 'own' ? '<div class="alert alert-info py-2 small"><i class="bi bi-shop"></i> Entrega propia del negocio</div>' : '')}

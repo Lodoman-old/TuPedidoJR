@@ -201,6 +201,29 @@
       #cartTopMobile .bi { font-size: .95rem; }
       #mobileUserArea { gap: .65rem !important; }
     }
+    .order-chat-box {
+      max-height: 48vh;
+      overflow-y: auto;
+      background: #f5f7fb;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .order-chat-row { display: flex; margin-bottom: 8px; }
+    .order-chat-row.mine { justify-content: flex-end; }
+    .order-chat-bubble {
+      max-width: 82%;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      font-size: .9rem;
+    }
+    .order-chat-row.mine .order-chat-bubble {
+      background: #0d6efd;
+      border-color: #0d6efd;
+      color: #fff;
+    }
+    .order-chat-meta { font-size: .7rem; opacity: .7; margin-top: 2px; }
   </style>
   {% block head_extra %}{% endblock %}
 </head>
@@ -1036,6 +1059,101 @@ function trackBusinessEvent(eventType, restaurantId, data) {
       keepalive: true,
     }).catch(() => {});
   } catch (e) { /* la analítica nunca debe romper la navegación */ }
+}
+function openOrderChat(orderId, channel, title) {
+  const chatEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const el = document.createElement('div');
+  el.className = 'modal fade';
+  el.innerHTML = `
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h6 class="modal-title">${chatEsc(title || 'Chat del pedido')}</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="small text-muted mb-2" id="chatOtherLabel">Cargando conversación...</div>
+          <div class="order-chat-box" id="chatMessages"></div>
+          <div class="alert alert-danger d-none mt-2 mb-0" id="chatError"></div>
+        </div>
+        <div class="modal-footer d-block">
+          <div class="input-group">
+            <textarea class="form-control" id="chatInput" rows="2" maxlength="1000"
+              placeholder="Escribe un mensaje..."></textarea>
+            <button class="btn btn-primary" id="chatSend" type="button"><i class="bi bi-send"></i></button>
+          </div>
+          <div class="small text-muted mt-1">Los teléfonos no se muestran en el chat.</div>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  const modal = new bootstrap.Modal(el);
+  const box = el.querySelector('#chatMessages');
+  const otherLabel = el.querySelector('#chatOtherLabel');
+  const input = el.querySelector('#chatInput');
+  const sendButton = el.querySelector('#chatSend');
+  const errorBox = el.querySelector('#chatError');
+  let timer = null;
+
+  const render = data => {
+    otherLabel.textContent = `Conversación con ${data.other_label || 'la otra parte'}`;
+    const messages = data.messages || [];
+    box.innerHTML = messages.length
+      ? messages.map(row => `
+          <div class="order-chat-row ${row.mine ? 'mine' : ''}">
+            <div class="order-chat-bubble">
+              <div>${chatEsc(row.body)}</div>
+              <div class="order-chat-meta">${row.mine ? 'Tú' : chatEsc(data.other_label || '')} · ${new Date(row.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
+            </div>
+          </div>`).join('')
+      : '<div class="text-center text-muted small py-3">Aún no hay mensajes. Escribe el primero.</div>';
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const load = async () => {
+    try {
+      const data = await apiRequest('GET', `/chat/orders/${orderId}/${channel}`);
+      errorBox.classList.add('d-none');
+      render(data);
+    } catch (e) {
+      errorBox.textContent = e.message;
+      errorBox.classList.remove('d-none');
+    }
+  };
+
+  const send = async () => {
+    const body = input.value.trim();
+    if (!body) return;
+    sendButton.disabled = true;
+    try {
+      await apiRequest('POST', `/chat/orders/${orderId}/${channel}`, { body });
+      input.value = '';
+      await load();
+    } catch (e) {
+      errorBox.textContent = e.message;
+      errorBox.classList.remove('d-none');
+    } finally {
+      sendButton.disabled = false;
+      input.focus();
+    }
+  };
+
+  sendButton.addEventListener('click', send);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      send();
+    }
+  });
+  el.addEventListener('hidden.bs.modal', () => {
+    if (timer) clearInterval(timer);
+    el.remove();
+  });
+  modal.show();
+  load();
+  timer = setInterval(load, 5000);
 }
 async function uploadDocument(file) {
   const token = sessionStorage.getItem('token');

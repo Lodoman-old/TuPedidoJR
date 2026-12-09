@@ -7,6 +7,7 @@ from app.api.v1.store_requests import router as store_requests_router, store_rou
 from app.api.v1.orders import router as orders_router
 from app.api.v1.delivery import router as delivery_router
 from app.api.v1.reviews import router as reviews_router
+from app.api.v1.chat import router as chat_router
 from app.api.v1.payments import router as payments_router
 from app.api.v1.profile import router as profile_router
 from app.api.v1.coupons import router as coupons_router
@@ -63,6 +64,7 @@ router.include_router(store_requests_store_router, prefix="/restaurants", tags=[
 router.include_router(orders_router, prefix="/orders", tags=["Pedidos"])
 router.include_router(delivery_router, prefix="/delivery", tags=["Repartidores"])
 router.include_router(reviews_router, prefix="/reviews", tags=["Reseñas"])
+router.include_router(chat_router, prefix="/chat", tags=["Chat"])
 router.include_router(payments_router, prefix="/payments", tags=["Pagos"])
 router.include_router(balance_router, prefix="/balance", tags=["Saldo pendiente"])
 router.include_router(profile_router, prefix="/profile", tags=["Perfil"])

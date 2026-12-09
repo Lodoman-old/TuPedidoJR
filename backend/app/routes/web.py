@@ -510,6 +510,11 @@ async def web_admin_analytics(request: Request):
     )
 
 
+@router.get("/admin/chat")
+async def web_admin_chat(request: Request):
+    return templates.TemplateResponse(request, "chat_admin.html")
+
+
 @router.get("/admin/payouts")
 async def web_admin_payouts(request: Request):
     return templates.TemplateResponse(request, "payouts_admin.html")

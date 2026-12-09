@@ -13,6 +13,13 @@ from app.models.restaurant import Restaurant
 from app.models.user import User
 
 
+@pytest.fixture(autouse=True)
+def no_chat_push(monkeypatch):
+    from app.api.v1 import chat as chat_api
+
+    monkeypatch.setattr(chat_api, "schedule_chat_message", lambda *_: None)
+
+
 def _headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
@@ -24,6 +31,15 @@ async def _register(client: AsyncClient, email: str, name: str) -> str:
     )
     assert response.status_code == 201, response.text
     return response.json()["access_token"]
+
+
+@pytest.fixture
+async def admin_token(client: AsyncClient, db_session):
+    token = await _register(client, "chat-admin@test.com", "Admin Chat")
+    user = await db_session.get(User, uuid.UUID(decode_access_token(token)["sub"]))
+    user.is_superuser = True
+    await db_session.commit()
+    return token
 
 
 @pytest.fixture
@@ -189,3 +205,108 @@ async def test_chat_rejects_empty_messages(client, chat_setup):
         json={"body": "   "},
     )
     assert response.status_code == 400
+
+
+async def test_chat_accepts_photo_and_returns_unread(client, chat_setup):
+    data = chat_setup
+    order_id = str(data["order"].id)
+
+    sent = await client.post(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["customer_token"]),
+        json={
+            "body": "Así se ve el pedido",
+            "attachment_url": "/static/uploads/chat-demo.webp",
+        },
+    )
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["attachment_type"] == "image"
+    assert sent.json()["attachment_url"] == "/static/uploads/chat-demo.webp"
+
+    unread = await client.get(
+        "/api/v1/chat/unread",
+        headers=_headers(data["owner_token"]),
+    )
+    assert unread.status_code == 200, unread.text
+    payload = unread.json()
+    assert payload["total"] >= 1
+    thread = next(
+        row for row in payload["threads"]
+        if row["order_id"] == order_id and row["channel"] == "business"
+    )
+    assert thread["unread"] == 1
+    assert "Así se ve el pedido" in thread["last_message"]
+
+    thread_response = await client.get(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["owner_token"]),
+    )
+    assert thread_response.status_code == 200
+    assert thread_response.json()["messages"][0]["attachment_url"] == (
+        "/static/uploads/chat-demo.webp"
+    )
+
+    after = await client.get(
+        "/api/v1/chat/unread",
+        headers=_headers(data["owner_token"]),
+    )
+    assert all(
+        not (row["order_id"] == order_id and row["channel"] == "business")
+        for row in after.json()["threads"]
+    )
+
+
+async def test_admin_can_hide_and_restore_chat_message(
+    client, chat_setup, admin_token,
+):
+    data = chat_setup
+    order_id = str(data["order"].id)
+    sent = await client.post(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["customer_token"]),
+        json={"body": "Mensaje para moderar"},
+    )
+    assert sent.status_code == 201, sent.text
+    message_id = sent.json()["id"]
+
+    listing = await client.get(
+        "/api/v1/chat/admin/messages",
+        headers=_headers(admin_token),
+    )
+    assert listing.status_code == 200, listing.text
+    assert any(row["id"] == message_id for row in listing.json())
+
+    hidden = await client.delete(
+        f"/api/v1/chat/admin/messages/{message_id}",
+        headers=_headers(admin_token),
+    )
+    assert hidden.status_code == 200, hidden.text
+
+    customer_view = await client.get(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["customer_token"]),
+    )
+    row = next(
+        item for item in customer_view.json()["messages"]
+        if item["id"] == message_id
+    )
+    assert row["deleted"] is True
+    assert row["body"] == ""
+
+    restored = await client.post(
+        f"/api/v1/chat/admin/messages/{message_id}/restore",
+        headers=_headers(admin_token),
+    )
+    assert restored.status_code == 200, restored.text
+
+    customer_view = await client.get(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["customer_token"]),
+    )
+    row = next(
+        item for item in customer_view.json()["messages"]
+        if item["id"] == message_id
+    )
+    assert row["deleted"] is False
+    assert row["body"] == "Mensaje para moderar"
+

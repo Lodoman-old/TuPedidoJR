@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.models.delivery_person import DeliveryPerson
 from app.models.mandado import Mandado
 from app.models.order import Order
+from app.models.order_chat_message import OrderChatMessage
 from app.models.rental_booking import RentalBooking
 from app.models.appointment import Appointment
 from app.models.business_service import BusinessService
@@ -323,6 +324,59 @@ async def send_to_user(db, user_id, title: str, body: str, data: dict | None = N
         select(PushToken).where(PushToken.user_id == user_id, PushToken.is_active.is_(True))
     )
     return await send_to_tokens(db, list(result.scalars().all()), title, body, data, style)
+
+
+async def _notify_chat_message(message_id: str) -> None:
+    """Avisa a la otra parte del chat sin exponer teléfonos ni datos personales."""
+    try:
+        async with async_session() as db:
+            try:
+                message_uuid = uuid.UUID(message_id)
+            except ValueError:
+                return
+            message = await db.get(OrderChatMessage, message_uuid)
+            if not message or message.deleted_at:
+                return
+            order = await db.get(Order, message.order_id)
+            if not order:
+                return
+
+            recipients: set = set()
+            if message.sender_role == "customer":
+                if message.channel == "business":
+                    recipients = await _restaurant_user_ids(db, order.restaurant_id)
+                elif message.channel == "courier" and order.delivery_person_id:
+                    courier = await db.get(DeliveryPerson, order.delivery_person_id)
+                    if courier and courier.user_id:
+                        recipients.add(courier.user_id)
+            else:
+                recipients.add(order.user_id)
+            recipients.discard(message.sender_user_id)
+            if not recipients:
+                return
+
+            preview = (message.body or "").strip()
+            if not preview and message.attachment_url:
+                preview = "Foto"
+            preview = preview[:90]
+            for user_id in recipients:
+                await send_to_user(
+                    db,
+                    user_id,
+                    "Nuevo mensaje en tu pedido",
+                    f"#{str(order.id)[:8]}: {preview}",
+                    {
+                        "type": "chat",
+                        "order_id": str(order.id),
+                        "channel": message.channel,
+                    },
+                )
+    except Exception:
+        logger.exception("No se pudo notificar el mensaje de chat")
+
+
+def schedule_chat_message(message_id: str) -> None:
+    asyncio.create_task(_notify_chat_message(message_id))
 
 
 async def _eta_minutes(db, order) -> int | None:

@@ -304,6 +304,7 @@
               <li><a class="dropdown-item" href="/web/admin/agenda"><i class="bi bi-calendar-week"></i> Agenda y saldos</a></li>
               <li><a class="dropdown-item" href="/web/admin/reports"><i class="bi bi-graph-up-arrow"></i> Reportes</a></li>
               <li><a class="dropdown-item" href="/web/admin/analytics"><i class="bi bi-bar-chart-line"></i> Analítica</a></li>
+              <li><a class="dropdown-item" href="/web/admin/chat"><i class="bi bi-chat-dots"></i> Chat y moderación</a></li>
               <li><hr class="dropdown-divider"></li>
               <li><h6 class="dropdown-header">Configuración</h6></li>
               <li><a class="dropdown-item" href="/web/admin/settings"><i class="bi bi-sliders"></i> Comisiones y ajustes</a></li>
@@ -1079,6 +1080,15 @@ function openOrderChat(orderId, channel, title) {
           <div class="alert alert-danger d-none mt-2 mb-0" id="chatError"></div>
         </div>
         <div class="modal-footer d-block">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <label class="btn btn-sm btn-outline-secondary mb-0">
+              <i class="bi bi-camera"></i> Foto
+              <input type="file" class="d-none" id="chatPhoto" accept="image/jpeg,image/png,image/webp">
+            </label>
+            <span class="small text-muted" id="chatPhotoName">Sin foto</span>
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="chatPhotoClear">Quitar</button>
+          </div>
+          <div id="chatPhotoPreview" class="mb-2"></div>
           <div class="input-group">
             <textarea class="form-control" id="chatInput" rows="2" maxlength="1000"
               placeholder="Escribe un mensaje..."></textarea>
@@ -1095,7 +1105,25 @@ function openOrderChat(orderId, channel, title) {
   const input = el.querySelector('#chatInput');
   const sendButton = el.querySelector('#chatSend');
   const errorBox = el.querySelector('#chatError');
+  const photoInput = el.querySelector('#chatPhoto');
+  const photoName = el.querySelector('#chatPhotoName');
+  const photoPreview = el.querySelector('#chatPhotoPreview');
+  const photoClear = el.querySelector('#chatPhotoClear');
+  let attachmentUrl = null;
   let timer = null;
+
+  const renderAttachment = (url, name) => {
+    if (!url) {
+      photoName.textContent = 'Sin foto';
+      photoPreview.innerHTML = '';
+      photoClear.classList.add('d-none');
+      return;
+    }
+    photoName.textContent = name || 'Foto lista';
+    photoPreview.innerHTML = `<img src="${chatEsc(url)}" alt="Foto del chat"
+      style="max-width:120px;max-height:90px;border-radius:8px;object-fit:cover">`;
+    photoClear.classList.remove('d-none');
+  };
 
   const render = data => {
     otherLabel.textContent = `Conversación con ${data.other_label || 'la otra parte'}`;
@@ -1104,13 +1132,39 @@ function openOrderChat(orderId, channel, title) {
       ? messages.map(row => `
           <div class="order-chat-row ${row.mine ? 'mine' : ''}">
             <div class="order-chat-bubble">
-              <div>${chatEsc(row.body)}</div>
+              ${row.deleted
+                ? '<div class="fst-italic">Mensaje eliminado por moderación.</div>'
+                : `${row.body ? `<div>${chatEsc(row.body)}</div>` : ''}
+                   ${row.attachment_url && row.attachment_type === 'image'
+                     ? `<div class="mt-1"><a href="${chatEsc(row.attachment_url)}" target="_blank" rel="noopener"><img src="${chatEsc(row.attachment_url)}" alt="Foto del chat" style="max-width:220px;max-height:180px;border-radius:8px;object-fit:cover"></a></div>`
+                     : (row.attachment_url ? `<div class="mt-1"><a href="${chatEsc(row.attachment_url)}" target="_blank" rel="noopener">Ver archivo adjunto</a></div>` : '')}`}
               <div class="order-chat-meta">${row.mine ? 'Tú' : chatEsc(data.other_label || '')} · ${new Date(row.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
             </div>
           </div>`).join('')
       : '<div class="text-center text-muted small py-3">Aún no hay mensajes. Escribe el primero.</div>';
     box.scrollTop = box.scrollHeight;
   };
+
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files && photoInput.files[0];
+    photoInput.value = '';
+    if (!file) return;
+    photoName.textContent = 'Subiendo foto...';
+    try {
+      const uploaded = await uploadFile(file);
+      attachmentUrl = uploaded?.url || null;
+      renderAttachment(attachmentUrl, file.name);
+    } catch (e) {
+      attachmentUrl = null;
+      renderAttachment(null);
+      errorBox.textContent = e.message || 'No se pudo subir la foto';
+      errorBox.classList.remove('d-none');
+    }
+  });
+  photoClear.addEventListener('click', () => {
+    attachmentUrl = null;
+    renderAttachment(null);
+  });
 
   const load = async () => {
     try {
@@ -1125,12 +1179,18 @@ function openOrderChat(orderId, channel, title) {
 
   const send = async () => {
     const body = input.value.trim();
-    if (!body) return;
+    if (!body && !attachmentUrl) return;
     sendButton.disabled = true;
     try {
-      await apiRequest('POST', `/chat/orders/${orderId}/${channel}`, { body });
+      await apiRequest('POST', `/chat/orders/${orderId}/${channel}`, {
+        body: body || null,
+        attachment_url: attachmentUrl,
+      });
       input.value = '';
+      attachmentUrl = null;
+      renderAttachment(null);
       await load();
+      refreshChatUnread();
     } catch (e) {
       errorBox.textContent = e.message;
       errorBox.classList.remove('d-none');
@@ -1150,10 +1210,93 @@ function openOrderChat(orderId, channel, title) {
   el.addEventListener('hidden.bs.modal', () => {
     if (timer) clearInterval(timer);
     el.remove();
+    refreshChatUnread();
   });
   modal.show();
   load();
   timer = setInterval(load, 5000);
+}
+async function refreshChatUnread() {
+  const token = sessionStorage.getItem('token');
+  const button = document.getElementById('chatUnreadButton');
+  const badge = document.getElementById('chatUnreadBadge');
+  if (!token) {
+    button?.classList.add('d-none');
+    return;
+  }
+  try {
+    const data = await apiRequest('GET', '/chat/unread');
+    const total = Number(data.total || 0);
+    if (badge) badge.textContent = total;
+    if (button) button.classList.toggle('d-none', total <= 0);
+  } catch (e) {
+    button?.classList.add('d-none');
+  }
+}
+async function openChatInbox(event) {
+  event?.preventDefault();
+  const chatEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const el = document.createElement('div');
+  el.className = 'modal fade';
+  el.innerHTML = `
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h6 class="modal-title"><i class="bi bi-chat-dots"></i> Mensajes sin leer</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div id="chatInboxBody" class="list-group list-group-flush">
+            <div class="text-center text-muted small py-4">Cargando...</div>
+          </div>
+          <div class="alert alert-danger d-none mt-2 mb-0" id="chatInboxError"></div>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  const modal = new bootstrap.Modal(el);
+  const body = el.querySelector('#chatInboxBody');
+  const errorBox = el.querySelector('#chatInboxError');
+  const load = async () => {
+    try {
+      const data = await apiRequest('GET', '/chat/unread');
+      const threads = data.threads || [];
+      body.innerHTML = threads.length
+        ? threads.map(row => `
+            <button type="button" class="list-group-item list-group-item-action chat-inbox-row"
+              data-order="${chatEsc(row.order_id)}" data-channel="${chatEsc(row.channel)}"
+              data-label="${chatEsc(row.other_label || 'Chat')}">
+              <div class="d-flex justify-content-between gap-2">
+                <strong>Pedido #${chatEsc(row.order_code)}</strong>
+                <span class="badge bg-danger rounded-pill">${Number(row.unread || 0)}</span>
+              </div>
+              <div class="small">${chatEsc(row.other_label || '')} · ${chatEsc((row.last_message || '').slice(0, 100))}</div>
+              <div class="small text-muted">${new Date(row.last_at).toLocaleString('es-MX')}</div>
+            </button>`).join('')
+        : '<div class="text-center text-muted small py-4">No tienes mensajes sin leer.</div>';
+      body.querySelectorAll('.chat-inbox-row').forEach(button => {
+        button.addEventListener('click', () => {
+          modal.hide();
+          openOrderChat(
+            button.dataset.order,
+            button.dataset.channel,
+            `Chat con ${button.dataset.label || 'la otra parte'}`,
+          );
+        });
+      });
+    } catch (e) {
+      errorBox.textContent = e.message;
+      errorBox.classList.remove('d-none');
+    }
+  };
+  el.addEventListener('hidden.bs.modal', () => {
+    el.remove();
+    refreshChatUnread();
+  });
+  modal.show();
+  load();
 }
 async function uploadDocument(file) {
   const token = sessionStorage.getItem('token');
@@ -2065,6 +2208,12 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         if (nav) nav.textContent = cachedName;
       }
       if (token) refreshSession();
+      if (token) refreshChatUnread();
+      if (token) {
+        window.setInterval(() => {
+          if (sessionStorage.getItem('token')) refreshChatUnread();
+        }, 30000);
+      }
       if (token) startHeartbeat();
       if (token && sessionStorage.getItem('is_delivery') === 'true' && enforceDeliveryGuard(true)) return;
       if (token) initCapacitorPush();
@@ -2286,6 +2435,12 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       }
     });
   </script>
+  <a id="chatUnreadButton" href="#" class="btn btn-primary shadow d-none"
+     style="position:fixed;right:16px;bottom:20px;z-index:1040;border-radius:999px;padding:.6rem 1rem"
+     onclick="openChatInbox(event)">
+    <i class="bi bi-chat-dots"></i> Mensajes
+    <span id="chatUnreadBadge" class="badge bg-light text-dark">0</span>
+  </a>
   <script src="/static/js/map_tiles.js"></script>
   <script src="/static/js/address_utils.js"></script>
   {% block scripts %}{% endblock %}

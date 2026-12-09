@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="m-0"><i class="bi bi-chat-dots"></i> Chat y moderación</h4>
+    <div class="small text-muted mt-1">Revisa conversaciones, oculta mensajes ofensivos o restaura los eliminados.</div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md-6">
+        <label class="form-label small mb-1">Buscar</label>
+        <input type="search" class="form-control form-control-sm" id="chatSearch" placeholder="Texto del mensaje o pedido">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Mostrar</label>
+        <select class="form-select form-select-sm" id="chatDeletedFilter">
+          <option value="false">Mensajes activos</option>
+          <option value="true">Mensajes eliminados</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-3">
+        <button class="btn btn-primary btn-sm w-100" onclick="loadChatAdmin()"><i class="bi bi-search"></i> Buscar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="chatAdminError" class="alert alert-danger d-none"></div>
+<div id="chatAdminLoading" class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+<div class="card d-none" id="chatAdminCard">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0" style="min-width:1000px">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Pedido</th>
+          <th>Canal</th>
+          <th>Enviado por</th>
+          <th>Mensaje</th>
+          <th>Foto</th>
+          <th>Estado</th>
+          <th class="text-end">Acción</th>
+        </tr>
+      </thead>
+      <tbody id="chatAdminRows"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const chatAdminEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const CHANNEL_LABELS = { business: 'Negocio', courier: 'Repartidor' };
+  const ROLE_LABELS = { customer: 'Cliente', business: 'Negocio', courier: 'Repartidor' };
+
+  async function loadChatAdmin() {
+    const error = document.getElementById('chatAdminError');
+    const loading = document.getElementById('chatAdminLoading');
+    const card = document.getElementById('chatAdminCard');
+    error.classList.add('d-none');
+    loading.classList.remove('d-none');
+    card.classList.add('d-none');
+    try {
+      const params = new URLSearchParams();
+      const q = document.getElementById('chatSearch').value.trim();
+      if (q) params.set('q', q);
+      params.set('deleted', document.getElementById('chatDeletedFilter').value);
+      const rows = await apiRequest('GET', '/chat/admin/messages?' + params.toString());
+      document.getElementById('chatAdminRows').innerHTML = rows.map(row => `
+        <tr>
+          <td class="small">${new Date(row.created_at).toLocaleString('es-MX')}</td>
+          <td class="small">#${chatAdminEsc(row.order_code)}</td>
+          <td><span class="badge bg-light text-dark border">${chatAdminEsc(CHANNEL_LABELS[row.channel] || row.channel)}</span></td>
+          <td class="small">${chatAdminEsc(row.sender_name || ROLE_LABELS[row.sender_role] || row.sender_role)}</td>
+          <td class="small" style="max-width:360px;word-break:break-word">${chatAdminEsc(row.body || '(sin texto)')}</td>
+          <td>${row.attachment_url ? `<a href="${chatAdminEsc(row.attachment_url)}" target="_blank" rel="noopener">Ver foto</a>` : '<span class="text-muted small">—</span>'}</td>
+          <td>${row.deleted ? '<span class="badge bg-danger">Eliminado</span>' : '<span class="badge bg-success">Visible</span>'}</td>
+          <td class="text-end">
+            ${row.deleted
+              ? `<button class="btn btn-sm btn-outline-success" onclick="restoreChatMessage('${row.id}')">Restaurar</button>`
+              : `<button class="btn btn-sm btn-outline-danger" onclick="deleteChatMessage('${row.id}')">Ocultar</button>`}
+          </td>
+        </tr>`).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">No hay mensajes.</td></tr>';
+      loading.classList.add('d-none');
+      card.classList.remove('d-none');
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  async function deleteChatMessage(id) {
+    if (!confirm('¿Ocultar este mensaje para los usuarios?')) return;
+    try {
+      await apiRequest('DELETE', `/chat/admin/messages/${id}`);
+      showToast('Mensaje oculto');
+      loadChatAdmin();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  }
+
+  async function restoreChatMessage(id) {
+    try {
+      await apiRequest('POST', `/chat/admin/messages/${id}/restore`, {});
+      showToast('Mensaje restaurado');
+      loadChatAdmin();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', loadChatAdmin);
+</script>
+{% endblock %}

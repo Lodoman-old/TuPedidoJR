@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.services.restaurant_access import FINANCE_ROLES, have_role, my_restaurants
+from app.models.appointment import Appointment
 from app.models.delivery_payout import DeliveryPayout
 from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
@@ -304,6 +305,139 @@ async def _other_income(
             row[key] += value
             lodging_totals[key] += value
 
+    service_stmt = select(Appointment).where(
+        Appointment.status == "completed",
+        Appointment.end_at >= start,
+        Appointment.end_at < end,
+    )
+    if restaurant_ids:
+        service_stmt = service_stmt.where(
+            Appointment.restaurant_id.in_(restaurant_ids)
+        )
+    appointments = list((await db.execute(service_stmt)).scalars().all())
+
+    rental_stmt = (
+        select(RentalBooking)
+        .where(
+            RentalBooking.booking_kind == "rental",
+            RentalBooking.status == "completed",
+            RentalBooking.end_at >= start,
+            RentalBooking.end_at < end,
+        )
+        .options(
+            selectinload(RentalBooking.items),
+            selectinload(RentalBooking.extras),
+        )
+    )
+    if restaurant_ids:
+        rental_stmt = rental_stmt.where(
+            RentalBooking.restaurant_id.in_(restaurant_ids)
+        )
+    rentals = list((await db.execute(rental_stmt)).scalars().all())
+
+    service_rows: dict[str, dict] = {
+        rid: {
+            "restaurant_id": rid,
+            "restaurant_name": info["name"],
+            "business_type": info["business_type"],
+            "count": 0,
+            "sales": Decimal("0.00"),
+            "business_fee": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "business_credit": Decimal("0.00"),
+            "business_debt": Decimal("0.00"),
+        }
+        for rid, info in businesses.items()
+    }
+    service_totals = {
+        "count": 0,
+        "sales": Decimal("0.00"),
+        "business_fee": Decimal("0.00"),
+        "platform_fee": Decimal("0.00"),
+        "business_credit": Decimal("0.00"),
+        "business_debt": Decimal("0.00"),
+    }
+    for appointment in appointments:
+        rid = str(appointment.restaurant_id)
+        info = businesses.get(rid, {})
+        row = service_rows.setdefault(rid, {
+            "restaurant_id": rid,
+            "restaurant_name": info.get("name", "—"),
+            "business_type": info.get("business_type", "services"),
+            "count": 0,
+            "sales": Decimal("0.00"),
+            "business_fee": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "business_credit": Decimal("0.00"),
+            "business_debt": Decimal("0.00"),
+        })
+        values = {
+            "sales": _money(appointment.price),
+            "business_fee": _money(appointment.business_fee),
+            "platform_fee": _money(appointment.platform_fee),
+            "business_credit": _money(appointment.business_credit),
+            "business_debt": _money(appointment.business_debt),
+        }
+        row["count"] += 1
+        service_totals["count"] += 1
+        for key, value in values.items():
+            row[key] += value
+            service_totals[key] += value
+
+    rental_rows: dict[str, dict] = {
+        rid: {
+            "restaurant_id": rid,
+            "restaurant_name": info["name"],
+            "business_type": info["business_type"],
+            "count": 0,
+            "subtotal": Decimal("0.00"),
+            "business_fee": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "business_credit": Decimal("0.00"),
+            "business_debt": Decimal("0.00"),
+        }
+        for rid, info in businesses.items()
+    }
+    rental_totals = {
+        "count": 0,
+        "subtotal": Decimal("0.00"),
+        "business_fee": Decimal("0.00"),
+        "platform_fee": Decimal("0.00"),
+        "business_credit": Decimal("0.00"),
+        "business_debt": Decimal("0.00"),
+    }
+    for booking in rentals:
+        rid = str(booking.restaurant_id)
+        info = businesses.get(rid, {})
+        row = rental_rows.setdefault(rid, {
+            "restaurant_id": rid,
+            "restaurant_name": info.get("name", "—"),
+            "business_type": info.get("business_type", "rental"),
+            "count": 0,
+            "subtotal": Decimal("0.00"),
+            "business_fee": Decimal("0.00"),
+            "platform_fee": Decimal("0.00"),
+            "business_credit": Decimal("0.00"),
+            "business_debt": Decimal("0.00"),
+        })
+        subtotal = sum(
+            (_money(item.subtotal) for item in booking.items), Decimal("0.00")
+        ) + sum(
+            (_money(extra.subtotal) for extra in booking.extras), Decimal("0.00")
+        )
+        values = {
+            "subtotal": subtotal,
+            "business_fee": _money(booking.business_fee),
+            "platform_fee": _money(booking.platform_fee),
+            "business_credit": _money(booking.business_credit),
+            "business_debt": _money(booking.business_debt),
+        }
+        row["count"] += 1
+        rental_totals["count"] += 1
+        for key, value in values.items():
+            row[key] += value
+            rental_totals[key] += value
+
     def _rows(rows, sort_key):
         result = [
             {key: _serialize(value) for key, value in row.items()}
@@ -324,6 +458,14 @@ async def _other_income(
         "lodging": _rows(lodging_rows, "subtotal"),
         "lodging_totals": {
             key: _serialize(value) for key, value in lodging_totals.items()
+        },
+        "services": _rows(service_rows, "sales"),
+        "service_totals": {
+            key: _serialize(value) for key, value in service_totals.items()
+        },
+        "rentals": _rows(rental_rows, "subtotal"),
+        "rental_totals": {
+            key: _serialize(value) for key, value in rental_totals.items()
         },
     }
 
@@ -592,6 +734,10 @@ async def report_summary(
         "shipment_totals": other_income["shipment_totals"],
         "lodging": other_income["lodging"],
         "lodging_totals": other_income["lodging_totals"],
+        "services": other_income["services"],
+        "service_totals": other_income["service_totals"],
+        "rentals": other_income["rentals"],
+        "rental_totals": other_income["rental_totals"],
         "restaurant_payouts": _payout_totals(restaurant_payouts, "net_payout"),
         "delivery_payouts": _payout_totals(delivery_payouts, "total_earnings"),
     }

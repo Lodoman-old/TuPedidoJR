@@ -374,6 +374,66 @@
       </div>`;
     }
 
+    if ((data.services || []).length || Number(data.service_totals?.count || 0) > 0) {
+      const st = data.service_totals || {};
+      html += `<div class="card p-3 mb-3">
+        <h6>Servicios y citas</h6>
+        <p class="small text-muted mb-2">Citas completadas de barberías, salones, consultorios y otros servicios.</p>
+        <div class="row g-2 small mb-2">
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Citas</span><strong>${st.count || 0}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Ventas</span><strong>${money(st.sales)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cuota negocio</span><strong class="text-danger">${money(st.business_fee)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cuota cliente</span><strong>${money(parseFloat(st.platform_fee || 0) - parseFloat(st.business_fee || 0))}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Crédito al negocio</span><strong class="text-success">${money(st.business_credit)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Adeudo del negocio</span><strong class="text-danger">${money(st.business_debt)}</strong></div></div>
+        </div>
+        <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:1000px">
+          <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Citas</th><th class="text-end">Ventas</th><th class="text-end">Cuota negocio</th><th class="text-end">Cuota cliente</th><th class="text-end">Crédito al negocio</th><th class="text-end">Adeudo del negocio</th><th></th></tr></thead>
+          <tbody>${(data.services || []).map(r => `<tr>
+            <td>${esc(r.restaurant_name)}</td>
+            <td><span class="badge bg-light text-dark border">${esc(BUSINESS_TYPE_LABELS[r.business_type] || r.business_type || 'Servicios')}</span></td>
+            <td class="text-end">${r.count}</td>
+            <td class="text-end">${money(r.sales)}</td>
+            <td class="text-end text-danger">${money(r.business_fee)}</td>
+            <td class="text-end">${money(parseFloat(r.platform_fee || 0) - parseFloat(r.business_fee || 0))}</td>
+            <td class="text-end text-success">${money(r.business_credit)}</td>
+            <td class="text-end text-danger">${money(r.business_debt)}</td>
+            <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/web/restaurants/${r.restaurant_id}/earnings">Ganancias</a></td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
+    }
+
+    if ((data.rentals || []).length || Number(data.rental_totals?.count || 0) > 0) {
+      const rt = data.rental_totals || {};
+      html += `<div class="card p-3 mb-3">
+        <h6>Rentas</h6>
+        <p class="small text-muted mb-2">Reservas completadas de salones, inflables, sillas, sonido y otros artículos.</p>
+        <div class="row g-2 small mb-2">
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Reservas</span><strong>${rt.count || 0}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Ventas</span><strong>${money(rt.subtotal)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cuota negocio</span><strong class="text-danger">${money(rt.business_fee)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Cuota cliente</span><strong>${money(parseFloat(rt.platform_fee || 0) - parseFloat(rt.business_fee || 0))}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Crédito al negocio</span><strong class="text-success">${money(rt.business_credit)}</strong></div></div>
+          <div class="col-6 col-md-2"><div class="border rounded p-2"><span class="text-muted d-block">Adeudo del negocio</span><strong class="text-danger">${money(rt.business_debt)}</strong></div></div>
+        </div>
+        <div class="table-responsive"><table class="table table-sm mb-0" style="min-width:1000px">
+          <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Reservas</th><th class="text-end">Ventas</th><th class="text-end">Cuota negocio</th><th class="text-end">Cuota cliente</th><th class="text-end">Crédito al negocio</th><th class="text-end">Adeudo del negocio</th><th></th></tr></thead>
+          <tbody>${(data.rentals || []).map(r => `<tr>
+            <td>${esc(r.restaurant_name)}</td>
+            <td><span class="badge bg-light text-dark border">${esc(BUSINESS_TYPE_LABELS[r.business_type] || r.business_type || 'Rentas')}</span></td>
+            <td class="text-end">${r.count}</td>
+            <td class="text-end">${money(r.subtotal)}</td>
+            <td class="text-end text-danger">${money(r.business_fee)}</td>
+            <td class="text-end">${money(parseFloat(r.platform_fee || 0) - parseFloat(r.business_fee || 0))}</td>
+            <td class="text-end text-success">${money(r.business_credit)}</td>
+            <td class="text-end text-danger">${money(r.business_debt)}</td>
+            <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/web/restaurants/${r.restaurant_id}/earnings">Ganancias</a></td>
+          </tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
+    }
+
     if ((data.top_couriers || []).length) {
       html += `<div class="card p-3 mb-3">
         <h6>Repartidores con más entregas</h6>

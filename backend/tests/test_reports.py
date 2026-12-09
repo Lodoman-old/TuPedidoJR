@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.security import decode_access_token
+from app.models.appointment import Appointment
 from app.models.order import Order
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
@@ -133,6 +134,50 @@ async def test_report_includes_all_business_types(
         )
     )
     db_session.add(booking)
+    appointment = Appointment(
+        restaurant_id=restaurant.id,
+        client_name="Cliente Cita",
+        client_phone="5550000000",
+        start_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        end_at=datetime.now(timezone.utc),
+        status="completed",
+        price=Decimal("200.00"),
+        business_fee=Decimal("5.00"),
+        platform_fee=Decimal("15.00"),
+        business_credit=Decimal("195.00"),
+        business_debt=Decimal("0.00"),
+    )
+    db_session.add(appointment)
+    rental = RentalBooking(
+        restaurant_id=restaurant.id,
+        client_user_id=admin_id,
+        client_name="Cliente Renta",
+        start_at=datetime.now(timezone.utc) - timedelta(hours=2),
+        end_at=datetime.now(timezone.utc),
+        booking_kind="rental",
+        status="completed",
+        payment_method="cash",
+        payment_status="paid",
+        payment_mode="cash",
+        adults=1,
+        children=0,
+        business_fee=Decimal("5.00"),
+        platform_fee=Decimal("15.00"),
+        business_credit=Decimal("295.00"),
+        business_debt=Decimal("0.00"),
+    )
+    rental.items.append(
+        RentalBookingItem(
+            name="Salón",
+            quantity=1,
+            unit_price=Decimal("300.00"),
+            duration_min=120,
+            start_at=datetime.now(timezone.utc) - timedelta(hours=2),
+            end_at=datetime.now(timezone.utc),
+            subtotal=Decimal("300.00"),
+        )
+    )
+    db_session.add(rental)
     await db_session.commit()
 
     resp = await client.get(
@@ -162,6 +207,12 @@ async def test_report_includes_all_business_types(
     assert data["lodging_totals"]["subtotal"] == "500.00"
     assert data["lodging_totals"]["business_fee"] == "5.00"
     assert data["lodging_totals"]["business_credit"] == "500.00"
+    assert data["service_totals"]["count"] == 1
+    assert data["service_totals"]["sales"] == "200.00"
+    assert data["service_totals"]["business_fee"] == "5.00"
+    assert data["rental_totals"]["count"] == 1
+    assert data["rental_totals"]["subtotal"] == "300.00"
+    assert data["rental_totals"]["business_credit"] == "295.00"
 
     csv_resp = await client.get(
         "/api/v1/reports/orders.csv",

@@ -2383,9 +2383,18 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         platform: isiOS ? 'ios' : 'web',
         device_label: navigator.userAgent.slice(0, 150),
       });
-      messaging.onMessage((payload) => {
+      messaging.onMessage(async (payload) => {
         const n = payload.notification || {};
         showToast(n.title || 'Notificación', 'info');
+        try {
+          const registration = await navigator.serviceWorker.ready;
+          await registration.showNotification(n.title || 'TuPedidoJR', {
+            body: n.body || '',
+            icon: '/static/logo_notification_circle.png',
+            badge: '/static/logo_notification_circle.png',
+            data: payload.data || {},
+          });
+        } catch (e) { /* el aviso en pantalla ya se mostró */ }
       });
       return token;
     }

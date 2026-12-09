@@ -663,8 +663,13 @@
   async function testPushProfile() {
     const msg = document.getElementById('profilePushMsg');
     msg.className = 'small text-muted';
-    msg.textContent = 'Enviando notificación de prueba...';
+    msg.textContent = 'Reconectando notificaciones...';
     try {
+      if (!window.__CAP) {
+        await enablePushNotifications();
+        localStorage.setItem('tupedidojr_push_enabled', '1');
+      }
+      msg.textContent = 'Enviando notificación de prueba...';
       const stats = await apiRequest('POST', '/push/test', {});
       if (Number(stats.sent || 0) > 0) {
         msg.className = 'small text-success';

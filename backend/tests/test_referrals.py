@@ -283,6 +283,21 @@ class TestReferralCredits:
         )
         assert amount == Decimal("0.00")
 
+    async def test_summary_generates_missing_referral_code(self, db_session):
+        user = User(
+            name="Sin Código",
+            email="sin-codigo@test.com",
+            password_hash="x",
+            is_active=True,
+            referral_code=None,
+        )
+        db_session.add(user)
+        await db_session.commit()
+        data = await referral_service.referral_summary(db_session, user)
+        assert data["referral_code"]
+        assert data["referral_link"]
+        assert f"ref={data['referral_code']}" in data["referral_link"]
+
 
 class TestReferralCheckout:
     async def test_order_applies_and_cancellation_restores_credit(

@@ -1,6 +1,7 @@
 """Créditos de referidos: $10, uno por pedido, sin límite de referidos."""
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -214,6 +215,9 @@ async def award_referral_credits(db: AsyncSession, user: User) -> bool:
 
 async def referral_summary(db: AsyncSession, user: User) -> dict:
     await _expire_old(db)
+    if not user.referral_code:
+        user.referral_code = uuid.uuid4().hex[:8].upper()
+        await db.commit()
     balance = await credit_balance(db, user.id)
     referrals = await db.scalar(
         select(func.count(User.id)).where(User.referred_by == user.id)

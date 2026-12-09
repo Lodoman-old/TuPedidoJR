@@ -1389,7 +1389,7 @@ class TestLoyalty:
 
         await client.patch(
             "/api/v1/settings",
-            json={"values": {"LOYALTY_ENABLED": "true", "LOYALTY_POINTS_PER_100": "100", "REFERRAL_BONUS_POINTS": "50"}},
+            json={"values": {"LOYALTY_ENABLED": "true", "LOYALTY_POINTS_PER_100": "100", "REFERRAL_BONUS_POINTS": "50", "REFERRAL_REWARD_MODE": "points"}},
             headers=_headers(superuser_token),
         )
 

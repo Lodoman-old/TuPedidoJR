@@ -655,6 +655,30 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Puntos para el cliente y para quien lo invitó.",
         "type": "int", "default": "50",
     },
+    "REFERRAL_REWARD_MODE": {
+        "group": "Lealtad", "label": "Recompensa por referido",
+        "description": "Crédito en pesos o puntos de lealtad. El crédito se aplica automáticamente, máximo uno por pedido.",
+        "type": "select", "default": "credit",
+        "options": [
+            {"value": "credit", "label": "Crédito en pesos"},
+            {"value": "points", "label": "Puntos de lealtad"},
+        ],
+    },
+    "REFERRAL_CREDIT_AMOUNT": {
+        "group": "Lealtad", "label": "Crédito por referido ($)",
+        "description": "Monto que recibe el nuevo usuario y quien lo invitó.",
+        "type": "money", "default": "10.0",
+    },
+    "REFERRAL_CREDIT_MAX_PER_ORDER": {
+        "group": "Lealtad", "label": "Crédito máximo por pedido ($)",
+        "description": "Tope de crédito que se aplica en un solo pedido.",
+        "type": "money", "default": "10.0",
+    },
+    "REFERRAL_CREDIT_EXPIRES_DAYS": {
+        "group": "Lealtad", "label": "Vigencia del crédito (días)",
+        "description": "Días que dura el crédito de referidos antes de vencer.",
+        "type": "int", "default": "90",
+    },
     "EMAIL_ENABLED": {
         "group": "Correos", "label": "Activar correos del sistema",
         "description": "Envía bienvenidas, manuales y recuperación de contraseña.",

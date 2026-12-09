@@ -78,6 +78,7 @@ class Order(TimestampMixin, Base):
     arrival_notified = Column(Boolean, default=False, nullable=False)
     points_redeemed = Column(Integer, default=0, nullable=False)
     loyalty_discount = Column(DECIMAL(10, 2), default=0, nullable=False)
+    referral_credit_amount = Column(DECIMAL(10, 2), default=0, nullable=False)
     points_awarded = Column(Boolean, default=False, nullable=False)
     requires_courier_approval = Column(Boolean, default=False, nullable=False)
     no_courier_hold = Column(Boolean, default=False, nullable=False)

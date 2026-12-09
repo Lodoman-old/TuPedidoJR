@@ -91,13 +91,19 @@ async def award_on_delivery(db: AsyncSession, order: Order) -> None:
     order.points_awarded = True
 
     if user.referred_by and not user.referral_bonus_awarded:
-        bonus = config["referral_bonus"]
-        if bonus:
-            user.loyalty_points = int(user.loyalty_points or 0) + bonus
-            referrer_result = await db.execute(
-                select(User).where(User.id == user.referred_by)
-            )
-            referrer = referrer_result.scalar_one_or_none()
-            if referrer:
-                referrer.loyalty_points = int(referrer.loyalty_points or 0) + bonus
-        user.referral_bonus_awarded = True
+        from app.services.referral_service import award_referral_credits, referral_config
+
+        referral_config_data = await referral_config(db)
+        if referral_config_data["mode"] == "credit":
+            await award_referral_credits(db, user)
+        else:
+            bonus = config["referral_bonus"]
+            if bonus:
+                user.loyalty_points = int(user.loyalty_points or 0) + bonus
+                referrer_result = await db.execute(
+                    select(User).where(User.id == user.referred_by)
+                )
+                referrer = referrer_result.scalar_one_or_none()
+                if referrer:
+                    referrer.loyalty_points = int(referrer.loyalty_points or 0) + bonus
+            user.referral_bonus_awarded = True

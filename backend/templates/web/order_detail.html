@@ -265,6 +265,7 @@
         <div class="d-flex justify-content-between small"><span>Costo por servicio</span><span>${money0(o.flat_usage_fee || 0)}</span></div>` +
         (o.discount_amount > 0 ? `<div class="d-flex justify-content-between small text-success"><span>Descuento</span><span>−${money0(o.discount_amount)}</span></div>` : '') +
         (parseFloat(o.loyalty_discount || 0) > 0 ? `<div class="d-flex justify-content-between small text-primary"><span>Puntos canjeados (${o.points_redeemed || 0})</span><span>−${money0(o.loyalty_discount)}</span></div>` : '') +
+        (parseFloat(o.referral_credit_amount || 0) > 0 ? `<div class="d-flex justify-content-between small text-success"><span>Crédito por referidos</span><span>−${money0(o.referral_credit_amount)}</span></div>` : '') +
         (parseFloat(o.tip_amount || 0) > 0 ? `<div class="d-flex justify-content-between small text-success"><span>Propina</span><span>${money0(o.tip_amount)}</span></div>` : '') +
         (parseFloat(o.recharge_amount || 0) > 0 ? `<div class="d-flex justify-content-between small"><span>${escHtml(o.recharge_product_description || ('Recarga ' + (o.recharge_company || '') + ' ' + (o.recharge_phone || '')))}</span><span>${money0(o.recharge_amount)}</span></div>` : '') +
         (parseFloat(o.recharge_fee || 0) > 0 ? `<div class="d-flex justify-content-between small"><span>Comisión de recarga (efectivo)</span><span>${money0(o.recharge_fee)}</span></div>` : '') +

@@ -137,7 +137,22 @@ def session_factory():
 @pytest.fixture(autouse=True)
 def patch_beka_session(session_factory, monkeypatch):
     """Las tareas de BEKA deben usar la base de pruebas, no la de desarrollo."""
-    from app.services import beka_service
+    from app.services import beka_service, push_service
 
     monkeypatch.setattr(beka_service, "async_session", session_factory)
+    monkeypatch.setattr(push_service, "async_session", session_factory)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def disable_beka_background(monkeypatch):
+    """Evita tareas de webhook concurrentes durante las pruebas."""
+    from app.services import beka_service
+    from app.services import order_transfer_service
+    from app.api.v1 import orders as orders_api
+
+    noop = lambda *args, **kwargs: None
+    monkeypatch.setattr(beka_service, "schedule_beka_order_webhook", noop)
+    monkeypatch.setattr(order_transfer_service, "schedule_beka_order_webhook", noop)
+    monkeypatch.setattr(orders_api, "schedule_beka_order_webhook", noop)
     yield

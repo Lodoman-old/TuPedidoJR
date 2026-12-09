@@ -58,6 +58,7 @@ from app.services.order_serialization import order_out
 from app.services.order_transfer_service import apply_preapproved_transfer
 from app.services import courier_availability, delivery_ops_service, recarga_service, sivetel_service
 from app.services.loyalty_service import apply_redemption, preview_redemption, award_on_delivery
+from app.services.referral_service import apply_credit, preview_credit
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
 from app.services.beka_service import schedule_beka_order_webhook
 from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
@@ -428,6 +429,10 @@ async def estimate_price(
     if loyalty_discount:
         total = max(total - loyalty_discount, Decimal("0"))
 
+    referral_credit = await preview_credit(db, current_user, total)
+    if referral_credit:
+        total = max(total - referral_credit, Decimal("0"))
+
     recharge_amount = round_half_down(
         min(
             max(Decimal(body.recharge_amount or 0), Decimal("0")),
@@ -498,6 +503,7 @@ async def estimate_price(
         "tip_amount": f"{Decimal('0') if pickup else Decimal(body.tip_amount or 0):.2f}",
         "points_redeemed": points_redeemed,
         "loyalty_discount": f"{loyalty_discount:.2f}",
+        "referral_credit": f"{referral_credit:.2f}",
         "total": f"{total:.2f}",
         "recharge_company": body.recharge_company,
         "recharge_phone": body.recharge_phone,
@@ -906,6 +912,16 @@ async def create_order(
     )
     db.add(order)
     await db.flush()
+
+    referral_credit = await apply_credit(db, current_user, order, cap=order.total)
+    if referral_credit:
+        order.referral_credit_amount = referral_credit
+        order.total = max(order.total - referral_credit, Decimal("0"))
+        if order.restaurant_owes_platform:
+            order.restaurant_owes_platform = max(
+                order.restaurant_owes_platform - referral_credit,
+                Decimal("0"),
+            )
 
     if recharge_amount > 0:
         db.add(RecargaOrder(

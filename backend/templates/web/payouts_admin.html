@@ -755,7 +755,7 @@
   function renderReconciliation(data) {
     const t = data.totals || {};
     reconRowsById = Object.fromEntries((data.restaurants || []).map(r => [String(r.restaurant_id), r]));
-    const netPlatform = parseFloat(t.commission || 0) + parseFloat(t.flat_fee || 0) - parseFloat(t.loyalty_discount || 0);
+    const netPlatform = parseFloat(t.commission || 0) + parseFloat(t.flat_fee || 0) - parseFloat(t.loyalty_discount || 0) - parseFloat(t.referral_credit || 0);
     return `
       <div class="row g-2 mb-3">
         ${summaryCard('Pedidos entregados', t.orders || 0)}
@@ -763,6 +763,7 @@
         ${summaryCard('Comisión al negocio', money(t.commission), 'border-success')}
         ${summaryCard('Comisión al cliente', money(t.flat_fee), 'border-success')}
         ${summaryCard('Puntos canjeados (los absorbe la plataforma)', money(t.loyalty_discount), parseFloat(t.loyalty_discount || 0) ? 'border-primary' : '')}
+        ${summaryCard('Crédito referidos (lo absorbe la plataforma)', money(t.referral_credit), parseFloat(t.referral_credit || 0) ? 'border-success' : '')}
         ${summaryCard('Ingreso neto plataforma', money(netPlatform), netPlatform < 0 ? 'border-danger' : '')}
         ${summaryCard('Propinas', money(t.tips))}
         ${summaryCard('Ganancia repartidores', money(t.courier_earnings))}
@@ -774,7 +775,7 @@
           <thead><tr>
             <th>Negocio</th><th class="text-end">Pedidos</th><th class="text-end">Subtotal</th>
             <th class="text-end">Comisión negocio</th><th class="text-end">Comisión cliente</th>
-            <th class="text-end">Puntos</th>
+            <th class="text-end">Puntos</th><th class="text-end">Crédito referidos</th>
             <th class="text-end">Propinas</th><th class="text-end">Total cobrado</th>
             <th class="text-end">Debe a plataforma</th><th></th>
           </tr></thead>
@@ -785,11 +786,12 @@
             <td class="text-end">${money(r.commission)}</td>
             <td class="text-end">${money(r.flat_fee)}</td>
             <td class="text-end text-primary">${money(r.loyalty_discount)}</td>
+            <td class="text-end text-success">${money(r.referral_credit)}</td>
             <td class="text-end">${money(r.tips)}</td>
             <td class="text-end fw-bold">${money(r.total)}</td>
             <td class="text-end text-danger">${money(r.restaurant_owes)}</td>
             <td class="text-end"><button class="btn btn-sm btn-outline-secondary" onclick="openReconDetail('${r.restaurant_id}')">Detalle</button></td>
-          </tr>`).join('') || '<tr><td colspan="10" class="text-muted text-center">Sin pedidos entregados en el rango.</td></tr>'}</tbody>
+          </tr>`).join('') || '<tr><td colspan="11" class="text-muted text-center">Sin pedidos entregados en el rango.</td></tr>'}</tbody>
         </table>
       </div>
       <h6 class="small text-muted">Repartidores</h6>

@@ -185,6 +185,11 @@ async def apply_cancellation(
         if customer:
             customer.loyalty_points = int(customer.loyalty_points or 0) + int(order.points_redeemed)
 
+    if order.referral_credit_amount:
+        from app.services.referral_service import restore_credit
+
+        await restore_credit(db, order)
+
     if order.delivery_person_id:
         from app.models.delivery_person import DeliveryPerson
 

@@ -37,6 +37,16 @@ async def get_profile(current_user: User = Depends(get_current_user)):
     return current_user
 
 
+@router.get("/referrals")
+async def get_referrals(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.referral_service import referral_summary
+
+    return await referral_summary(db, current_user)
+
+
 class CartSnapshot(BaseModel):
     items: list[dict] = []
     restaurant_id: str | None = None

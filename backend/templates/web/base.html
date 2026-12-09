@@ -927,6 +927,7 @@ async function getBankDetails() { return await apiRequest('GET', '/payments/bank
 async function createPreference(orderId) { return await apiRequest('POST', '/payments/create-preference', { order_id: orderId }); }
 async function paymentStatus(orderId) { return await apiRequest('GET', `/payments/${orderId}/status`); }
 async function getProfile() { return await apiRequest('GET', '/profile/me'); }
+async function getReferralInfo() { return await apiRequest('GET', '/profile/referrals'); }
 async function listAddresses() { return await apiRequest('GET', '/profile/addresses'); }
 async function createAddress(name, address, lat, lng, isDefault, notes) {
   return await apiRequest('POST', '/profile/addresses', { name, address, location: { lat, lng }, is_default: isDefault, notes: notes || null });

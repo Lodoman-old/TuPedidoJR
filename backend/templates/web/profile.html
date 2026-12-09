@@ -47,6 +47,11 @@
     showToast('Código copiado: ' + code);
   }
 
+  function copyReferralLink(link) {
+    navigator.clipboard?.writeText(link);
+    showToast('Enlace copiado');
+  }
+
   async function claimGuestAccount() {
     const name = (document.getElementById('claimName').value || '').trim();
     const email = (document.getElementById('claimEmail').value || '').trim();
@@ -98,6 +103,10 @@
       try { loyaltyConfig = await apiRequest('GET', '/payments/config'); } catch (e) { /* ignore */ }
       const loyaltyVisible = Boolean(loyaltyConfig.loyalty_enabled && loyaltyConfig.loyalty_visible);
       const loyaltyValue = parseFloat(loyaltyConfig.loyalty_value_per_point || 1) || 1;
+      let referralInfo = null;
+      if (!profile.is_guest) {
+        try { referralInfo = await getReferralInfo(); } catch (e) { /* ignore */ }
+      }
       loading.classList.add('d-none');
       let html = `
         <div class="card p-3 mb-3">
@@ -148,16 +157,28 @@
           </div>
           <p class="small text-muted mb-2 mt-2">Gana puntos con cada pedido entregado y canjéalos en tu próximo pedido.</p>
           <p class="small text-muted mb-2">Cada punto vale $${loyaltyValue.toFixed(2)}.</p>
-          ${profile.referral_code ? `
+        </div>
+        ${referralInfo ? `
+        <div class="card p-3 mb-3">
+          <div class="d-flex justify-content-between align-items-center">
+            <h6 class="m-0"><i class="bi bi-gift"></i> Crédito por referidos</h6>
+            <span class="badge bg-success">$${Number(referralInfo.credit_balance || 0).toFixed(2)}</span>
+          </div>
+          <p class="small text-muted mb-2 mt-2">Se aplica automáticamente un máximo de $10 por pedido. Tienes ${referralInfo.referrals_count || 0} referido(s).</p>
+          ${referralInfo.referral_code ? `
           <div class="mb-2">
             <span class="small text-muted">Tu código para invitar:</span>
             <div class="d-flex gap-2 align-items-center mt-1">
-              <code class="fs-6">${esc(profile.referral_code)}</code>
-              <button class="btn btn-sm btn-outline-secondary" onclick="copyReferral('${esc(profile.referral_code)}')"><i class="bi bi-clipboard"></i> Copiar</button>
+              <code class="fs-6">${esc(referralInfo.referral_code)}</code>
+              <button class="btn btn-sm btn-outline-secondary" onclick="copyReferral('${esc(referralInfo.referral_code)}')"><i class="bi bi-clipboard"></i> Copiar código</button>
             </div>
-            <div class="form-text">Quien se registre con tu código gana puntos, y tú también.</div>
+            ${referralInfo.referral_link ? `<div class="d-flex gap-2 align-items-center mt-2">
+              <input class="form-control form-control-sm" readonly value="${esc(referralInfo.referral_link)}">
+              <button class="btn btn-sm btn-primary" onclick="copyReferralLink('${esc(referralInfo.referral_link)}')"><i class="bi bi-link-45deg"></i> Copiar enlace</button>
+            </div>` : ''}
+            <div class="form-text">Quien se registre con tu enlace recibe $10 de crédito, y tú también cuando complete su primer pedido.</div>
           </div>` : ''}
-        </div>
+        </div>` : ''}
         <div class="card p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <h6 class="m-0">Direcciones guardadas</h6>

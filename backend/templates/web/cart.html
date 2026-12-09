@@ -504,6 +504,7 @@ let scheduleState = { enabled: false, value: '' };
       <div class="d-flex justify-content-between"><span>Costo por servicio</span><span id="flatFee">—</span></div>
       <div class="d-flex justify-content-between"><span>Propina</span><span id="tipRow">$0.00</span></div>
       <div id="loyaltyRow" class="d-none d-flex justify-content-between text-primary"><span>Puntos canjeados</span><span id="loyaltyAmount">-$0.00</span></div>
+      <div id="referralRow" class="d-none d-flex justify-content-between text-success"><span>Crédito por referidos</span><span id="referralAmount">-$0.00</span></div>
       <div id="discountRow" class="d-none d-flex justify-content-between text-success"><span>Descuento</span><span id="discountAmount">-$0.00</span></div>
       <div id="rechargeRow" class="d-none d-flex justify-content-between"><span id="rechargeLabel">Recarga de tiempo aire</span><span id="rechargeAmountDisplay">$0</span></div>
       <div id="rechargeFeeRow" class="d-none d-flex justify-content-between"><span>Comisión de recarga</span><span id="rechargeFeeDisplay">$0</span></div>
@@ -1462,6 +1463,15 @@ async function refreshEstimate() {
         loyaltyEl.textContent = '-' + money(loyaltyDiscount) + ` (${pointsUsed} pts)`;
       } else if (loyaltyRow) {
         loyaltyRow.classList.add('d-none');
+      }
+      const referralCredit = parseFloat(res.referral_credit || 0);
+      const referralRow = document.getElementById('referralRow');
+      const referralEl = document.getElementById('referralAmount');
+      if (referralCredit > 0 && referralRow) {
+        referralRow.classList.remove('d-none');
+        if (referralEl) referralEl.textContent = '-' + money(referralCredit);
+      } else if (referralRow) {
+        referralRow.classList.add('d-none');
       }
       updateLoyaltyUi();
       const appliedTip = parseFloat(res.tip_amount != null ? res.tip_amount : tipAmount) || 0;

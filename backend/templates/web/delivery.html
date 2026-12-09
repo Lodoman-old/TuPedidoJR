@@ -1607,5 +1607,12 @@ async function sendSos() {
     btn.innerHTML = 'Enviar auxilio';
   }
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const params = new URLSearchParams(window.location.search);
+  const chatOrder = params.get('chat_order');
+  if (chatOrder) {
+    setTimeout(() => openOrderChat(chatOrder, params.get('channel') || 'courier', 'Chat con el cliente'), 800);
+  }
+});
 </script>
 {% endblock %}

@@ -143,7 +143,10 @@
           <p class="small text-muted mb-2">Recibe avisos cuando tu pedido cambie de estado o cuando el repartidor vaya en camino.</p>
           <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
             <span id="pushStatusBadge" class="badge bg-secondary">Revisando…</span>
-            <button class="btn btn-success btn-sm d-none" id="pushActivateBtn" onclick="activatePushProfile()"><i class="bi bi-bell"></i> Activar notificaciones</button>
+            <div class="d-flex gap-2 flex-wrap">
+              <button class="btn btn-success btn-sm d-none" id="pushActivateBtn" onclick="activatePushProfile()"><i class="bi bi-bell"></i> Activar notificaciones</button>
+              <button class="btn btn-outline-secondary btn-sm" id="pushTestBtn" onclick="testPushProfile()"><i class="bi bi-send"></i> Enviar prueba</button>
+            </div>
           </div>
           <div id="profilePushMsg" class="small mt-2"></div>
         </div>
@@ -651,6 +654,25 @@
       msg.className = 'small text-success';
       msg.textContent = 'Notificaciones activadas correctamente.';
       setTimeout(() => { window.location.href = '/web/restaurants'; }, 900);
+    } catch (e) {
+      msg.className = 'small text-danger';
+      msg.textContent = e.message;
+    }
+  }
+
+  async function testPushProfile() {
+    const msg = document.getElementById('profilePushMsg');
+    msg.className = 'small text-muted';
+    msg.textContent = 'Enviando notificación de prueba...';
+    try {
+      const stats = await apiRequest('POST', '/push/test', {});
+      if (Number(stats.sent || 0) > 0) {
+        msg.className = 'small text-success';
+        msg.textContent = `Prueba enviada a ${stats.sent} dispositivo(s). Si no llega, revisa que las notificaciones estén permitidas en tu teléfono.`;
+      } else {
+        msg.className = 'small text-warning';
+        msg.textContent = 'No hay un dispositivo registrado para tu cuenta. Activa las notificaciones primero.';
+      }
     } catch (e) {
       msg.className = 'small text-danger';
       msg.textContent = e.message;

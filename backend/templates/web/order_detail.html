@@ -46,6 +46,7 @@
   let routeLine = null;
   let ws = null;
   let currentOrder = null;
+  let chatAutoOpened = false;
   let currentTracking = null;
   let paymentConfig = { mp_enabled: false, transfer_enabled: false, cep_enabled: false, receipt_validation_provider: 'gemini' };
   let bankDetails = null;
@@ -166,6 +167,17 @@
       loading.classList.add('d-none');
       content.classList.remove('d-none');
       renderOrder(o, t);
+      if (!chatAutoOpened) {
+        const chatChannel = new URLSearchParams(window.location.search).get('chat');
+        if (chatChannel === 'business' || chatChannel === 'courier') {
+          chatAutoOpened = true;
+          setTimeout(() => openOrderChat(
+            OID,
+            chatChannel,
+            chatChannel === 'business' ? 'Chat con el negocio' : 'Chat con el repartidor',
+          ), 500);
+        }
+      }
       if (connect) connectWS(o);
     } catch (ex) {
       loading.classList.add('d-none');
@@ -561,8 +573,12 @@
         <textarea class="form-control form-control-sm mb-2 review-comment" rows="2" placeholder="Comentario (opcional)"></textarea>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
           <label class="btn btn-sm btn-outline-secondary mb-0">
-            <i class="bi bi-camera"></i> Agregar fotos
-            <input type="file" class="d-none review-photos-input" accept="image/jpeg,image/png,image/webp" multiple>
+            <i class="bi bi-camera"></i> Cámara
+            <input type="file" class="d-none review-photos-input" accept="image/*" capture="environment" multiple>
+          </label>
+          <label class="btn btn-sm btn-outline-secondary mb-0">
+            <i class="bi bi-image"></i> Galería
+            <input type="file" class="d-none review-photos-input" accept="image/*" multiple>
           </label>
           <span class="small text-muted review-photo-status">Hasta 6 fotos</span>
         </div>
@@ -584,7 +600,7 @@
         stars.forEach(s => s.classList.toggle('active', parseInt(s.dataset.val) <= selected));
       }));
       const photos = [];
-      const photoInput = block.querySelector('.review-photos-input');
+      const photoInputs = [...block.querySelectorAll('.review-photos-input')];
       const photoPreview = block.querySelector('.review-photo-preview');
       const photoStatus = block.querySelector('.review-photo-status');
       const renderPhotos = () => {
@@ -603,21 +619,23 @@
           });
         });
       };
-      photoInput.addEventListener('change', async () => {
-        const files = [...photoInput.files].slice(0, 6 - photos.length);
-        photoInput.value = '';
-        if (!files.length) return;
-        photoStatus.textContent = 'Subiendo fotos...';
-        try {
-          for (const file of files) {
-            const uploaded = await uploadFile(file);
-            if (uploaded?.url) photos.push(uploaded.url);
+      photoInputs.forEach(photoInput => {
+        photoInput.addEventListener('change', async () => {
+          const files = [...photoInput.files].slice(0, 6 - photos.length);
+          photoInput.value = '';
+          if (!files.length) return;
+          photoStatus.textContent = 'Subiendo fotos...';
+          try {
+            for (const file of files) {
+              const uploaded = await uploadFile(file);
+              if (uploaded?.url) photos.push(uploaded.url);
+            }
+          } catch (e) {
+            message.className = 'small mt-1 text-danger';
+            message.textContent = e.message || 'No se pudieron subir las fotos.';
           }
-        } catch (e) {
-          message.className = 'small mt-1 text-danger';
-          message.textContent = e.message || 'No se pudieron subir las fotos.';
-        }
-        renderPhotos();
+          renderPhotos();
+        });
       });
       const message = block.querySelector('.review-msg');
       const button = block.querySelector('.review-submit');

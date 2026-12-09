@@ -1082,8 +1082,12 @@ function openOrderChat(orderId, channel, title) {
         <div class="modal-footer d-block">
           <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <label class="btn btn-sm btn-outline-secondary mb-0">
-              <i class="bi bi-camera"></i> Foto
-              <input type="file" class="d-none" id="chatPhoto" accept="image/jpeg,image/png,image/webp">
+              <i class="bi bi-camera"></i> Cámara
+              <input type="file" class="d-none chat-photo-input" data-source="camera" accept="image/*" capture="environment">
+            </label>
+            <label class="btn btn-sm btn-outline-secondary mb-0">
+              <i class="bi bi-image"></i> Galería
+              <input type="file" class="d-none chat-photo-input" data-source="gallery" accept="image/*">
             </label>
             <span class="small text-muted" id="chatPhotoName">Sin foto</span>
             <button type="button" class="btn btn-sm btn-outline-danger d-none" id="chatPhotoClear">Quitar</button>
@@ -1105,7 +1109,7 @@ function openOrderChat(orderId, channel, title) {
   const input = el.querySelector('#chatInput');
   const sendButton = el.querySelector('#chatSend');
   const errorBox = el.querySelector('#chatError');
-  const photoInput = el.querySelector('#chatPhoto');
+  const photoInputs = [...el.querySelectorAll('.chat-photo-input')];
   const photoName = el.querySelector('#chatPhotoName');
   const photoPreview = el.querySelector('#chatPhotoPreview');
   const photoClear = el.querySelector('#chatPhotoClear');
@@ -1145,21 +1149,23 @@ function openOrderChat(orderId, channel, title) {
     box.scrollTop = box.scrollHeight;
   };
 
-  photoInput.addEventListener('change', async () => {
-    const file = photoInput.files && photoInput.files[0];
-    photoInput.value = '';
-    if (!file) return;
-    photoName.textContent = 'Subiendo foto...';
-    try {
-      const uploaded = await uploadFile(file);
-      attachmentUrl = uploaded?.url || null;
-      renderAttachment(attachmentUrl, file.name);
-    } catch (e) {
-      attachmentUrl = null;
-      renderAttachment(null);
-      errorBox.textContent = e.message || 'No se pudo subir la foto';
-      errorBox.classList.remove('d-none');
-    }
+  photoInputs.forEach(photoInput => {
+    photoInput.addEventListener('change', async () => {
+      const file = photoInput.files && photoInput.files[0];
+      photoInput.value = '';
+      if (!file) return;
+      photoName.textContent = 'Subiendo foto...';
+      try {
+        const uploaded = await uploadFile(file);
+        attachmentUrl = uploaded?.url || null;
+        renderAttachment(attachmentUrl, file.name);
+      } catch (e) {
+        attachmentUrl = null;
+        renderAttachment(null);
+        errorBox.textContent = e.message || 'No se pudo subir la foto';
+        errorBox.classList.remove('d-none');
+      }
+    });
   });
   photoClear.addEventListener('click', () => {
     attachmentUrl = null;
@@ -1889,6 +1895,8 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
             target = '/web/admin/phone-verifications';
           } else if (data.type === 'courier_sos') {
             target = '/web/admin/security';
+          } else if (data.type === 'chat' && data.url) {
+            target = data.url;
           } else if (data.type === 'appointment_payment' && data.restaurant_id) {
             target = '/web/restaurants/' + data.restaurant_id + '/agenda';
           } else if (data.type === 'assigned_order') {
@@ -2384,36 +2392,33 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
 
     function maybePromptBrowserPush() {
       if (window.__CAP) return;
-      if (sessionStorage.getItem('is_guest') !== 'true') return;
+      const sessionToken = sessionStorage.getItem('token');
+      const isGuest = sessionStorage.getItem('is_guest') === 'true';
+      if (!sessionToken && !isGuest) return;
       if (localStorage.getItem('tupedidojr_push_enabled') === '1') return;
       if (!('Notification' in window)) return;
       if (Notification.permission === 'granted') return;
+      if (Notification.permission === 'denied') return;
       const standalone = window.navigator.standalone === true
         || window.matchMedia('(display-mode: standalone)').matches;
+      const isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (isiOS && !standalone) return;
       const path = window.location.pathname || '';
       if (path.startsWith('/web/login') || path.startsWith('/web/register')
-        || path.startsWith('/web/cart') || path.startsWith('/web/verify-whatsapp')) {
+        || path.startsWith('/web/cart') || path.startsWith('/web/verify-whatsapp')
+        || path.startsWith('/web/profile')) {
         return;
       }
       if (sessionStorage.getItem('browser_push_prompt_shown') === '1') return;
       sessionStorage.setItem('browser_push_prompt_shown', '1');
       const modalEl = document.getElementById('iosPushModal');
       if (!modalEl) return;
-      const isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
       const text = document.getElementById('iosPushText');
       const activate = document.getElementById('iosPushActivate');
       const msg = document.getElementById('iosPushMsg');
       msg.textContent = '';
-      if (isiOS && !standalone) {
-        text.textContent = 'Para recibir avisos de tu pedido, agrega TuPedidoJR a tu pantalla de inicio: toca Compartir y luego “Agregar a pantalla de inicio”. Ábrelo desde el ícono y activa las notificaciones en Mi perfil.';
-        activate.classList.add('d-none');
-      } else if (Notification.permission === 'denied') {
-        text.textContent = 'Las notificaciones están bloqueadas en este navegador. Actívalas en la configuración del sitio para recibir avisos de tu pedido.';
-        activate.classList.add('d-none');
-      } else {
-        text.textContent = 'Activa las notificaciones para saber cuándo cambia tu pedido y cuándo va el repartidor.';
-        activate.classList.remove('d-none');
-      }
+      text.textContent = 'Activa las notificaciones para saber cuándo cambia tu pedido, cuando te escriben y cuándo va el repartidor.';
+      activate.classList.remove('d-none');
       bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 

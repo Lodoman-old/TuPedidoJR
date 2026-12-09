@@ -39,6 +39,14 @@ class TestPushConfig:
         assert "enabled" in resp.json()
         assert "android_config" in resp.json()
 
+    async def test_self_test_push_returns_stats(self, client: AsyncClient, normal_token):
+        resp = await client.post(
+            "/api/v1/push/test",
+            headers={"Authorization": f"Bearer {normal_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert "sent" in resp.json()
+
     async def test_admin_config_forbidden_for_normal_user(
         self, client: AsyncClient, normal_token,
     ):

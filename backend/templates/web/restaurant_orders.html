@@ -56,6 +56,7 @@
 
   let ordersBusy = false;
   let earlyPrepPending = null;
+  let chatAutoOpenDone = false;
 
   const scheduledAlerts = new Set();
   let audioCtx = null;
@@ -229,6 +230,14 @@
         html += `</div></div>`;
       }
       container.innerHTML = html;
+      if (!chatAutoOpenDone) {
+        const params = new URLSearchParams(window.location.search);
+        const chatOrder = params.get('chat_order');
+        if (chatOrder) {
+          chatAutoOpenDone = true;
+          setTimeout(() => openOrderChat(chatOrder, params.get('channel') || 'business', 'Chat con el cliente'), 300);
+        }
+      }
     } catch (e) {
       loading.classList.add('d-none');
       if (!silent) container.innerHTML = `<div class="alert alert-danger">${e.message}</div>`;

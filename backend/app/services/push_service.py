@@ -360,6 +360,16 @@ async def _notify_chat_message(message_id: str) -> None:
                 preview = "Foto"
             preview = preview[:90]
             for user_id in recipients:
+                if message.sender_role == "customer":
+                    if message.channel == "business":
+                        click_url = (
+                            f"/web/restaurants/{order.restaurant_id}/orders"
+                            f"?chat_order={order.id}&channel=business"
+                        )
+                    else:
+                        click_url = f"/web/delivery?chat_order={order.id}&channel=courier"
+                else:
+                    click_url = f"/web/orders/{order.id}?chat={message.channel}"
                 await send_to_user(
                     db,
                     user_id,
@@ -369,6 +379,7 @@ async def _notify_chat_message(message_id: str) -> None:
                         "type": "chat",
                         "order_id": str(order.id),
                         "channel": message.channel,
+                        "url": click_url,
                     },
                 )
     except Exception:

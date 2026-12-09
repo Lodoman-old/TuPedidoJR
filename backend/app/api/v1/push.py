@@ -188,3 +188,17 @@ async def send_test_push(
             body.style,
         )
     return stats
+
+
+@router.post("/test")
+async def send_self_test_push(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await push_service.send_to_user(
+        db,
+        current_user.id,
+        "Prueba TuPedidoJR",
+        "Si ves este mensaje, las notificaciones funcionan correctamente.",
+        {"type": "test", "user_id": str(current_user.id)},
+    )

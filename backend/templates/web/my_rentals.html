@@ -92,8 +92,12 @@
             <label class="form-label small mb-1 mt-3">Fotos (opcional)</label>
             <div class="d-flex flex-wrap align-items-center gap-2">
               <label class="btn btn-sm btn-outline-secondary mb-0">
-                <i class="bi bi-camera"></i> Agregar fotos
-                <input type="file" class="d-none" id="reviewPhotos" accept="image/jpeg,image/png,image/webp" multiple>
+                <i class="bi bi-camera"></i> Cámara
+                <input type="file" class="d-none review-photo-input" accept="image/*" capture="environment" multiple>
+              </label>
+              <label class="btn btn-sm btn-outline-secondary mb-0">
+                <i class="bi bi-image"></i> Galería
+                <input type="file" class="d-none review-photo-input" accept="image/*" multiple>
               </label>
               <span class="small text-muted" id="reviewPhotosCount">Hasta 6 fotos</span>
             </div>
@@ -125,21 +129,24 @@
         });
       });
     };
-    el.querySelector('#reviewPhotos').addEventListener('change', async (event) => {
-      const input = event.currentTarget;
-      const files = [...input.files].slice(0, 6 - photos.length);
-      input.value = '';
-      if (!files.length) return;
-      photosCount.textContent = 'Subiendo fotos...';
-      try {
-        for (const file of files) {
-          const uploaded = await uploadFile(file);
-          if (uploaded?.url) photos.push(uploaded.url);
+    const photoInputs = [...el.querySelectorAll('.review-photo-input')];
+    photoInputs.forEach(input => {
+      input.addEventListener('change', async (event) => {
+        const inputEl = event.currentTarget;
+        const files = [...inputEl.files].slice(0, 6 - photos.length);
+        inputEl.value = '';
+        if (!files.length) return;
+        photosCount.textContent = 'Subiendo fotos...';
+        try {
+          for (const file of files) {
+            const uploaded = await uploadFile(file);
+            if (uploaded?.url) photos.push(uploaded.url);
+          }
+        } catch (error) {
+          showToast(error.message || 'No se pudieron subir las fotos', 'danger');
         }
-      } catch (error) {
-        showToast(error.message || 'No se pudieron subir las fotos', 'danger');
-      }
-      renderPhotos();
+        renderPhotos();
+      });
     });
     el.querySelector('#reviewSubmit').addEventListener('click', async (event) => {
       const button = event.currentTarget;

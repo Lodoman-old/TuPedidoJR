@@ -206,6 +206,13 @@ async def web_restaurant_earnings(request: Request, restaurant_id: str):
     return templates.TemplateResponse(request, "restaurant_earnings.html", {"restaurant_id": restaurant_id})
 
 
+@router.get("/restaurants/{restaurant_id}/analytics")
+async def web_restaurant_analytics(request: Request, restaurant_id: str):
+    return templates.TemplateResponse(
+        request, "analytics.html", {"restaurant_id": restaurant_id, "admin_view": False}
+    )
+
+
 @router.get("/restaurants/{restaurant_id}/team")
 async def web_restaurant_team(request: Request, restaurant_id: str):
     return templates.TemplateResponse(request, "restaurant_team.html", {"restaurant_id": restaurant_id})
@@ -494,6 +501,13 @@ async def web_admin_settings(request: Request):
 @router.get("/admin/reports")
 async def web_admin_reports(request: Request):
     return templates.TemplateResponse(request, "reports_admin.html")
+
+
+@router.get("/admin/analytics")
+async def web_admin_analytics(request: Request):
+    return templates.TemplateResponse(
+        request, "analytics.html", {"restaurant_id": None, "admin_view": True}
+    )
 
 
 @router.get("/admin/payouts")

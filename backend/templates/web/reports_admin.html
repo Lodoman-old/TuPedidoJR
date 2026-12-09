@@ -215,7 +215,7 @@
     try {
       let restaurants = [];
       if (sessionStorage.getItem('is_superuser') === 'true') {
-        restaurants = await apiRequest('GET', '/restaurants?business_type=all&limit=200');
+        restaurants = await apiRequest('GET', '/restaurants?business_type=all&limit=100');
         document.getElementById('restaurantWrap').classList.remove('d-none');
       } else {
         restaurants = await apiRequest('GET', '/restaurants/my');

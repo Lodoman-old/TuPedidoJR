@@ -1726,6 +1726,8 @@ async function refreshEstimate() {
       }
       if (!rid) { showToast('Error: no se encontró el negocio', 'danger'); return; }
 
+      trackBusinessEvent('checkout_start', rid);
+
       const pickup = fulfillment === 'pickup';
       let fullAddress = '';
       let lat = addressState.lat;

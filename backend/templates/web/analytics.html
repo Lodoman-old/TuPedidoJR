@@ -1,0 +1,378 @@
+{% extends "base.html" %}
+{% block head_extra %}
+<style>
+  .analytics-kpi { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; height: 100%; background: #fff; }
+  .analytics-kpi .label { font-size: .78rem; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; }
+  .analytics-kpi .value { font-size: 1.45rem; font-weight: 700; line-height: 1.15; }
+  .analytics-kpi .hint { font-size: .75rem; color: #6b7280; }
+  .analytics-bar-row { display: grid; grid-template-columns: 92px 1fr 74px; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .analytics-bar-track { height: 12px; background: #eef2f7; border-radius: 999px; overflow: hidden; }
+  .analytics-bar-fill { height: 100%; border-radius: 999px; background: #2563eb; }
+  .analytics-bar-fill.green { background: #16a34a; }
+  .analytics-bar-fill.orange { background: #f59e0b; }
+  .analytics-bar-fill.red { background: #dc2626; }
+  .analytics-funnel-row { display: grid; grid-template-columns: 170px 1fr 90px; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .analytics-funnel-track { height: 26px; background: #eef2f7; border-radius: 8px; overflow: hidden; }
+  .analytics-funnel-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #06b6d4); border-radius: 8px; }
+  .analytics-table td, .analytics-table th { vertical-align: middle; }
+  .analytics-mini { font-size: .78rem; color: #6b7280; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="m-0"><i class="bi bi-bar-chart-line"></i> Analítica{% if not admin_view %} del negocio{% endif %}</h4>
+    <div class="analytics-mini mt-1">
+      Visitas, embudo, productos, horarios y clientes. Las visitas se empiezan a medir desde la instalación de este módulo.
+    </div>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('daily')"><i class="bi bi-filetype-csv"></i> Diario CSV</button>
+    <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('products')"><i class="bi bi-filetype-csv"></i> Productos CSV</button>
+    <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('customers')"><i class="bi bi-filetype-csv"></i> Clientes CSV</button>
+    {% if admin_view %}
+    <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('businesses')"><i class="bi bi-filetype-csv"></i> Negocios CSV</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Desde</label>
+        <input type="date" class="form-control form-control-sm" id="dateFrom">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Hasta</label>
+        <input type="date" class="form-control form-control-sm" id="dateTo">
+      </div>
+      {% if admin_view %}
+      <div class="col-12 col-md-4">
+        <label class="form-label small mb-1">Negocio</label>
+        <select class="form-select form-select-sm" id="restaurantFilter">
+          <option value="">Todos los negocios</option>
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-6 col-md-2">
+        <button class="btn btn-primary btn-sm w-100" onclick="loadAnalytics()"><i class="bi bi-funnel"></i> Aplicar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="analyticsError" class="alert alert-danger d-none"></div>
+<div id="analyticsLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+<div id="analyticsContent" class="d-none">
+  <div id="analyticsSummaryTitle" class="analytics-mini mb-2"></div>
+  <div id="analyticsKpis" class="row g-2 mb-3"></div>
+
+  <div class="row g-3">
+    <div class="col-12 col-lg-5">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Embudo</h6>
+        <p class="analytics-mini mb-3">De la visita al pedido. La conversión se calcula sobre visitas al negocio.</p>
+        <div id="analyticsFunnel"></div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-7">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Actividad diaria</h6>
+        <p class="analytics-mini mb-3">Visitas, agregados al carrito y pedidos por día.</p>
+        <div id="analyticsDaily" style="max-height:420px;overflow:auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mt-1">
+    <div class="col-12 col-lg-6">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Horas pico</h6>
+        <p class="analytics-mini mb-3">Pedidos entregados por hora del día.</p>
+        <div id="analyticsHours"></div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-6">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Días de la semana</h6>
+        <p class="analytics-mini mb-3">Pedidos entregados por día.</p>
+        <div id="analyticsWeekdays"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card p-3 mt-3">
+    <h6 class="mb-1">Productos más vendidos</h6>
+    <p class="analytics-mini mb-2">Solo pedidos entregados. Ventas antes de comisión y envío.</p>
+    <div class="table-responsive">
+      <table class="table table-sm analytics-table mb-0">
+        <thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Pedidos</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody id="analyticsProducts"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card p-3 mt-3">
+    <h6 class="mb-1">Mejores clientes</h6>
+    <p class="analytics-mini mb-2">Clientes con más compras entregadas en el periodo.</p>
+    <div class="table-responsive">
+      <table class="table table-sm analytics-table mb-0">
+        <thead><tr><th>Cliente</th><th class="text-end">Pedidos</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody id="analyticsCustomers"></tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if admin_view %}
+  <div class="card p-3 mt-3" id="analyticsBusinessCard">
+    <h6 class="mb-1">Comparativo por negocio</h6>
+    <p class="analytics-mini mb-2">Solo aparecen negocios con visitas, carrito o pedidos en el periodo.</p>
+    <div class="table-responsive">
+      <table class="table table-sm analytics-table mb-0">
+        <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Visitas</th><th class="text-end">Carrito</th><th class="text-end">Pedidos</th><th class="text-end">Ventas</th><th></th></tr></thead>
+        <tbody id="analyticsBusinesses"></tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const ANALYTICS_ADMIN = {{ 'true' if admin_view else 'false' }};
+  const ANALYTICS_FIXED_RID = {{ (restaurant_id or '')|tojson }};
+  const BUSINESS_TYPE_LABELS = {
+    restaurant: 'Restaurante', store: 'Tienda', services: 'Servicios',
+    rental: 'Rentas', lodging: 'Alojamiento', pharmacy: 'Farmacia',
+    grocery: 'Abarrotes', hardware: 'Ferretería', other: 'Otro',
+  };
+
+  const analyticsMoney = value => '$' + Number(value || 0).toFixed(2);
+  const analyticsNumber = value => new Intl.NumberFormat('es-MX').format(Number(value || 0));
+  const analyticsPct = value => (Number(value || 0)).toFixed(1) + '%';
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[char]);
+  }
+
+  function isoDay(offset = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const pad = value => String(value).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function kpi(label, value, hint = '') {
+    return `<div class="col-6 col-md-4 col-xl-2">
+      <div class="analytics-kpi">
+        <div class="label">${esc(label)}</div>
+        <div class="value">${value}</div>
+        <div class="hint">${esc(hint)}</div>
+      </div>
+    </div>`;
+  }
+
+  function bar(value, max, color = '') {
+    const pct = max > 0 ? Math.max(0, Math.min(100, Number(value || 0) / max * 100)) : 0;
+    return `<div class="analytics-bar-track"><div class="analytics-bar-fill ${color}" style="width:${pct}%"></div></div>`;
+  }
+
+  function analyticsParams(extra = {}) {
+    const params = new URLSearchParams();
+    const from = document.getElementById('dateFrom')?.value;
+    const to = document.getElementById('dateTo')?.value;
+    const rid = ANALYTICS_ADMIN
+      ? document.getElementById('restaurantFilter')?.value
+      : ANALYTICS_FIXED_RID;
+    if (from) params.set('date_from', from);
+    if (to) params.set('date_to', to);
+    if (rid) params.set('restaurant_id', rid);
+    Object.entries(extra).forEach(([key, value]) => params.set(key, value));
+    return params;
+  }
+
+  async function loadRestaurantOptions() {
+    if (!ANALYTICS_ADMIN) return;
+    try {
+      const rows = await apiRequest('GET', '/restaurants?business_type=all&limit=100');
+      const select = document.getElementById('restaurantFilter');
+      if (!select) return;
+      rows.sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+      rows.forEach(row => {
+        const option = document.createElement('option');
+        option.value = row.id;
+        option.textContent = row.name + (row.business_type ? ` · ${BUSINESS_TYPE_LABELS[row.business_type] || row.business_type}` : '');
+        select.appendChild(option);
+      });
+    } catch (e) {
+      try {
+        const rows = await apiRequest('GET', '/restaurants/my');
+        const select = document.getElementById('restaurantFilter');
+        if (!select) return;
+        rows.forEach(row => {
+          const option = document.createElement('option');
+          option.value = row.id;
+          option.textContent = row.name;
+          select.appendChild(option);
+        });
+      } catch (err) { /* filtro opcional */ }
+    }
+  }
+
+  async function loadAnalytics() {
+    const error = document.getElementById('analyticsError');
+    const loading = document.getElementById('analyticsLoading');
+    const content = document.getElementById('analyticsContent');
+    error.classList.add('d-none');
+    loading.classList.remove('d-none');
+    content.classList.add('d-none');
+    try {
+      const data = await apiRequest('GET', '/analytics/summary?' + analyticsParams().toString());
+      renderAnalytics(data);
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  function renderAnalytics(data) {
+    const t = data.totals || {};
+    const period = data.period || {};
+    const scope = data.scope || {};
+    const title = scope.restaurant_name
+      ? `${scope.restaurant_name} · ${period.date_from} a ${period.date_to}`
+      : `Todos los negocios · ${period.date_from} a ${period.date_to}`;
+    document.getElementById('analyticsSummaryTitle').textContent = title;
+
+    document.getElementById('analyticsKpis').innerHTML = [
+      kpi('Visitas', analyticsNumber(t.visits), 'Aperturas del negocio'),
+      kpi('Visitantes', analyticsNumber(t.unique_visitors), 'Únicos en el periodo'),
+      kpi('Carrito', analyticsNumber(t.cart_adds), 'Productos agregados'),
+      kpi('Pedidos', analyticsNumber(t.orders), `${analyticsNumber(t.delivered)} entregados`),
+      kpi('Conversión', analyticsPct(t.conversion), Number(t.conversion) > 100 ? 'Incluye pedidos previos a la medición' : 'Entregados / visitas'),
+      kpi('Ventas', analyticsMoney(t.revenue), 'Pedidos entregados'),
+      kpi('Ticket promedio', analyticsMoney(t.ticket_avg), 'Por pedido entregado'),
+      kpi('Reseñas', analyticsNumber(t.reviews), `${Number(t.rating_avg || 0).toFixed(1)} estrellas`),
+      kpi('Nuevos', analyticsNumber(t.new_customers), 'Primera compra'),
+      kpi('Recurrentes', analyticsNumber(t.repeat_customers), '2 o más pedidos'),
+      kpi('En riesgo', analyticsNumber(t.at_risk_customers), 'Sin comprar en 30 días'),
+      kpi('Cancelados', analyticsNumber(t.cancelled), 'En el periodo'),
+    ].join('');
+
+    const funnel = data.funnel || [];
+    const funnelMax = Math.max(...funnel.map(row => Number(row.value || 0)), 1);
+    document.getElementById('analyticsFunnel').innerHTML = funnel.map((row, index) => `
+      <div class="analytics-funnel-row">
+        <div class="small fw-semibold">${index + 1}. ${esc(row.stage)}</div>
+        <div class="analytics-funnel-track">
+          <div class="analytics-funnel-fill" style="width:${Number(row.value || 0) / funnelMax * 100}%"></div>
+        </div>
+        <div class="text-end small">
+          <strong>${analyticsNumber(row.value)}</strong><br>
+          <span class="analytics-mini">${analyticsPct(row.percent)}</span>
+        </div>
+      </div>`).join('');
+
+    const days = data.by_day || [];
+    const dayMax = Math.max(...days.flatMap(row => [Number(row.visits || 0), Number(row.orders || 0)]), 1);
+    document.getElementById('analyticsDaily').innerHTML = days.map(row => `
+      <div class="analytics-bar-row">
+        <div class="small">${esc(row.date)}</div>
+        <div>
+          ${bar(row.visits, dayMax)}
+          <div class="mt-1">${bar(row.orders, dayMax, 'green')}</div>
+        </div>
+        <div class="text-end small">
+          <span title="Visitas">${analyticsNumber(row.visits)} vis.</span><br>
+          <span class="text-success" title="Pedidos">${analyticsNumber(row.orders)} ped.</span>
+        </div>
+      </div>`).join('') || '<p class="text-muted small mb-0">Sin actividad.</p>';
+
+    const hours = data.peak_hours || [];
+    const hourMax = Math.max(...hours.map(row => Number(row.orders || 0)), 1);
+    document.getElementById('analyticsHours').innerHTML = hours.map(row => `
+      <div class="analytics-bar-row">
+        <div class="small">${esc(row.label)}</div>
+        ${bar(row.orders, hourMax, 'orange')}
+        <div class="text-end small">${analyticsNumber(row.orders)} · ${analyticsMoney(row.revenue)}</div>
+      </div>`).join('');
+
+    const weekdays = data.peak_days || [];
+    const weekdayMax = Math.max(...weekdays.map(row => Number(row.orders || 0)), 1);
+    document.getElementById('analyticsWeekdays').innerHTML = weekdays.map(row => `
+      <div class="analytics-bar-row">
+        <div class="small">${esc(row.label)}</div>
+        ${bar(row.orders, weekdayMax, 'green')}
+        <div class="text-end small">${analyticsNumber(row.orders)} · ${analyticsMoney(row.revenue)}</div>
+      </div>`).join('');
+
+    document.getElementById('analyticsProducts').innerHTML = (data.top_products || []).map(row => `
+      <tr>
+        <td>${esc(row.name)}</td>
+        <td class="text-end">${analyticsNumber(row.quantity)}</td>
+        <td class="text-end">${analyticsNumber(row.orders)}</td>
+        <td class="text-end">${analyticsMoney(row.revenue)}</td>
+      </tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted">Sin productos vendidos.</td></tr>';
+
+    document.getElementById('analyticsCustomers').innerHTML = (data.top_customers || []).map(row => `
+      <tr>
+        <td>${esc(row.name)}</td>
+        <td class="text-end">${analyticsNumber(row.orders)}</td>
+        <td class="text-end">${analyticsMoney(row.revenue)}</td>
+      </tr>`).join('') || '<tr><td colspan="3" class="text-center text-muted">Sin clientes con pedidos entregados.</td></tr>';
+
+    if (ANALYTICS_ADMIN) {
+      const rows = data.businesses || [];
+      const card = document.getElementById('analyticsBusinessCard');
+      if (card) card.classList.toggle('d-none', Boolean(scope.restaurant_id));
+      document.getElementById('analyticsBusinesses').innerHTML = rows.map(row => `
+        <tr>
+          <td>${esc(row.name)}</td>
+          <td><span class="badge bg-light text-dark border">${esc(BUSINESS_TYPE_LABELS[row.business_type] || row.business_type || 'Negocio')}</span></td>
+          <td class="text-end">${analyticsNumber(row.visits)}</td>
+          <td class="text-end">${analyticsNumber(row.cart_adds)}</td>
+          <td class="text-end">${analyticsNumber(row.orders)}</td>
+          <td class="text-end">${analyticsMoney(row.revenue)}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/web/restaurants/${row.restaurant_id}/analytics">Ver</a></td>
+        </tr>`).join('') || '<tr><td colspan="7" class="text-center text-muted">Sin actividad en el periodo.</td></tr>';
+    }
+  }
+
+  function downloadAnalytics(report) {
+    const params = analyticsParams({ report });
+    const token = sessionStorage.getItem('token');
+    fetch(`${API_BASE}/analytics/export.csv?${params.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then(async response => {
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.detail || 'No se pudo descargar');
+        }
+        return response.blob();
+      })
+      .then(blob => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `analitica_${report}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+      })
+      .catch(error => showToast(error.message, 'danger'));
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('dateFrom').value = isoDay(-29);
+    document.getElementById('dateTo').value = isoDay(0);
+    await loadRestaurantOptions();
+    await loadAnalytics();
+  });
+</script>
+{% endblock %}

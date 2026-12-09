@@ -280,6 +280,7 @@
               <li><a class="dropdown-item" href="/web/admin/transfers"><i class="bi bi-arrow-left-right"></i> Transferencias pendientes</a></li>
               <li><a class="dropdown-item" href="/web/admin/agenda"><i class="bi bi-calendar-week"></i> Agenda y saldos</a></li>
               <li><a class="dropdown-item" href="/web/admin/reports"><i class="bi bi-graph-up-arrow"></i> Reportes</a></li>
+              <li><a class="dropdown-item" href="/web/admin/analytics"><i class="bi bi-bar-chart-line"></i> Analítica</a></li>
               <li><hr class="dropdown-divider"></li>
               <li><h6 class="dropdown-header">Configuración</h6></li>
               <li><a class="dropdown-item" href="/web/admin/settings"><i class="bi bi-sliders"></i> Comisiones y ajustes</a></li>
@@ -1002,6 +1003,40 @@ async function uploadFile(file) {
   if (!r.ok) { const d = await r.json(); throw new Error(d.detail || 'Upload error'); }
   return await r.json();
 }
+function analyticsVisitorId() {
+  try {
+    let id = localStorage.getItem('analytics_visitor_id');
+    if (!id) {
+      id = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `v-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem('analytics_visitor_id', id);
+    }
+    return id;
+  } catch (e) {
+    return 'anon';
+  }
+}
+function trackBusinessEvent(eventType, restaurantId, data) {
+  if (!restaurantId) return;
+  try {
+    const token = sessionStorage.getItem('token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    fetch(`${API_BASE}/analytics/event`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        event_type: eventType,
+        restaurant_id: String(restaurantId),
+        path: window.location.pathname,
+        visitor_id: analyticsVisitorId(),
+        data: data || {},
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch (e) { /* la analítica nunca debe romper la navegación */ }
+}
 async function uploadDocument(file) {
   const token = sessionStorage.getItem('token');
   const formData = new FormData();
@@ -1134,6 +1169,13 @@ function addToCart(item) {
   else cart.push(item);
   saveCart(cart);
   if (item.restaurant_id) sessionStorage.setItem('cartRestaurantId', item.restaurant_id);
+  if (item.restaurant_id) {
+    trackBusinessEvent('add_to_cart', item.restaurant_id, {
+      menu_item_id: item.menu_item_id,
+      name: item.name,
+      quantity: item.quantity || 1,
+    });
+  }
   return true;
 }
 function removeFromCart(key) {

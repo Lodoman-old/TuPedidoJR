@@ -238,13 +238,13 @@ async def _appointments(
 ) -> list[Appointment]:
     stmt = select(Appointment).where(
         Appointment.status == "completed",
-        Appointment.start_at >= start,
-        Appointment.start_at < end,
+        Appointment.end_at >= start,
+        Appointment.end_at < end,
     )
     if restaurant_ids:
         stmt = stmt.where(Appointment.restaurant_id.in_(restaurant_ids))
     return list(
-        (await db.execute(stmt.order_by(Appointment.start_at.asc()))).scalars().all()
+        (await db.execute(stmt.order_by(Appointment.end_at.asc()))).scalars().all()
     )
 
 
@@ -262,8 +262,8 @@ async def _bookings(
             RentalBooking.booking_kind == kind,
             RentalBooking.status == status,
             RentalBooking.is_block.is_(False),
-            RentalBooking.start_at >= start,
-            RentalBooking.start_at < end,
+            RentalBooking.end_at >= start,
+            RentalBooking.end_at < end,
         )
         .options(
             selectinload(RentalBooking.items),
@@ -273,7 +273,7 @@ async def _bookings(
     if restaurant_ids:
         stmt = stmt.where(RentalBooking.restaurant_id.in_(restaurant_ids))
     return list(
-        (await db.execute(stmt.order_by(RentalBooking.start_at.asc()))).scalars().all()
+        (await db.execute(stmt.order_by(RentalBooking.end_at.asc()))).scalars().all()
     )
 
 
@@ -649,17 +649,17 @@ async def analytics_summary(
             entry["revenue"] += revenue
 
     for appointment in appointments:
-        start_at = (
-            appointment.start_at.astimezone(tz)
-            if appointment.start_at.tzinfo
-            else appointment.start_at
+        completed_at = (
+            appointment.end_at.astimezone(tz)
+            if appointment.end_at.tzinfo
+            else appointment.end_at
         )
         revenue = _money(appointment.price)
-        add_day(start_at.date().isoformat(), "appointments", revenue)
-        by_hour[start_at.hour]["orders"] += 1
-        by_hour[start_at.hour]["revenue"] += revenue
-        by_weekday[start_at.weekday()]["orders"] += 1
-        by_weekday[start_at.weekday()]["revenue"] += revenue
+        add_day(completed_at.date().isoformat(), "appointments", revenue)
+        by_hour[completed_at.hour]["orders"] += 1
+        by_hour[completed_at.hour]["revenue"] += revenue
+        by_weekday[completed_at.weekday()]["orders"] += 1
+        by_weekday[completed_at.weekday()]["revenue"] += revenue
         add_customer(appointment.client_user_id, revenue)
         entry = business_rows.get(str(appointment.restaurant_id))
         if entry:
@@ -669,15 +669,15 @@ async def analytics_summary(
 
     for kind, bookings in (("rentals", rentals), ("lodging", lodging)):
         for booking in bookings:
-            start_at = (
-                booking.start_at.astimezone(tz)
-                if booking.start_at.tzinfo
-                else booking.start_at
+            completed_at = (
+                booking.end_at.astimezone(tz)
+                if booking.end_at.tzinfo
+                else booking.end_at
             )
             revenue = _booking_total(booking)
-            add_day(start_at.date().isoformat(), kind, revenue)
-            by_weekday[start_at.weekday()]["orders"] += 1
-            by_weekday[start_at.weekday()]["revenue"] += revenue
+            add_day(completed_at.date().isoformat(), kind, revenue)
+            by_weekday[completed_at.weekday()]["orders"] += 1
+            by_weekday[completed_at.weekday()]["revenue"] += revenue
             add_customer(booking.client_user_id, revenue)
             entry = business_rows.get(str(booking.restaurant_id))
             if entry:

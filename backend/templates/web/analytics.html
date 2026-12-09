@@ -300,7 +300,7 @@
       kpi('Visitantes', analyticsNumber(t.unique_visitors), 'Únicos en el periodo'),
       kpi('Carrito', analyticsNumber(t.cart_adds), 'Productos agregados'),
       kpi('Operaciones', analyticsNumber(t.transactions), [
-        t.orders ? analyticsPlural(t.orders, 'pedido', 'pedidos') : '',
+        t.delivered ? analyticsPlural(t.delivered, 'pedido', 'pedidos') : '',
         t.appointments ? analyticsPlural(t.appointments, 'cita', 'citas') : '',
         t.rentals ? analyticsPlural(t.rentals, 'renta', 'rentas') : '',
         t.lodging ? analyticsPlural(t.lodging, 'estancia', 'estancias') : '',
@@ -316,7 +316,7 @@
     ].join('');
 
     const segments = [
-      { label: 'Pedidos', count: t.orders, revenue: t.orders_revenue, hint: `${analyticsNumber(t.delivered)} entregados` },
+      { label: 'Pedidos', count: t.delivered, revenue: t.orders_revenue, hint: `${analyticsNumber(t.orders)} pedidos en total` },
       { label: 'Citas', count: t.appointments, revenue: t.appointments_revenue, hint: 'Servicios completados' },
       { label: 'Rentas', count: t.rentals, revenue: t.rentals_revenue, hint: 'Reservas completadas' },
       { label: 'Alojamiento', count: t.lodging, revenue: t.lodging_revenue, hint: 'Estancias finalizadas' },

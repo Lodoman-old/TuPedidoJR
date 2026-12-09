@@ -26,13 +26,22 @@
       Visitas, embudo, productos, horarios y clientes. Las visitas se empiezan a medir desde la instalación de este módulo.
     </div>
   </div>
-  <div class="d-flex gap-2 flex-wrap">
+  <div class="d-flex gap-2 flex-wrap align-items-center">
     <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('daily')"><i class="bi bi-filetype-csv"></i> Diario CSV</button>
     <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('products')"><i class="bi bi-filetype-csv"></i> Productos CSV</button>
     <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('customers')"><i class="bi bi-filetype-csv"></i> Clientes CSV</button>
-    {% if admin_view %}
-    <button class="btn btn-outline-secondary btn-sm" onclick="downloadAnalytics('businesses')"><i class="bi bi-filetype-csv"></i> Negocios CSV</button>
-    {% endif %}
+    <div class="btn-group btn-group-sm">
+      <button class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-three-dots"></i> Más CSV</button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><button class="dropdown-item" onclick="downloadAnalytics('services')">Servicios y citas</button></li>
+        <li><button class="dropdown-item" onclick="downloadAnalytics('rentals')">Rentas</button></li>
+        <li><button class="dropdown-item" onclick="downloadAnalytics('lodging')">Alojamiento</button></li>
+        {% if admin_view %}
+        <li><hr class="dropdown-divider"></li>
+        <li><button class="dropdown-item" onclick="downloadAnalytics('businesses')">Comparativo de negocios</button></li>
+        {% endif %}
+      </ul>
+    </div>
   </div>
 </div>
 
@@ -67,6 +76,7 @@
 <div id="analyticsContent" class="d-none">
   <div id="analyticsSummaryTitle" class="analytics-mini mb-2"></div>
   <div id="analyticsKpis" class="row g-2 mb-3"></div>
+  <div id="analyticsSegments" class="row g-2 mb-3"></div>
 
   <div class="row g-3">
     <div class="col-12 col-lg-5">
@@ -79,7 +89,7 @@
     <div class="col-12 col-lg-7">
       <div class="card p-3 h-100">
         <h6 class="mb-1">Actividad diaria</h6>
-        <p class="analytics-mini mb-3">Visitas, agregados al carrito y pedidos por día.</p>
+        <p class="analytics-mini mb-3">Visitas y operaciones por día (pedidos, citas, rentas y estancias).</p>
         <div id="analyticsDaily" style="max-height:420px;overflow:auto"></div>
       </div>
     </div>
@@ -89,20 +99,20 @@
     <div class="col-12 col-lg-6">
       <div class="card p-3 h-100">
         <h6 class="mb-1">Horas pico</h6>
-        <p class="analytics-mini mb-3">Pedidos entregados por hora del día.</p>
+        <p class="analytics-mini mb-3">Pedidos y citas por hora del día.</p>
         <div id="analyticsHours"></div>
       </div>
     </div>
     <div class="col-12 col-lg-6">
       <div class="card p-3 h-100">
         <h6 class="mb-1">Días de la semana</h6>
-        <p class="analytics-mini mb-3">Pedidos entregados por día.</p>
+        <p class="analytics-mini mb-3">Operaciones completadas por día.</p>
         <div id="analyticsWeekdays"></div>
       </div>
     </div>
   </div>
 
-  <div class="card p-3 mt-3">
+  <div class="card p-3 mt-3 d-none" id="analyticsProductsCard">
     <h6 class="mb-1">Productos más vendidos</h6>
     <p class="analytics-mini mb-2">Solo pedidos entregados. Ventas antes de comisión y envío.</p>
     <div class="table-responsive">
@@ -113,12 +123,45 @@
     </div>
   </div>
 
-  <div class="card p-3 mt-3">
-    <h6 class="mb-1">Mejores clientes</h6>
-    <p class="analytics-mini mb-2">Clientes con más compras entregadas en el periodo.</p>
+  <div class="card p-3 mt-3 d-none" id="analyticsServicesCard">
+    <h6 class="mb-1">Servicios y citas más solicitados</h6>
+    <p class="analytics-mini mb-2">Citas completadas. Ventas antes de comisión.</p>
     <div class="table-responsive">
       <table class="table table-sm analytics-table mb-0">
-        <thead><tr><th>Cliente</th><th class="text-end">Pedidos</th><th class="text-end">Ventas</th></tr></thead>
+        <thead><tr><th>Servicio</th><th class="text-end">Citas</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody id="analyticsServices"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card p-3 mt-3 d-none" id="analyticsRentalsCard">
+    <h6 class="mb-1">Artículos más rentados</h6>
+    <p class="analytics-mini mb-2">Reservas de renta completadas.</p>
+    <div class="table-responsive">
+      <table class="table table-sm analytics-table mb-0">
+        <thead><tr><th>Artículo</th><th class="text-end">Cantidad</th><th class="text-end">Reservas</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody id="analyticsRentals"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card p-3 mt-3 d-none" id="analyticsLodgingCard">
+    <h6 class="mb-1">Unidades más reservadas</h6>
+    <p class="analytics-mini mb-2">Estancias finalizadas. Noches y ventas antes de comisión.</p>
+    <div class="table-responsive">
+      <table class="table table-sm analytics-table mb-0">
+        <thead><tr><th>Unidad</th><th class="text-end">Estancias</th><th class="text-end">Noches</th><th class="text-end">Ventas</th></tr></thead>
+        <tbody id="analyticsLodging"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card p-3 mt-3">
+    <h6 class="mb-1">Mejores clientes</h6>
+    <p class="analytics-mini mb-2">Clientes con más compras, citas o reservas en el periodo.</p>
+    <div class="table-responsive">
+      <table class="table table-sm analytics-table mb-0">
+        <thead><tr><th>Cliente</th><th class="text-end">Operaciones</th><th class="text-end">Ventas</th></tr></thead>
         <tbody id="analyticsCustomers"></tbody>
       </table>
     </div>
@@ -127,10 +170,10 @@
   {% if admin_view %}
   <div class="card p-3 mt-3" id="analyticsBusinessCard">
     <h6 class="mb-1">Comparativo por negocio</h6>
-    <p class="analytics-mini mb-2">Solo aparecen negocios con visitas, carrito o pedidos en el periodo.</p>
+    <p class="analytics-mini mb-2">Solo aparecen negocios con visitas, carrito, pedidos, citas o reservas en el periodo.</p>
     <div class="table-responsive">
-      <table class="table table-sm analytics-table mb-0">
-        <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Visitas</th><th class="text-end">Carrito</th><th class="text-end">Pedidos</th><th class="text-end">Ventas</th><th></th></tr></thead>
+      <table class="table table-sm analytics-table mb-0" style="min-width:900px">
+        <thead><tr><th>Negocio</th><th>Tipo</th><th class="text-end">Visitas</th><th class="text-end">Carrito</th><th class="text-end">Pedidos</th><th class="text-end">Citas</th><th class="text-end">Rentas</th><th class="text-end">Aloj.</th><th class="text-end">Operaciones</th><th class="text-end">Ventas</th><th></th></tr></thead>
         <tbody id="analyticsBusinesses"></tbody>
       </table>
     </div>
@@ -151,6 +194,8 @@
   const analyticsMoney = value => '$' + Number(value || 0).toFixed(2);
   const analyticsNumber = value => new Intl.NumberFormat('es-MX').format(Number(value || 0));
   const analyticsPct = value => (Number(value || 0)).toFixed(1) + '%';
+  const analyticsPlural = (value, singular, plural) =>
+    `${analyticsNumber(value)} ${Number(value) === 1 ? singular : plural}`;
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -254,16 +299,36 @@
       kpi('Visitas', analyticsNumber(t.visits), 'Aperturas del negocio'),
       kpi('Visitantes', analyticsNumber(t.unique_visitors), 'Únicos en el periodo'),
       kpi('Carrito', analyticsNumber(t.cart_adds), 'Productos agregados'),
-      kpi('Pedidos', analyticsNumber(t.orders), `${analyticsNumber(t.delivered)} entregados`),
-      kpi('Conversión', analyticsPct(t.conversion), Number(t.conversion) > 100 ? 'Incluye pedidos previos a la medición' : 'Entregados / visitas'),
-      kpi('Ventas', analyticsMoney(t.revenue), 'Pedidos entregados'),
-      kpi('Ticket promedio', analyticsMoney(t.ticket_avg), 'Por pedido entregado'),
+      kpi('Operaciones', analyticsNumber(t.transactions), [
+        t.orders ? analyticsPlural(t.orders, 'pedido', 'pedidos') : '',
+        t.appointments ? analyticsPlural(t.appointments, 'cita', 'citas') : '',
+        t.rentals ? analyticsPlural(t.rentals, 'renta', 'rentas') : '',
+        t.lodging ? analyticsPlural(t.lodging, 'estancia', 'estancias') : '',
+      ].filter(Boolean).join(' · ') || 'Pedidos, citas y reservas'),
+      kpi('Conversión', analyticsPct(t.conversion), Number(t.conversion) > 100 ? 'Incluye operaciones previas a la medición' : 'Operaciones / visitas'),
+      kpi('Ventas', analyticsMoney(t.revenue), 'Pedidos, citas y reservas'),
+      kpi('Ticket promedio', analyticsMoney(t.ticket_avg), 'Por operación completada'),
       kpi('Reseñas', analyticsNumber(t.reviews), `${Number(t.rating_avg || 0).toFixed(1)} estrellas`),
-      kpi('Nuevos', analyticsNumber(t.new_customers), 'Primera compra'),
-      kpi('Recurrentes', analyticsNumber(t.repeat_customers), '2 o más pedidos'),
+      kpi('Nuevos', analyticsNumber(t.new_customers), 'Primera compra o reserva'),
+      kpi('Recurrentes', analyticsNumber(t.repeat_customers), '2 o más operaciones'),
       kpi('En riesgo', analyticsNumber(t.at_risk_customers), 'Sin comprar en 30 días'),
-      kpi('Cancelados', analyticsNumber(t.cancelled), 'En el periodo'),
+      kpi('Cancelados', analyticsNumber(t.cancelled), 'Pedidos cancelados'),
     ].join('');
+
+    const segments = [
+      { label: 'Pedidos', count: t.orders, revenue: t.orders_revenue, hint: `${analyticsNumber(t.delivered)} entregados` },
+      { label: 'Citas', count: t.appointments, revenue: t.appointments_revenue, hint: 'Servicios completados' },
+      { label: 'Rentas', count: t.rentals, revenue: t.rentals_revenue, hint: 'Reservas completadas' },
+      { label: 'Alojamiento', count: t.lodging, revenue: t.lodging_revenue, hint: 'Estancias finalizadas' },
+    ].filter(row => Number(row.count || 0) > 0 || Number(row.revenue || 0) > 0);
+    document.getElementById('analyticsSegments').innerHTML = segments.map(row => `
+      <div class="col-6 col-md-3">
+        <div class="analytics-kpi">
+          <div class="label">${esc(row.label)}</div>
+          <div class="value">${analyticsNumber(row.count)}</div>
+          <div class="hint">${esc(row.hint)} · ${analyticsMoney(row.revenue)}</div>
+        </div>
+      </div>`).join('');
 
     const funnel = data.funnel || [];
     const funnelMax = Math.max(...funnel.map(row => Number(row.value || 0)), 1);
@@ -280,17 +345,17 @@
       </div>`).join('');
 
     const days = data.by_day || [];
-    const dayMax = Math.max(...days.flatMap(row => [Number(row.visits || 0), Number(row.orders || 0)]), 1);
+    const dayMax = Math.max(...days.flatMap(row => [Number(row.visits || 0), Number(row.transactions || 0)]), 1);
     document.getElementById('analyticsDaily').innerHTML = days.map(row => `
       <div class="analytics-bar-row">
         <div class="small">${esc(row.date)}</div>
         <div>
           ${bar(row.visits, dayMax)}
-          <div class="mt-1">${bar(row.orders, dayMax, 'green')}</div>
+          <div class="mt-1">${bar(row.transactions, dayMax, 'green')}</div>
         </div>
         <div class="text-end small">
           <span title="Visitas">${analyticsNumber(row.visits)} vis.</span><br>
-          <span class="text-success" title="Pedidos">${analyticsNumber(row.orders)} ped.</span>
+          <span class="text-success" title="Operaciones completadas">${analyticsNumber(row.transactions)} mov.</span>
         </div>
       </div>`).join('') || '<p class="text-muted small mb-0">Sin actividad.</p>';
 
@@ -312,20 +377,69 @@
         <div class="text-end small">${analyticsNumber(row.orders)} · ${analyticsMoney(row.revenue)}</div>
       </div>`).join('');
 
-    document.getElementById('analyticsProducts').innerHTML = (data.top_products || []).map(row => `
-      <tr>
+    function renderAnalyticsTable(cardId, bodyId, rows, emptyMessage, mapper, colspan) {
+      const card = document.getElementById(cardId);
+      const body = document.getElementById(bodyId);
+      if (!card || !body) return;
+      card.classList.toggle('d-none', !rows.length);
+      body.innerHTML = rows.length
+        ? rows.map(mapper).join('')
+        : `<tr><td colspan="${colspan}" class="text-center text-muted">${emptyMessage}</td></tr>`;
+    }
+
+    renderAnalyticsTable(
+      'analyticsProductsCard', 'analyticsProducts', data.top_products || [],
+      'Sin productos vendidos.',
+      row => `<tr>
         <td>${esc(row.name)}</td>
         <td class="text-end">${analyticsNumber(row.quantity)}</td>
         <td class="text-end">${analyticsNumber(row.orders)}</td>
         <td class="text-end">${analyticsMoney(row.revenue)}</td>
-      </tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted">Sin productos vendidos.</td></tr>';
+      </tr>`,
+      4,
+    );
+
+    renderAnalyticsTable(
+      'analyticsServicesCard', 'analyticsServices', data.top_services || [],
+      'Sin citas completadas.',
+      row => `<tr>
+        <td>${esc(row.name)}</td>
+        <td class="text-end">${analyticsNumber(row.bookings)}</td>
+        <td class="text-end">${analyticsMoney(row.revenue)}</td>
+      </tr>`,
+      3,
+    );
+
+    renderAnalyticsTable(
+      'analyticsRentalsCard', 'analyticsRentals', data.top_rentals || [],
+      'Sin rentas completadas.',
+      row => `<tr>
+        <td>${esc(row.name)}</td>
+        <td class="text-end">${analyticsNumber(row.quantity)}</td>
+        <td class="text-end">${analyticsNumber(row.bookings)}</td>
+        <td class="text-end">${analyticsMoney(row.revenue)}</td>
+      </tr>`,
+      4,
+    );
+
+    renderAnalyticsTable(
+      'analyticsLodgingCard', 'analyticsLodging', data.top_lodging || [],
+      'Sin estancias finalizadas.',
+      row => `<tr>
+        <td>${esc(row.name)}</td>
+        <td class="text-end">${analyticsNumber(row.bookings)}</td>
+        <td class="text-end">${Number(row.nights || 0).toFixed(1)}</td>
+        <td class="text-end">${analyticsMoney(row.revenue)}</td>
+      </tr>`,
+      4,
+    );
 
     document.getElementById('analyticsCustomers').innerHTML = (data.top_customers || []).map(row => `
       <tr>
         <td>${esc(row.name)}</td>
         <td class="text-end">${analyticsNumber(row.orders)}</td>
         <td class="text-end">${analyticsMoney(row.revenue)}</td>
-      </tr>`).join('') || '<tr><td colspan="3" class="text-center text-muted">Sin clientes con pedidos entregados.</td></tr>';
+      </tr>`).join('') || '<tr><td colspan="3" class="text-center text-muted">Sin clientes con operaciones completadas.</td></tr>';
 
     if (ANALYTICS_ADMIN) {
       const rows = data.businesses || [];
@@ -338,9 +452,13 @@
           <td class="text-end">${analyticsNumber(row.visits)}</td>
           <td class="text-end">${analyticsNumber(row.cart_adds)}</td>
           <td class="text-end">${analyticsNumber(row.orders)}</td>
+          <td class="text-end">${analyticsNumber(row.appointments)}</td>
+          <td class="text-end">${analyticsNumber(row.rentals)}</td>
+          <td class="text-end">${analyticsNumber(row.lodging)}</td>
+          <td class="text-end">${analyticsNumber(row.transactions)}</td>
           <td class="text-end">${analyticsMoney(row.revenue)}</td>
           <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="/web/restaurants/${row.restaurant_id}/analytics">Ver</a></td>
-        </tr>`).join('') || '<tr><td colspan="7" class="text-center text-muted">Sin actividad en el periodo.</td></tr>';
+        </tr>`).join('') || '<tr><td colspan="11" class="text-center text-muted">Sin actividad en el periodo.</td></tr>';
     }
   }
 

@@ -179,6 +179,36 @@ async def export_analytics_csv(
             ["Producto", "Cantidad", "Pedidos", "Ventas"],
             f"analitica_productos_{period['date_from']}_{period['date_to']}.csv",
         )
+    if report == "services":
+        rows = [
+            [row["name"], row["bookings"], row["revenue"]]
+            for row in data["top_services"]
+        ]
+        return _csv_response(
+            rows,
+            ["Servicio", "Citas", "Ventas"],
+            f"analitica_servicios_{period['date_from']}_{period['date_to']}.csv",
+        )
+    if report == "rentals":
+        rows = [
+            [row["name"], row["quantity"], row["bookings"], row["revenue"]]
+            for row in data["top_rentals"]
+        ]
+        return _csv_response(
+            rows,
+            ["Artículo", "Cantidad", "Reservas", "Ventas"],
+            f"analitica_rentas_{period['date_from']}_{period['date_to']}.csv",
+        )
+    if report == "lodging":
+        rows = [
+            [row["name"], row["bookings"], row.get("nights", 0), row["revenue"]]
+            for row in data["top_lodging"]
+        ]
+        return _csv_response(
+            rows,
+            ["Unidad", "Estancias", "Noches", "Ventas"],
+            f"analitica_alojamiento_{period['date_from']}_{period['date_to']}.csv",
+        )
     if report == "customers":
         rows = [
             [row["name"], row["orders"], row["revenue"]]
@@ -186,7 +216,7 @@ async def export_analytics_csv(
         ]
         return _csv_response(
             rows,
-            ["Cliente", "Pedidos", "Ventas"],
+            ["Cliente", "Operaciones", "Ventas"],
             f"analitica_clientes_{period['date_from']}_{period['date_to']}.csv",
         )
     if report == "businesses":
@@ -197,13 +227,28 @@ async def export_analytics_csv(
                 row["visits"],
                 row["cart_adds"],
                 row["orders"],
+                row["appointments"],
+                row["rentals"],
+                row["lodging"],
+                row["transactions"],
                 row["revenue"],
             ]
             for row in data["businesses"]
         ]
         return _csv_response(
             rows,
-            ["Negocio", "Tipo", "Visitas", "Carrito", "Pedidos", "Ventas"],
+            [
+                "Negocio",
+                "Tipo",
+                "Visitas",
+                "Carrito",
+                "Pedidos",
+                "Citas",
+                "Rentas",
+                "Alojamiento",
+                "Operaciones",
+                "Ventas",
+            ],
             f"analitica_negocios_{period['date_from']}_{period['date_to']}.csv",
         )
     if report != "daily":
@@ -216,8 +261,11 @@ async def export_analytics_csv(
             row["cart_adds"],
             row["checkouts"],
             row["orders"],
-            row["delivered"],
-            row["revenue"],
+            row["appointments"],
+            row["rentals"],
+            row["lodging"],
+            row["transactions"],
+            row["sales"],
         ]
         for row in data["by_day"]
     ]
@@ -230,7 +278,10 @@ async def export_analytics_csv(
             "Agregados al carrito",
             "Checkouts",
             "Pedidos",
-            "Entregados",
+            "Citas",
+            "Rentas",
+            "Alojamiento",
+            "Operaciones",
             "Ventas",
         ],
         f"analitica_diaria_{period['date_from']}_{period['date_to']}.csv",

@@ -174,6 +174,151 @@ async def test_analytics_admin_compares_businesses(
     assert row["revenue"] == "130.00"
 
 
+async def test_analytics_includes_appointments_rentals_and_lodging(
+    client, db_session, admin_token,
+):
+    from app.models.appointment import Appointment
+    from app.models.business_service import BusinessService
+    from app.models.rental_booking import RentalBooking, RentalBookingItem
+
+    restaurant, _order = await _seed_order(db_session, admin_token)
+    admin_id = uuid.UUID(decode_access_token(admin_token)["sub"])
+    now = datetime.now(timezone.utc)
+    service = BusinessService(
+        restaurant_id=restaurant.id,
+        name="Corte de cabello",
+        duration_min=30,
+        price=Decimal("200.00"),
+        is_active=True,
+    )
+    db_session.add(service)
+    await db_session.flush()
+    db_session.add(
+        Appointment(
+            restaurant_id=restaurant.id,
+            service_id=service.id,
+            client_user_id=admin_id,
+            client_name="Cliente Cita",
+            start_at=now,
+            end_at=now + timedelta(minutes=30),
+            status="completed",
+            price=Decimal("200.00"),
+            business_fee=Decimal("5.00"),
+            platform_fee=Decimal("15.00"),
+        )
+    )
+    rental = RentalBooking(
+        restaurant_id=restaurant.id,
+        client_user_id=admin_id,
+        client_name="Cliente Renta",
+        start_at=now,
+        end_at=now + timedelta(hours=2),
+        booking_kind="rental",
+        status="completed",
+        business_fee=Decimal("5.00"),
+        platform_fee=Decimal("15.00"),
+    )
+    rental.items.append(
+        RentalBookingItem(
+            name="Salón de fiestas",
+            quantity=1,
+            unit_price=Decimal("300.00"),
+            duration_min=120,
+            start_at=now,
+            end_at=now + timedelta(hours=2),
+            subtotal=Decimal("300.00"),
+        )
+    )
+    db_session.add(rental)
+    lodging = RentalBooking(
+        restaurant_id=restaurant.id,
+        client_user_id=admin_id,
+        client_name="Huésped",
+        start_at=now,
+        end_at=now + timedelta(days=2),
+        booking_kind="lodging",
+        status="checked_out",
+        adults=2,
+        children=0,
+        business_fee=Decimal("5.00"),
+        platform_fee=Decimal("15.00"),
+    )
+    lodging.items.append(
+        RentalBookingItem(
+            name="Habitación doble",
+            quantity=1,
+            unit_price=Decimal("250.00"),
+            duration_min=2880,
+            start_at=now,
+            end_at=now + timedelta(days=2),
+            subtotal=Decimal("500.00"),
+        )
+    )
+    db_session.add(lodging)
+    await db_session.commit()
+
+    for visitor in ("v1", "v2", "v3", "v4"):
+        await client.post(
+            "/api/v1/analytics/event",
+            json={
+                "event_type": "business_view",
+                "restaurant_id": str(restaurant.id),
+                "visitor_id": visitor,
+            },
+        )
+
+    response = await client.get(
+        "/api/v1/analytics/summary",
+        headers=_headers(admin_token),
+        params={
+            "date_from": date.today().isoformat(),
+            "date_to": date.today().isoformat(),
+            "restaurant_id": str(restaurant.id),
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    totals = data["totals"]
+    assert totals["orders"] == 1
+    assert totals["appointments"] == 1
+    assert totals["rentals"] == 1
+    assert totals["lodging"] == 1
+    assert totals["transactions"] == 4
+    assert totals["orders_revenue"] == "130.00"
+    assert totals["appointments_revenue"] == "200.00"
+    assert totals["rentals_revenue"] == "300.00"
+    assert totals["lodging_revenue"] == "500.00"
+    assert totals["revenue"] == "1130.00"
+    assert totals["conversion"] == 100.0
+    assert data["top_services"][0]["name"] == "Corte de cabello"
+    assert data["top_services"][0]["revenue"] == "200.00"
+    assert data["top_rentals"][0]["name"] == "Salón de fiestas"
+    assert data["top_rentals"][0]["revenue"] == "300.00"
+    assert data["top_lodging"][0]["name"] == "Habitación doble"
+    assert data["top_lodging"][0]["nights"] == 2.0
+    assert data["top_lodging"][0]["revenue"] == "500.00"
+    day = next(
+        row for row in data["by_day"]
+        if row["date"] == date.today().isoformat()
+    )
+    assert day["transactions"] == 4
+    assert day["sales"] == "1130.00"
+
+    export = await client.get(
+        "/api/v1/analytics/export.csv",
+        headers=_headers(admin_token),
+        params={
+            "report": "services",
+            "date_from": date.today().isoformat(),
+            "date_to": date.today().isoformat(),
+            "restaurant_id": str(restaurant.id),
+        },
+    )
+    assert export.status_code == 200
+    assert "Servicio" in export.text.splitlines()[0]
+    assert "Corte de cabello" in export.text
+
+
 async def test_analytics_business_can_only_see_own_business(
     client, db_session, admin_token,
 ):

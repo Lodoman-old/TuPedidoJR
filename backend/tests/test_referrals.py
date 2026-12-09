@@ -283,6 +283,58 @@ class TestReferralCredits:
         )
         assert amount == Decimal("0.00")
 
+    async def test_credit_awarded_when_loyalty_is_disabled(self, db_session, shop):
+        from app.models.setting import Setting
+
+        restaurant, _item = shop
+        db_session.add(Setting(key="LOYALTY_ENABLED", value="false"))
+        await db_session.commit()
+        referrer = User(
+            name="Padrino Sin Puntos",
+            email="padrino-nopoints@test.com",
+            password_hash="x",
+            is_active=True,
+            referral_code="PADRINO2",
+        )
+        referred = User(
+            name="Ahijado Sin Puntos",
+            email="ahijado-nopoints@test.com",
+            password_hash="x",
+            is_active=True,
+        )
+        db_session.add_all([referrer, referred])
+        await db_session.flush()
+        referred.referred_by = referrer.id
+        order = Order(
+            user_id=referred.id,
+            restaurant_id=restaurant.id,
+            status="delivered",
+            subtotal=Decimal("100.00"),
+            delivery_fee=Decimal("25.00"),
+            total=Decimal("130.00"),
+            delivery_address="Calle 1",
+            delivery_location="SRID=4326;POINT(-99.13 19.43)",
+            payment_method="cash",
+            payment_status="paid",
+            placed_at=datetime.now(timezone.utc),
+            points_awarded=False,
+            referral_credit_amount=Decimal("0.00"),
+        )
+        db_session.add(order)
+        await db_session.commit()
+
+        await award_on_delivery(db_session, order)
+        await db_session.commit()
+        credits = (
+            await db_session.execute(
+                select(UserCredit).where(
+                    UserCredit.user_id.in_((referrer.id, referred.id))
+                )
+            )
+        ).scalars().all()
+        assert len(credits) == 2
+        assert all(credit.status == "active" for credit in credits)
+
     async def test_summary_generates_missing_referral_code(self, db_session):
         user = User(
             name="Sin Código",

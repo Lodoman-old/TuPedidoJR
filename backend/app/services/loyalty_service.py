@@ -78,25 +78,25 @@ async def apply_redemption(
 
 async def award_on_delivery(db: AsyncSession, order: Order) -> None:
     config = await loyalty_config(db)
-    if not config["enabled"] or order.points_awarded:
-        return
     result = await db.execute(select(User).where(User.id == order.user_id))
     user = result.scalar_one_or_none()
     if not user:
         return
 
-    points = earned_points(Decimal(order.subtotal or 0), config["points_per_100"])
-    if points:
-        user.loyalty_points = int(user.loyalty_points or 0) + points
-    order.points_awarded = True
+    if config["enabled"] and not order.points_awarded:
+        points = earned_points(Decimal(order.subtotal or 0), config["points_per_100"])
+        if points:
+            user.loyalty_points = int(user.loyalty_points or 0) + points
+        order.points_awarded = True
 
     if user.referred_by and not user.referral_bonus_awarded:
         from app.services.referral_service import award_referral_credits, referral_config
 
         referral_config_data = await referral_config(db)
         if referral_config_data["mode"] == "credit":
+            # El crédito de referidos no depende de que los puntos estén activos.
             await award_referral_credits(db, user)
-        else:
+        elif config["enabled"]:
             bonus = config["referral_bonus"]
             if bonus:
                 user.loyalty_points = int(user.loyalty_points or 0) + bonus

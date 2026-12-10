@@ -1147,6 +1147,7 @@ async function loadMandadosWeb() {
         if (['accepted', 'buying', 'purchased'].includes(m.status)) {
           html += `<button class="btn btn-sm btn-outline-danger mt-2" onclick="failMandadoWeb('${m.id}')">No se pudo entregar</button>`;
         }
+        html += `<button class="btn btn-sm btn-outline-dark mt-2" onclick="openServiceChat('mandado', '${m.id}', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat cliente</button>`;
         html += `</div>`;
       }
     } else { html += '<p class="text-muted">No tienes mandados activos</p>'; }
@@ -1325,6 +1326,7 @@ async function loadShipmentsWeb() {
           html += `<button class="btn btn-sm btn-success mt-2" onclick="showShipmentDeliver('${s.id}', ${Number(s.amount_to_collect)})">Entregar</button>
                    <button class="btn btn-sm btn-outline-danger mt-2" onclick="failShipmentWeb('${s.id}')">No entregado</button>`;
         }
+        html += `<button class="btn btn-sm btn-outline-dark mt-2" onclick="openServiceChat('shipment', '${s.id}', 'Chat con el negocio')"><i class="bi bi-shop"></i> Chat negocio</button>`;
         html += '</div>';
       }
     } else html += '<p class="text-muted">No tienes envíos activos</p>';
@@ -1613,6 +1615,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const chatOrder = params.get('chat_order');
   if (chatOrder) {
     setTimeout(() => openOrderChat(chatOrder, params.get('channel') || 'courier', 'Chat con el cliente'), 800);
+  }
+  const serviceChat = params.get('chat');
+  const serviceId = params.get('id');
+  if (serviceChat && serviceId && ['shipment', 'mandado'].includes(serviceChat)) {
+    setTimeout(() => openServiceChat(
+      serviceChat,
+      serviceId,
+      serviceChat === 'shipment' ? 'Chat con el negocio' : 'Chat con el cliente',
+    ), 800);
   }
 });
 </script>

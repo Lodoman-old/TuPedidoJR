@@ -129,6 +129,7 @@
   };
   const COD_LABELS = { not_required: 'Sin cobro', pending: 'Por cobrar', collected: 'Cobrado' };
   let shipments = [];
+  let shipmentChatOpened = false;
   let filter = 'all';
   let map = null;
   let marker = null;
@@ -225,8 +226,19 @@
           <td>${money(s.platform_fee)}</td>
           <td>${Number(s.amount_to_collect) > 0 ? `<strong>${money(s.amount_to_collect)}</strong>` : '<span class="text-muted">—</span>'}</td>
           <td><span class="badge bg-${STATUS_COLORS[s.status] || 'secondary'}">${STATUS_LABELS[s.status] || s.status}</span></td>
-          <td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="openDetail('${s.id}')"><i class="bi bi-eye"></i></button></td>
+          <td class="text-end">
+            ${s.delivery_person_id ? `<button class="btn btn-sm btn-outline-dark me-1" onclick="openServiceChat('shipment', '${s.id}', 'Chat con el repartidor')"><i class="bi bi-chat-dots"></i></button>` : ''}
+            <button class="btn btn-sm btn-outline-primary" onclick="openDetail('${s.id}')"><i class="bi bi-eye"></i></button>
+          </td>
         </tr>`).join('')}</tbody></table></div>`;
+    if (!shipmentChatOpened) {
+      const params = new URLSearchParams(window.location.search);
+      const chatId = params.get('id');
+      if (params.get('chat') === 'shipment' && chatId) {
+        shipmentChatOpened = true;
+        setTimeout(() => openServiceChat('shipment', chatId, 'Chat con el repartidor'), 400);
+      }
+    }
   }
 
   function initMap() {

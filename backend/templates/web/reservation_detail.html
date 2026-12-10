@@ -31,6 +31,7 @@
   const money = n => '$' + Number(n || 0).toFixed(2);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let current = null;
+  let reservationChatOpened = false;
 
   function itemsHtml(items) {
     if (!items || !items.length) return '<p class="small text-muted mb-0">Sin pre-pedido: solo reservación de mesa.</p>';
@@ -96,6 +97,7 @@
               Depósito: ${DEPOSIT_LABELS[r.deposit_status] || r.deposit_status}
             </div>` : ''}
           ${canCancel ? `<button class="btn btn-outline-danger w-100" onclick="cancelReservation()">Cancelar reservación</button>` : ''}
+          <button class="btn btn-outline-dark w-100 mt-2" onclick="openServiceChat('reservation', '${r.id}', 'Chat con el negocio')"><i class="bi bi-chat-dots"></i> Chat con el negocio</button>
         </div>
         <div class="col-lg-5">
           <div class="card p-3">
@@ -112,6 +114,13 @@
       </div>`;
     document.getElementById('reservationLoading').classList.add('d-none');
     document.getElementById('reservationContent').classList.remove('d-none');
+    if (!reservationChatOpened) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('chat') === 'reservation') {
+        reservationChatOpened = true;
+        setTimeout(() => openServiceChat('reservation', r.id, 'Chat con el negocio'), 400);
+      }
+    }
     if (r.status === 'pending_deposit') loadBank();
   }
 

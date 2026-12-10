@@ -681,6 +681,7 @@ self.addEventListener('notificationclick', (event) => {{
   let target = '/web/orders';
   if (data.type === 'chat' && data.url) target = data.url;
   else if (data.type === 'booking_chat' && data.url) target = data.url;
+  else if (data.type === 'service_chat' && data.url) target = data.url;
   else if (data.type === 'courier_sos') target = '/web/admin/security';
   else if (data.type === 'available_order' || data.type === 'assigned_order') target = '/web/delivery';
   else if (data.type === 'new_order') target = '/web/orders';

@@ -18,6 +18,7 @@ from app.models.mandado import Mandado
 from app.models.order import Order
 from app.models.order_chat_message import OrderChatMessage
 from app.models.booking_chat_message import BookingChatMessage
+from app.models.service_chat_message import ServiceChatMessage
 from app.models.rental_booking import RentalBooking
 from app.models.appointment import Appointment
 from app.models.business_service import BusinessService
@@ -471,6 +472,97 @@ async def _notify_booking_chat(message_id: str) -> None:
 
 def schedule_booking_chat(message_id: str) -> None:
     asyncio.create_task(_notify_booking_chat(message_id))
+
+
+async def _notify_service_chat(message_id: str) -> None:
+    try:
+        async with async_session() as db:
+            try:
+                message_uuid = uuid.UUID(message_id)
+            except ValueError:
+                return
+            message = await db.get(ServiceChatMessage, message_uuid)
+            if not message or message.deleted_at:
+                return
+
+            recipients: set = set()
+            if message.sender_role == "customer":
+                if message.context_type == "mandado":
+                    if message.courier_user_id:
+                        recipients.add(message.courier_user_id)
+                elif message.restaurant_id:
+                    recipients = await _restaurant_user_ids(db, message.restaurant_id)
+            elif message.sender_role == "business":
+                if message.context_type == "shipment":
+                    if message.courier_user_id:
+                        recipients.add(message.courier_user_id)
+                elif message.client_user_id:
+                    recipients.add(message.client_user_id)
+            elif message.sender_role == "courier":
+                if message.context_type == "shipment" and message.restaurant_id:
+                    recipients = await _restaurant_user_ids(db, message.restaurant_id)
+                elif message.client_user_id:
+                    recipients.add(message.client_user_id)
+            recipients.discard(message.sender_user_id)
+            if not recipients:
+                return
+
+            preview = (message.body or "").strip()
+            if not preview and message.attachment_url:
+                preview = "Foto"
+            preview = preview[:90]
+
+            if message.sender_role == "customer":
+                if message.context_type == "mandado":
+                    click_url = f"/web/delivery?chat=mandado&id={message.context_id}"
+                elif message.context_type == "reservation":
+                    click_url = (
+                        f"/web/restaurants/{message.restaurant_id}/reservations"
+                        f"?chat=reservation&id={message.context_id}"
+                    )
+                else:
+                    click_url = (
+                        f"/web/restaurants/{message.restaurant_id}/requests"
+                        f"?chat=store_request&id={message.context_id}"
+                    )
+            elif message.sender_role == "business":
+                if message.context_type == "shipment":
+                    click_url = f"/web/delivery?chat=shipment&id={message.context_id}"
+                else:
+                    patient_path = (
+                        "reservations"
+                        if message.context_type == "reservation"
+                        else "store-requests"
+                    )
+                    click_url = f"/web/{patient_path}/{message.context_id}?chat={message.context_type}"
+            else:
+                if message.context_type == "shipment":
+                    click_url = (
+                        f"/web/restaurants/{message.restaurant_id}/shipments"
+                        f"?chat=shipment&id={message.context_id}"
+                    )
+                else:
+                    click_url = f"/web/mandados/{message.context_id}?chat=mandado"
+
+            for user_id in recipients:
+                await send_to_user(
+                    db,
+                    user_id,
+                    "Nuevo mensaje en tu servicio",
+                    preview,
+                    {
+                        "type": "service_chat",
+                        "context_type": message.context_type,
+                        "context_id": str(message.context_id),
+                        "url": click_url,
+                    },
+                )
+    except Exception:
+        logger.exception("No se pudo notificar el mensaje de servicio")
+
+
+def schedule_service_chat(message_id: str) -> None:
+    asyncio.create_task(_notify_service_chat(message_id))
 
 
 async def _eta_minutes(db, order) -> int | None:

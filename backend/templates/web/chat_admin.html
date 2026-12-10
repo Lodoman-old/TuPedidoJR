@@ -3,7 +3,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
     <h4 class="m-0"><i class="bi bi-chat-dots"></i> Chat y moderación</h4>
-    <div class="small text-muted mt-1">Conversaciones agrupadas por pedido, cita, renta o alojamiento. Abre una para ver el desglose.</div>
+    <div class="small text-muted mt-1">Conversaciones agrupadas por pedido, cita, renta, alojamiento, envío, mandado, reservación o solicitud. Abre una para ver el desglose.</div>
   </div>
 </div>
 
@@ -18,6 +18,10 @@
           <option value="appointment">Citas</option>
           <option value="rental">Rentas</option>
           <option value="lodging">Alojamiento</option>
+          <option value="shipment">Envíos</option>
+          <option value="mandado">Mandados</option>
+          <option value="reservation">Reservaciones</option>
+          <option value="store_request">Solicitudes</option>
         </select>
       </div>
       <div class="col-12 col-md-6">
@@ -86,7 +90,8 @@
   const chatAdminEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
-  const KIND_LABELS = { order: 'Pedido', appointment: 'Cita', rental: 'Renta', lodging: 'Alojamiento' };
+  const KIND_LABELS = { order: 'Pedido', appointment: 'Cita', rental: 'Renta', lodging: 'Alojamiento', shipment: 'Envío', mandado: 'Mandado', reservation: 'Reservación', store_request: 'Solicitud' };
+  const SERVICE_KINDS = ['shipment', 'mandado', 'reservation', 'store_request'];
   const ROLE_LABELS = { customer: 'Cliente', business: 'Negocio', courier: 'Repartidor' };
   const CHANNEL_LABELS = { business: 'Negocio', courier: 'Repartidor', business_courier: 'Negocio ↔ Repartidor' };
   let currentPage = 1;
@@ -164,6 +169,8 @@
       let rows = [];
       if (currentThread.kind === 'order') {
         rows = await apiRequest('GET', `/chat/admin/messages?order_id=${currentThread.thread_id}&channel=${currentThread.channel}&include_deleted=true&limit=300`);
+      } else if (SERVICE_KINDS.includes(currentThread.kind)) {
+        rows = await apiRequest('GET', `/service-chat/admin/messages?context_type=${currentThread.kind}&context_id=${currentThread.thread_id}&include_deleted=true&limit=300`);
       } else {
         rows = await apiRequest('GET', `/booking-chat/admin/messages?context_type=${currentThread.kind}&context_id=${currentThread.thread_id}&include_deleted=true&limit=300`);
       }
@@ -207,9 +214,10 @@
   }
 
   function messageBase() {
-    return currentThread && currentThread.kind === 'order'
-      ? '/chat/admin/messages'
-      : '/booking-chat/admin/messages';
+    if (!currentThread) return '/chat/admin/messages';
+    if (currentThread.kind === 'order') return '/chat/admin/messages';
+    if (SERVICE_KINDS.includes(currentThread.kind)) return '/service-chat/admin/messages';
+    return '/booking-chat/admin/messages';
   }
 
   async function hideMessage(id) {

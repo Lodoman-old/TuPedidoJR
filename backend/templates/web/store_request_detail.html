@@ -21,6 +21,7 @@
   const money = n => '$' + Number(n || 0).toFixed(2);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let current = null;
+  let storeRequestChatOpened = false;
 
   function render(request) {
     current = request;
@@ -62,6 +63,7 @@
             : ''}
           ${canConfirm ? `<button class="btn btn-success w-100" id="confirmRequestBtn" onclick="confirmRequest()">Confirmar precio y crear pedido</button>` : ''}
           ${canCancel ? `<button class="btn btn-outline-danger w-100 mt-2" onclick="cancelRequest()">Cancelar solicitud</button>` : ''}
+          <button class="btn btn-outline-dark w-100 mt-2" onclick="openServiceChat('store_request', '${request.id}', 'Chat con la tienda')"><i class="bi bi-chat-dots"></i> Chat con la tienda</button>
         </div>
         <div class="col-lg-5">
           <div class="card p-3">
@@ -74,6 +76,13 @@
       </div>`;
     document.getElementById('requestLoading').classList.add('d-none');
     document.getElementById('requestContent').classList.remove('d-none');
+    if (!storeRequestChatOpened) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('chat') === 'store_request') {
+        storeRequestChatOpened = true;
+        setTimeout(() => openServiceChat('store_request', request.id, 'Chat con la tienda'), 400);
+      }
+    }
   }
 
   async function confirmRequest() {

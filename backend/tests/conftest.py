@@ -62,6 +62,7 @@ async def clean_db():
         await conn.execute(text("DELETE FROM reviews"))
         await conn.execute(text("DELETE FROM order_chat_messages"))
         await conn.execute(text("DELETE FROM booking_chat_messages"))
+        await conn.execute(text("DELETE FROM service_chat_messages"))
         await conn.execute(text("DELETE FROM order_items"))
         await conn.execute(text("UPDATE delivery_persons SET current_order_id = NULL"))
         await conn.execute(text("DELETE FROM orders"))

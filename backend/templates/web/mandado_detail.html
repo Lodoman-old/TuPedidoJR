@@ -11,6 +11,7 @@
 {% block scripts %}
 <script>
   const MID = '{{ mandado_id }}';
+  let mandadoChatOpened = false;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
@@ -144,8 +145,18 @@
     if (m.status === 'pending' || m.status === 'pending_payment' || m.status === 'accepted') {
       html += `<button class="btn btn-outline-danger w-100" id="cancelBtn">Cancelar mandado</button>`;
     }
+    if (m.delivery_person_id) {
+      html += `<button class="btn btn-outline-dark w-100 mt-2" onclick="openServiceChat('mandado', '${m.id}', 'Chat con el repartidor')"><i class="bi bi-chat-dots"></i> Chat con el repartidor</button>`;
+    }
 
     document.getElementById('content').innerHTML = html;
+    if (!mandadoChatOpened) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('chat') === 'mandado') {
+        mandadoChatOpened = true;
+        setTimeout(() => openServiceChat('mandado', MID, 'Chat con el repartidor'), 400);
+      }
+    }
     initMap(t);
     if (m.prepayment_required && m.payment_status !== 'paid') loadMandadoBank();
     document.getElementById('cancelBtn')?.addEventListener('click', async () => {

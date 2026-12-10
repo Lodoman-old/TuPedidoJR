@@ -10,7 +10,10 @@ from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.order import Order
 from app.models.rental_booking import RentalBooking
+from app.models.reservation import Reservation
 from app.models.restaurant import Restaurant
+from app.models.shipment import Shipment
+from app.models.store_request import StoreRequest
 from app.models.user import User
 
 router = APIRouter()
@@ -20,6 +23,10 @@ TYPE_LABELS = {
     "appointment": "Cita",
     "rental": "Renta",
     "lodging": "Alojamiento",
+    "shipment": "Envío",
+    "mandado": "Mandado",
+    "reservation": "Reservación",
+    "store_request": "Solicitud",
 }
 ORDER_CHANNEL_LABELS = {
     "business": "Negocio",
@@ -168,6 +175,91 @@ async def _booking_threads(db: AsyncSession) -> list[dict]:
     return result
 
 
+async def _service_threads(db: AsyncSession) -> list[dict]:
+    latest = (
+        await db.execute(
+            text(
+                """
+                SELECT DISTINCT ON (context_type, context_id)
+                       context_type, context_id, body, attachment_url, created_at
+                FROM service_chat_messages
+                ORDER BY context_type, context_id, created_at DESC
+                """
+            )
+        )
+    ).mappings().all()
+    counts = (
+        await db.execute(
+            text(
+                """
+                SELECT context_type, context_id, count(*) AS total,
+                       count(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted
+                FROM service_chat_messages
+                GROUP BY context_type, context_id
+                """
+            )
+        )
+    ).mappings().all()
+    count_map = {
+        (row["context_type"], str(row["context_id"])): row for row in counts
+    }
+    restaurant_ids = {
+        row["context_id"]
+        for row in latest
+        if row["context_type"] in ("shipment", "reservation", "store_request")
+    }
+    labels: dict[str, str] = {}
+    if restaurant_ids:
+        rows = (
+            await db.execute(
+                select(Reservation.id, Restaurant.name)
+                .join(Restaurant, Restaurant.id == Reservation.restaurant_id)
+                .where(Reservation.id.in_(restaurant_ids))
+            )
+        ).all()
+        labels.update({str(row.id): row.name for row in rows})
+    if restaurant_ids:
+        rows = (
+            await db.execute(
+                select(Shipment.id, Restaurant.name)
+                .join(Restaurant, Restaurant.id == Shipment.store_id)
+                .where(Shipment.id.in_(restaurant_ids))
+            )
+        ).all()
+        labels.update({str(row.id): row.name for row in rows})
+    if restaurant_ids:
+        rows = (
+            await db.execute(
+                select(StoreRequest.id, Restaurant.name)
+                .join(Restaurant, Restaurant.id == StoreRequest.store_id)
+                .where(StoreRequest.id.in_(restaurant_ids))
+            )
+        ).all()
+        labels.update({str(row.id): row.name for row in rows})
+
+    result = []
+    for row in latest:
+        context_type = row["context_type"]
+        key = (context_type, str(row["context_id"]))
+        count = count_map.get(key)
+        result.append(
+            {
+                "kind": context_type,
+                "thread_id": str(row["context_id"]),
+                "channel": None,
+                "label": f"{TYPE_LABELS.get(context_type, 'Servicio')} #{str(row['context_id'])[:8]}",
+                "subtitle": labels.get(str(row["context_id"]), ""),
+                "last_message": row["body"] or (
+                    "Foto" if row["attachment_url"] else "Mensaje"
+                ),
+                "last_at": row["created_at"].isoformat() if row["created_at"] else None,
+                "messages": int(count["total"] or 0) if count else 0,
+                "deleted_messages": int(count["deleted"] or 0) if count else 0,
+            }
+        )
+    return result
+
+
 @router.get("/threads")
 async def chat_threads(
     q: str | None = Query(default=None, max_length=100),
@@ -179,7 +271,8 @@ async def chat_threads(
 ):
     order_rows = await _order_threads(db)
     booking_rows = await _booking_threads(db)
-    rows = order_rows + booking_rows
+    service_rows = await _service_threads(db)
+    rows = order_rows + booking_rows + service_rows
     if kind and kind != "all":
         rows = [row for row in rows if row["kind"] == kind]
     if q:

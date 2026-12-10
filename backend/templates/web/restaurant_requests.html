@@ -83,7 +83,9 @@
       ${request.reference_photo_url ? `<img src="${esc(request.reference_photo_url)}" class="document-thumb mt-2" alt="Foto de referencia" onclick="openDocumentPreview('${esc(request.reference_photo_url)}','Foto de referencia')">` : ''}
       ${request.store_notes ? `<div class="small text-muted">Respuesta: ${esc(request.store_notes)}</div>` : ''}
       <div class="small text-muted mt-2">Entrega: ${esc(request.delivery_address)}</div>
-      <div class="mt-2 d-flex gap-2 flex-wrap">${actions(request)}</div>
+      <div class="mt-2 d-flex gap-2 flex-wrap">${actions(request)}
+        <button class="btn btn-sm btn-outline-dark" onclick="openServiceChat('store_request', '${request.id}', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat</button>
+      </div>
     </div>`;
   }
 
@@ -139,6 +141,7 @@
   let requestsRows = [];
   let requestsOffset = 0;
   let requestsSearchTimer = null;
+  let storeRequestChatOpened = false;
 
   function clearRequestFilters() {
     document.getElementById('requestsSearch').value = '';
@@ -151,6 +154,13 @@
     list.innerHTML = requestsRows.length
       ? requestsRows.map(card).join('')
       : `<div class="card p-4 text-center text-muted">${requestsAreStore ? 'No hay solicitudes que coincidan con la búsqueda.' : 'No hay pedidos especiales que coincidan con la búsqueda.'}</div>`;
+    if (!storeRequestChatOpened) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('chat') === 'store_request' && params.get('id')) {
+        storeRequestChatOpened = true;
+        setTimeout(() => openServiceChat('store_request', params.get('id'), 'Chat con el cliente'), 400);
+      }
+    }
     const more = document.getElementById('requestsMore');
     if (requestsRows.length && requestsRows.length % REQUESTS_PAGE_SIZE === 0) {
       more.innerHTML = '<button class="btn btn-sm btn-outline-primary" onclick="loadRequests(false)"><i class="bi bi-chevron-down"></i> Mostrar más</button>';

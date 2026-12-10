@@ -37,6 +37,7 @@ from app.services.delivery_ops_service import delivery_ops_loop
 from app.services.cep_retry_service import cep_retry_loop
 from app.services.transfer_timeout_service import transfer_timeout_loop
 from app.services.recarga_service import recarga_processing_loop
+from app.services.chat_cleanup_service import chat_cleanup_loop
 from app.services.push_service import bootstrap_push_settings
 from app.services.security_service import security_guard
 from app.ws.delivery_ws import router as delivery_ws_router
@@ -69,6 +70,7 @@ async def lifespan(app: FastAPI):
     cep_retry_task = asyncio.create_task(cep_retry_loop())
     transfer_timeout_task = asyncio.create_task(transfer_timeout_loop())
     recarga_task = asyncio.create_task(recarga_processing_loop())
+    chat_cleanup_task = asyncio.create_task(chat_cleanup_loop())
     yield
     task.cancel()
     affiliation_task.cancel()
@@ -82,6 +84,7 @@ async def lifespan(app: FastAPI):
     cep_retry_task.cancel()
     transfer_timeout_task.cancel()
     recarga_task.cancel()
+    chat_cleanup_task.cancel()
     await ws_manager.stop()
     logger.info("Servidor detenido")
 

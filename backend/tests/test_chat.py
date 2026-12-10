@@ -1,4 +1,4 @@
-"""Chat interno por pedido: cliente, negocio y repartidor."""
+﻿"""Chat interno por pedido: cliente, negocio y repartidor."""
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -508,3 +508,73 @@ async def test_chat_audio_upload(client, chat_setup):
         files={"file": ("nota.txt", b"hola", "text/plain")},
     )
     assert rejected.status_code == 400
+
+async def test_chat_cleanup_deletes_media_after_seven_days(client, chat_setup, db_session):
+    from sqlalchemy import select
+    from app.models.order_chat_message import OrderChatMessage
+    from app.services.chat_cleanup_service import cleanup_old_chats
+    from app.services.file_service import UPLOAD_DIR
+
+    data = chat_setup
+    order = data["order"]
+    order.status = "delivered"
+    order.updated_at = datetime.now(timezone.utc) - timedelta(days=8)
+    await db_session.commit()
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    media = UPLOAD_DIR / "cleanup-media.webp"
+    media.write_bytes(b"fake-image")
+    order_id = str(order.id)
+    path = f"/api/v1/chat/orders/{order_id}/business"
+
+    text = await client.post(
+        path, headers=_headers(data["customer_token"]), json={"body": "Texto viejo"}
+    )
+    assert text.status_code == 201
+    attachment = await client.post(
+        path,
+        headers=_headers(data["customer_token"]),
+        json={"body": None, "attachment_url": "/static/uploads/cleanup-media.webp"},
+    )
+    assert attachment.status_code == 201
+
+    stats = await cleanup_old_chats(db_session)
+    assert stats["files"] >= 1
+    assert not media.exists()
+
+    rows = (
+        await db_session.execute(
+            select(OrderChatMessage).where(OrderChatMessage.order_id == order.id)
+        )
+    ).scalars().all()
+    assert any(row.body == "Texto viejo" for row in rows)
+    assert all(row.attachment_url is None for row in rows)
+
+
+async def test_chat_cleanup_removes_text_after_thirty_days(client, chat_setup, db_session):
+    from sqlalchemy import func, select
+    from app.models.order_chat_message import OrderChatMessage
+    from app.services.chat_cleanup_service import cleanup_old_chats
+
+    data = chat_setup
+    order = data["order"]
+    order.status = "delivered"
+    order.updated_at = datetime.now(timezone.utc) - timedelta(days=31)
+    await db_session.commit()
+
+    order_id = str(order.id)
+    path = f"/api/v1/chat/orders/{order_id}/business"
+    sent = await client.post(
+        path, headers=_headers(data["customer_token"]), json={"body": "Mensaje antiguo"}
+    )
+    assert sent.status_code == 201
+
+    stats = await cleanup_old_chats(db_session)
+    assert stats["messages"] >= 1
+
+    remaining = await db_session.scalar(
+        select(func.count(OrderChatMessage.id)).where(
+            OrderChatMessage.order_id == order.id
+        )
+    )
+    assert remaining == 0

@@ -131,11 +131,14 @@
         const deletedBadge = Number(row.deleted_messages || 0) > 0
           ? `<span class="badge bg-danger ms-1">${row.deleted_messages} eliminado(s)</span>`
           : '';
+        const reportBadge = Number(row.reports || 0) > 0
+          ? `<span class="badge bg-warning text-dark ms-1">${row.reports} reportado(s)</span>`
+          : '';
         return `<tr>
           <td><span class="badge bg-light text-dark border">${chatAdminEsc(typeLabel)}${channel}</span></td>
           <td class="small"><strong>${chatAdminEsc(row.label)}</strong></td>
           <td class="small">${chatAdminEsc(row.subtitle || '—')}</td>
-          <td class="small" style="max-width:320px">${chatAdminEsc((row.last_message || '').slice(0, 120))}${deletedBadge}</td>
+          <td class="small" style="max-width:320px">${chatAdminEsc((row.last_message || '').slice(0, 120))}${deletedBadge}${reportBadge}</td>
           <td class="small">${row.last_at ? new Date(row.last_at).toLocaleString('es-MX') : '—'}</td>
           <td class="text-end">${row.messages}</td>
           <td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="openThreadByKey('${key}')"><i class="bi bi-eye"></i> Ver chat</button></td>

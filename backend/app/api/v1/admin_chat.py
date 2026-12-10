@@ -63,6 +63,22 @@ async def _order_threads(db: AsyncSession) -> list[dict]:
     count_map = {
         (str(row["order_id"]), row["channel"]): row for row in counts
     }
+    report_map = {
+        (str(row["order_id"]), row["channel"]): int(row["reports"] or 0)
+        for row in (
+            await db.execute(
+                text(
+                    """
+                    SELECT m.order_id, m.channel, count(r.id) AS reports
+                    FROM chat_reports r
+                    JOIN order_chat_messages m ON m.id = r.message_id
+                    WHERE r.message_kind = 'order'
+                    GROUP BY m.order_id, m.channel
+                    """
+                )
+            )
+        ).mappings().all()
+    }
     order_ids = list({row["order_id"] for row in latest})
     labels = {}
     if order_ids:
@@ -92,6 +108,7 @@ async def _order_threads(db: AsyncSession) -> list[dict]:
                 "last_at": row["created_at"].isoformat() if row["created_at"] else None,
                 "messages": int(count["total"] or 0) if count else 0,
                 "deleted_messages": int(count["deleted"] or 0) if count else 0,
+                "reports": report_map.get(key, 0),
             }
         )
     return result
@@ -124,6 +141,22 @@ async def _booking_threads(db: AsyncSession) -> list[dict]:
     ).mappings().all()
     count_map = {
         (row["context_type"], str(row["context_id"])): row for row in counts
+    }
+    booking_report_map = {
+        (row["context_type"], str(row["context_id"])): int(row["reports"] or 0)
+        for row in (
+            await db.execute(
+                text(
+                    """
+                    SELECT m.context_type, m.context_id, count(r.id) AS reports
+                    FROM chat_reports r
+                    JOIN booking_chat_messages m ON m.id = r.message_id
+                    WHERE r.message_kind IN ('appointment', 'rental', 'lodging')
+                    GROUP BY m.context_type, m.context_id
+                    """
+                )
+            )
+        ).mappings().all()
     }
 
     appointment_ids = [
@@ -170,6 +203,7 @@ async def _booking_threads(db: AsyncSession) -> list[dict]:
                 "last_at": row["created_at"].isoformat() if row["created_at"] else None,
                 "messages": int(count["total"] or 0) if count else 0,
                 "deleted_messages": int(count["deleted"] or 0) if count else 0,
+                "reports": booking_report_map.get(key, 0),
             }
         )
     return result
@@ -202,6 +236,24 @@ async def _service_threads(db: AsyncSession) -> list[dict]:
     ).mappings().all()
     count_map = {
         (row["context_type"], str(row["context_id"])): row for row in counts
+    }
+    service_report_map = {
+        (row["context_type"], str(row["context_id"])): int(row["reports"] or 0)
+        for row in (
+            await db.execute(
+                text(
+                    """
+                    SELECT m.context_type, m.context_id, count(r.id) AS reports
+                    FROM chat_reports r
+                    JOIN service_chat_messages m ON m.id = r.message_id
+                    WHERE r.message_kind IN (
+                        'shipment', 'mandado', 'reservation', 'store_request'
+                    )
+                    GROUP BY m.context_type, m.context_id
+                    """
+                )
+            )
+        ).mappings().all()
     }
     restaurant_ids = {
         row["context_id"]
@@ -255,6 +307,7 @@ async def _service_threads(db: AsyncSession) -> list[dict]:
                 "last_at": row["created_at"].isoformat() if row["created_at"] else None,
                 "messages": int(count["total"] or 0) if count else 0,
                 "deleted_messages": int(count["deleted"] or 0) if count else 0,
+                "reports": service_report_map.get(key, 0),
             }
         )
     return result

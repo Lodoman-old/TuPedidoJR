@@ -23,15 +23,10 @@ from app.schemas.order import (
 )
 from app.services import delivery_ops_service
 from app.services.audit_service import log_action
-from app.services.courier_limits import (
-    active_service_count,
-    ensure_can_accept,
-    service_limits,
-)
+from app.services.delivery_group_service import assign_orders_to_courier
 from app.services.loyalty_service import award_on_delivery
 from app.services.order_serialization import order_out
 from app.services.push_service import (
-    schedule_courier_assigned,
     schedule_new_order,
     schedule_order_status,
 )
@@ -104,37 +99,14 @@ async def assign_courier(
     dp = await db.get(DeliveryPerson, body.courier_id)
     if not dp:
         raise HTTPException(status_code=404, detail="Repartidor no encontrado")
-    user = await db.get(User, dp.user_id)
-    if not user or not user.is_active or not dp.is_available:
-        raise HTTPException(
-            status_code=400, detail="El repartidor no está disponible"
-        )
-    await ensure_can_accept(db, dp)
-
-    order.delivery_person_id = dp.id
-    if order.status in ("pending", "awaiting_courier"):
-        order.status = "preparing"
-        if order.confirmed_at is None:
-            order.confirmed_at = datetime.now(timezone.utc)
-    order.no_courier_hold = False
-    order.no_courier_decision_deadline = None
-    order.courier_approval_deadline = None
-    order.near_closing = False
-    order.business_confirmation_deadline = None
-
-    await log_action(
+    orders = await assign_orders_to_courier(
         db,
-        current_user.id,
-        "order.assign_courier",
-        "order",
-        order.id,
-        {"courier_id": str(dp.id)},
+        dp,
+        [order.id],
+        actor_id=current_user.id,
+        audit_action="order.assign_courier",
     )
-    await db.commit()
-    await db.refresh(order)
-    schedule_courier_assigned(str(order.id))
-    schedule_new_order(str(order.id))
-    return await _out(db, order)
+    return await _out(db, orders[0])
 
 
 @router.post("/orders/assign-group")
@@ -143,73 +115,15 @@ async def assign_group(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_superuser),
 ):
-    order_ids = list(dict.fromkeys(body.order_ids))
     dp = await db.get(DeliveryPerson, body.courier_id)
     if not dp:
         raise HTTPException(status_code=404, detail="Repartidor no encontrado")
-    user = await db.get(User, dp.user_id)
-    if not user or not user.is_active or not dp.is_available:
-        raise HTTPException(status_code=400, detail="El repartidor no está disponible")
-
-    max_services, _warn = await service_limits(db)
-    active = await active_service_count(db, dp.id)
-    if active + len(order_ids) > max_services:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"El repartidor ya tiene {active} servicios activos y el límite es "
-                f"{max_services}. No caben {len(order_ids)} pedidos en el grupo."
-            ),
-        )
-
-    orders: list[Order] = []
-    for order_id in order_ids:
-        order = await _load_order(db, str(order_id))
-        if order.status in TERMINAL_STATUSES:
-            raise HTTPException(
-                status_code=400,
-                detail=f"El pedido #{str(order.id)[:8]} ya está cerrado",
-            )
-        if order.delivery_person_id:
-            raise HTTPException(
-                status_code=400,
-                detail=f"El pedido #{str(order.id)[:8]} ya tiene repartidor",
-            )
-        if order.delivery_mode != "platform" or order.admin_delivery:
-            raise HTTPException(
-                status_code=400,
-                detail=f"El pedido #{str(order.id)[:8]} no se entrega con TuPedidoJR",
-            )
-        orders.append(order)
-
-    now = datetime.now(timezone.utc)
-    for order in orders:
-        order.delivery_person_id = dp.id
-        if order.status in ("pending", "awaiting_courier"):
-            order.status = "preparing"
-            if order.confirmed_at is None:
-                order.confirmed_at = now
-        order.no_courier_hold = False
-        order.no_courier_decision_deadline = None
-        order.courier_approval_deadline = None
-        order.near_closing = False
-        order.business_confirmation_deadline = None
-
-    await log_action(
+    orders = await assign_orders_to_courier(
         db,
-        current_user.id,
-        "order.assign_group",
-        "order",
-        orders[0].id if len(orders) == 1 else None,
-        {
-            "courier_id": str(dp.id),
-            "order_ids": [str(order.id) for order in orders],
-        },
+        dp,
+        list(body.order_ids),
+        actor_id=current_user.id,
     )
-    await db.commit()
-    for order in orders:
-        schedule_courier_assigned(str(order.id))
-        schedule_new_order(str(order.id))
     return {
         "ok": True,
         "count": len(orders),

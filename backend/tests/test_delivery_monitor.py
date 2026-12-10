@@ -140,6 +140,42 @@ async def test_admin_can_assign_group_to_courier(client, monitor_setup, db_sessi
     assert courier["active_services"] == 2
 
 
+async def test_auto_assignment_takes_group_without_admin(
+    client, monitor_setup, db_session,
+):
+    from app.services.delivery_ops_service import process_delivery_ops
+
+    data = monitor_setup
+    result = await process_delivery_ops(db_session)
+    assert result["auto_groups"]["enabled"] is True
+    assert result["auto_groups"]["groups"] >= 1
+
+    for order in data["orders"]:
+        await db_session.refresh(order)
+        assert order.delivery_person_id == data["courier"].id
+
+
+async def test_group_assignment_rejects_if_order_was_already_taken(
+    client, monitor_setup, db_session,
+):
+    data = monitor_setup
+    first, second = data["orders"]
+    first.delivery_person_id = data["courier"].id
+    await db_session.commit()
+
+    response = await client.post(
+        "/api/v1/admin/orders/assign-group",
+        headers=_headers(data["admin_token"]),
+        json={
+            "courier_id": str(data["courier"].id),
+            "order_ids": [str(first.id), str(second.id)],
+        },
+    )
+    assert response.status_code == 400
+    await db_session.refresh(second)
+    assert second.delivery_person_id is None
+
+
 async def test_monitor_requires_admin(client, monitor_setup):
     response = await client.get(
         "/api/v1/admin/delivery/monitor",

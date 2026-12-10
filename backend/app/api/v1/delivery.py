@@ -195,14 +195,19 @@ async def accept_order(
     current_user: User = Depends(get_current_user),
 ):
     dp_result = await db.execute(
-        select(DeliveryPerson).where(DeliveryPerson.user_id == current_user.id)
+        select(DeliveryPerson)
+        .where(DeliveryPerson.user_id == current_user.id)
+        .with_for_update()
     )
     dp = dp_result.scalar_one_or_none()
     if not dp:
         raise HTTPException(status_code=403, detail="No eres repartidor")
 
     order_result = await db.execute(
-        select(Order).where(Order.id == order_id).options(selectinload(Order.items))
+        select(Order)
+        .where(Order.id == order_id)
+        .options(selectinload(Order.items))
+        .with_for_update()
     )
     order = order_result.scalar_one_or_none()
     if not order:

@@ -119,6 +119,9 @@ async def delivery_monitor(db: AsyncSession) -> dict:
         max_group = int(await get_setting_value(db, "DELIVERY_BATCH_MAX_ORDERS", "3"))
     except (TypeError, ValueError):
         max_group = 3
+    auto_group_enabled = (
+        await get_setting_value(db, "DELIVERY_AUTO_GROUP_ENABLED", "true")
+    ).lower() == "true"
     radius_km = max(0.2, min(radius_km, 10.0))
     max_group = max(2, min(max_group, max(1, max_services)))
 
@@ -312,6 +315,7 @@ async def delivery_monitor(db: AsyncSession) -> dict:
             "max_group_orders": max_group,
             "max_services": max_services,
             "warn_services": warn_services,
+            "auto_group_enabled": auto_group_enabled,
         },
         "couriers": {
             "total": len(couriers),

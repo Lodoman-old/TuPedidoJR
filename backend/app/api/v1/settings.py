@@ -550,6 +550,11 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Cuántos pedidos puede sugerir juntos el monitor. Nunca supera el límite de servicios activos.",
         "type": "int", "default": "3",
     },
+    "DELIVERY_AUTO_GROUP_ENABLED": {
+        "group": "Repartidores", "label": "Asignación automática de grupos",
+        "description": "Si está activo, el sistema asigna solo los grupos de pedidos cercanos al repartidor disponible con cupo y más cercano al primer negocio.",
+        "type": "bool", "default": "true",
+    },
     "FAILED_FOOD_RETRY_MIN": {
         "group": "Incidencias", "label": "Minutos de reentrega (comida)",
         "description": "Tiempo máximo para reintentar entregar comida antes de desecharla.",

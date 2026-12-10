@@ -10,10 +10,17 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import async_session
+from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
 from app.models.restaurant import Restaurant
 from app.services.cancellation_service import apply_cancellation
-from app.services.order_service import delivery_ops_v2_enabled, get_int_setting
+from app.services.delivery_group_service import assign_orders_to_courier
+from app.services.delivery_monitor_service import _haversine_km, delivery_monitor
+from app.services.order_service import (
+    delivery_ops_v2_enabled,
+    get_int_setting,
+    get_setting_value,
+)
 from app.services.push_service import (
     schedule_admin_no_courier,
     schedule_business_courier_support_waiting,
@@ -279,9 +286,82 @@ async def courier_alert_rows(
     return rows
 
 
+async def _auto_assign_groups(db: AsyncSession) -> dict:
+    """Asigna automáticamente grupos de pedidos cercanos al mejor repartidor."""
+    enabled = (
+        await get_setting_value(db, "DELIVERY_AUTO_GROUP_ENABLED", "true")
+    ).lower() == "true"
+    if not enabled:
+        return {"enabled": False, "groups": 0, "orders": 0}
+
+    groups_assigned = 0
+    orders_assigned = 0
+    for _attempt in range(5):
+        data = await delivery_monitor(db)
+        eligible = [
+            group
+            for group in data["groups"]
+            if all(
+                order["status"] in ("ready", "awaiting_courier")
+                for order in group["orders"]
+            )
+        ]
+        if not eligible:
+            break
+        group = sorted(
+            eligible, key=lambda item: (-item["order_count"], item["total_km"])
+        )[0]
+        candidates = [
+            courier
+            for courier in data["couriers"]["rows"]
+            if courier["state"] == "available"
+            and (courier["max_services"] - courier["active_services"])
+            >= group["order_count"]
+        ]
+        if not candidates:
+            break
+        first_stop = group["stops"][0]
+
+        def courier_score(courier):
+            if courier.get("lat") is None or courier.get("lng") is None:
+                distance = 9999.0
+            else:
+                distance = _haversine_km(
+                    courier["lat"],
+                    courier["lng"],
+                    first_stop.get("lat"),
+                    first_stop.get("lng"),
+                )
+            return (distance, courier["active_services"], courier["name"])
+
+        chosen = min(candidates, key=courier_score)
+        courier = await db.get(DeliveryPerson, chosen["id"])
+        if not courier:
+            break
+        try:
+            await assign_orders_to_courier(
+                db,
+                courier,
+                [order["id"] for order in group["orders"]],
+                actor_id=None,
+            )
+            groups_assigned += 1
+            orders_assigned += group["order_count"]
+        except Exception:
+            await db.rollback()
+            # Un repartidor pudo tomar uno de los pedidos; se recalcula.
+            continue
+    return {
+        "enabled": True,
+        "groups": groups_assigned,
+        "orders": orders_assigned,
+    }
+
+
 async def _process_delivery_ops(db: AsyncSession) -> dict:
+    auto_groups = await _auto_assign_groups(db)
     if not await delivery_ops_v2_enabled(db):
-        return {"enabled": False}
+        return {"enabled": False, "auto_groups": auto_groups}
     alerts = await _alert_prepared_without_courier(db)
     waits = await _notify_no_courier_wait(db)
     cancelled = await _cancel_unresolved_no_courier(db)
@@ -298,6 +378,7 @@ async def _process_delivery_ops(db: AsyncSession) -> dict:
         "reminders": reminders,
         "scheduled_cancelled": scheduled_cancelled,
         "support_alerts": support_alerts,
+        "auto_groups": auto_groups,
     }
 
 

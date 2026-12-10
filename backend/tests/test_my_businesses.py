@@ -79,3 +79,13 @@ async def test_create_business_validates_type_and_location(client):
         json={**_business("Negocio lejano"), "lat": 200, "lng": -100},
     )
     assert bad_location.status_code == 400
+
+async def test_affiliation_plans_available(client):
+    token = await _register(client, "multi-plans@test.com", "Dueño Planes")
+    response = await client.get(
+        "/api/v1/restaurants/affiliation-plans", headers=_headers(token)
+    )
+    assert response.status_code == 200, response.text
+    plans = response.json()
+    assert {plan["months"] for plan in plans} == {1, 3, 6, 12}
+    assert all(float(plan["price"]) > 0 for plan in plans)

@@ -392,6 +392,7 @@ class MyBusinessCreate(BaseModel):
     landmark: str | None = Field(default=None, max_length=200)
     lat: float
     lng: float
+    plan_months: int | None = Field(default=None, ge=1, le=12)
 
 
 BUSINESS_TYPES = {"restaurant", "store", "services", "rental", "lodging", "other"}
@@ -442,6 +443,15 @@ async def list_all_my_businesses(
     return output
 
 
+@router.get("/affiliation-plans")
+async def list_global_affiliation_plans(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Planes de afiliación disponibles para cualquier negocio nuevo."""
+    return await affiliation_plans(db)
+
+
 @router.post("/mine", response_model=MyBusinessOut, status_code=201)
 async def create_my_business(
     body: MyBusinessCreate,
@@ -457,6 +467,9 @@ async def create_my_business(
         raise HTTPException(status_code=400, detail="Tipo de negocio no válido")
     if not (-90 <= body.lat <= 90 and -180 <= body.lng <= 180):
         raise HTTPException(status_code=400, detail="Ubicación no válida")
+    plan_months = body.plan_months or 12
+    if plan_months not in (1, 3, 6, 12):
+        raise HTTPException(status_code=400, detail="Plan de afiliación no válido")
 
     owned = await db.scalar(
         select(func.count(Restaurant.id)).where(Restaurant.owner_id == current_user.id)
@@ -491,6 +504,7 @@ async def create_my_business(
             "rental",
             "lodging",
         ),
+        affiliation_plan_months=plan_months,
     )
     db.add(restaurant)
     await db.flush()

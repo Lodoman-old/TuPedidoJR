@@ -38,6 +38,16 @@
             Al crearlo quedará <strong>pendiente de aprobación</strong> y deberás cubrir su membresía desde
             <strong>Perfil → Pagar afiliación</strong> para que aparezca en los listados.
           </div>
+          <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+              <div class="fw-semibold small">Plan de afiliación que pagarás</div>
+              <span class="small text-muted" id="plansHint">Cargando planes...</span>
+            </div>
+            <div id="planOptions" class="d-flex flex-column gap-2 mt-2"></div>
+            <div class="small text-muted mt-2">
+              El pago se realiza después de crearlo, desde <strong>Perfil → Pagar afiliación</strong>.
+            </div>
+          </div>
           <div class="row g-3">
             <div class="col-12 col-md-7">
               <label class="form-label small mb-1">Nombre del negocio *</label>
@@ -124,6 +134,34 @@
   let pickerMarker = null;
   let pickedLat = null;
   let pickedLng = null;
+  let affiliationPlans = null;
+
+  const money = value => '$' + Number(value || 0).toFixed(2);
+
+  async function loadPlans() {
+    const hint = document.getElementById('plansHint');
+    const box = document.getElementById('planOptions');
+    if (affiliationPlans) return;
+    try {
+      const plans = await apiRequest('GET', '/restaurants/affiliation-plans');
+      affiliationPlans = Array.isArray(plans) && plans.length
+        ? plans
+        : [{ months: 12, label: '12 meses', price: '500', physical: true }];
+      box.innerHTML = affiliationPlans.map(plan => `
+        <label class="list-group-item d-flex justify-content-between align-items-center gap-2 py-2">
+          <span class="d-flex align-items-center gap-2">
+            <input class="form-check-input mt-0" type="radio" name="newPlan"
+              value="${plan.months}" ${Number(plan.months) === 12 ? 'checked' : ''}>
+            <span>${bizEsc(plan.label)}${plan.physical ? ' · incluye material impreso' : ''}</span>
+          </span>
+          <strong>${money(plan.price)}</strong>
+        </label>`).join('');
+      hint.textContent = 'Elige el plan';
+    } catch (e) {
+      hint.textContent = 'No se pudieron cargar los precios';
+      box.innerHTML = '<div class="small text-muted">Puedes verlos al entrar al negocio.</div>';
+    }
+  }
 
   function setActiveBusiness(id) {
     localStorage.setItem('active_restaurant_id', id);
@@ -255,6 +293,7 @@
 
   function openCreateBusiness() {
     resetCreateForm();
+    loadPlans();
     if (!createModal) {
       createModal = new bootstrap.Modal(document.getElementById('createBusinessModal'));
     }
@@ -324,6 +363,7 @@
         landmark: document.getElementById('newLandmark').value.trim() || null,
         lat: pickedLat,
         lng: pickedLng,
+        plan_months: Number(document.querySelector('input[name="newPlan"]:checked')?.value || 12),
       });
       createModal.hide();
       showToast('Negocio creado. Queda pendiente de aprobación y de pago de su afiliación.');

@@ -155,7 +155,8 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault(
-        "Permissions-Policy", "geolocation=(self), camera=(), microphone=(), payment=()"
+        "Permissions-Policy",
+        "geolocation=(self), camera=(self), microphone=(self), payment=()",
     )
     response.headers.setdefault(
         "Content-Security-Policy",

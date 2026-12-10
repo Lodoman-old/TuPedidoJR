@@ -1377,7 +1377,14 @@ function openChatModal(apiPath, title, meta) {
       audioButton.innerHTML = '<i class="bi bi-stop-circle"></i> Detener';
       audioButton.classList.add('btn-danger');
     } catch (e) {
-      showError('No se pudo acceder al micrófono.');
+      const name = e && e.name ? e.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        showError('El navegador bloqueó el micrófono. Permite el acceso al micrófono para este sitio e intenta de nuevo.');
+      } else if (name === 'NotFoundError') {
+        showError('No se encontró un micrófono en este dispositivo.');
+      } else {
+        showError('No se pudo acceder al micrófono.');
+      }
     }
   });
 

@@ -217,6 +217,11 @@ class AdminAssignCourierRequest(BaseModel):
     courier_id: UUID
 
 
+class AdminAssignGroupRequest(BaseModel):
+    courier_id: UUID
+    order_ids: list[UUID] = Field(..., min_length=1, max_length=5)
+
+
 class AdminOrderStatusUpdate(BaseModel):
     status: str = Field(..., pattern=r"^(picked_up|delivered)$")
 

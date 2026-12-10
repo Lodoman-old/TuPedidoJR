@@ -540,6 +540,16 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Al llegar a esta cantidad se le advierte al repartidor antes de aceptar otro servicio.",
         "type": "int", "default": "4",
     },
+    "DELIVERY_BATCH_RADIUS_KM": {
+        "group": "Repartidores", "label": "Radio para agrupar pedidos (km)",
+        "description": "Distancia máxima entre entregas para sugerir un grupo. Si la ciudad es pequeña, 1.5 km funciona bien.",
+        "type": "float", "default": "1.5",
+    },
+    "DELIVERY_BATCH_MAX_ORDERS": {
+        "group": "Repartidores", "label": "Máximo de pedidos por grupo",
+        "description": "Cuántos pedidos puede sugerir juntos el monitor. Nunca supera el límite de servicios activos.",
+        "type": "int", "default": "3",
+    },
     "FAILED_FOOD_RETRY_MIN": {
         "group": "Incidencias", "label": "Minutos de reentrega (comida)",
         "description": "Tiempo máximo para reintentar entregar comida antes de desecharla.",

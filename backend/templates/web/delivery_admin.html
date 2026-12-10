@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block head_extra %}
+<style>
+  .ops-kpi { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; background: #fff; height: 100%; }
+  .ops-kpi .label { font-size: .78rem; color: #6b7280; text-transform: uppercase; letter-spacing: .03em; }
+  .ops-kpi .value { font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
+  .ops-badge { font-size: .75rem; }
+  .ops-group { border-left: 5px solid #2563eb; }
+  .ops-stop { border-left: 3px solid #cbd5e1; padding-left: 10px; margin-bottom: 8px; }
+  .ops-stop.pickup { border-left-color: #f59e0b; }
+  .ops-stop.delivery { border-left-color: #16a34a; }
+  .ops-table td, .ops-table th { vertical-align: middle; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="m-0"><i class="bi bi-diagram-3"></i> Monitor de reparto</h4>
+    <div class="small text-muted mt-1">
+      Repartidores libres y pedidos cercanos para agrupar. Sin horarios ni zonas asignadas.
+    </div>
+  </div>
+  <button class="btn btn-primary btn-sm" onclick="loadDeliveryMonitor()"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+</div>
+
+<div id="opsAlert" class="alert alert-danger d-none"></div>
+<div id="opsError" class="alert alert-danger d-none"></div>
+<div id="opsLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+<div id="opsContent" class="d-none">
+  <div class="row g-2 mb-3" id="opsKpis"></div>
+
+  <div class="row g-3">
+    <div class="col-12 col-xl-7">
+      <div class="card p-3 h-100">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <div>
+            <h6 class="mb-0">Repartidores ahora</h6>
+            <div class="small text-muted">Se conectan y desconectan ellos mismos.</div>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm ops-table mb-0">
+            <thead><tr><th>Repartidor</th><th>Estado</th><th class="text-end">Servicios</th><th>Pedidos activos</th><th>Última conexión</th></tr></thead>
+            <tbody id="opsCouriers"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-5">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Pedidos esperando repartidor</h6>
+        <div class="small text-muted mb-2">Preparando, listos o esperando repartidor.</div>
+        <div class="table-responsive">
+          <table class="table table-sm ops-table mb-0">
+            <thead><tr><th>Pedido</th><th>Negocio</th><th class="text-end">Km</th><th class="text-end">Espera</th></tr></thead>
+            <tbody id="opsWaiting"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card p-3 mt-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div>
+        <h6 class="mb-0">Grupos sugeridos</h6>
+        <div class="small text-muted">Pedidos cercanos entre sí. El repartidor conserva su libertad de moverse.</div>
+      </div>
+      <span class="badge bg-light text-dark border" id="opsGroupCount"></span>
+    </div>
+    <div id="opsGroups"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const opsEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const opsMoney = value => '$' + Number(value || 0).toFixed(2);
+  const opsStateClass = state => state === 'available' ? 'success' : state === 'busy' ? 'warning text-dark' : 'secondary';
+  let opsData = null;
+
+  function opsKpi(label, value, hint) {
+    return `<div class="col-6 col-md-3">
+      <div class="ops-kpi">
+        <div class="label">${label}</div>
+        <div class="value">${value}</div>
+        <div class="small text-muted">${opsEsc(hint)}</div>
+      </div>
+    </div>`;
+  }
+
+  function availableCourierOptions(required = 1) {
+    if (!opsData) return '';
+    const rows = (opsData.couriers.rows || []).filter(
+      row => row.state === 'available' && (row.max_services - row.active_services) >= required
+    );
+    if (!rows.length) return `<option value="">Sin repartidor con cupo para ${required} pedido(s)</option>`;
+    return rows.map(row => `<option value="${opsEsc(row.id)}">${opsEsc(row.name)} · ${row.active_services}/${row.max_services} servicios</option>`).join('');
+  }
+
+  async function loadDeliveryMonitor() {
+    const loading = document.getElementById('opsLoading');
+    const content = document.getElementById('opsContent');
+    const error = document.getElementById('opsError');
+    const alertBox = document.getElementById('opsAlert');
+    loading.classList.remove('d-none');
+    content.classList.add('d-none');
+    error.classList.add('d-none');
+    try {
+      const data = await apiRequest('GET', '/admin/delivery/monitor');
+      opsData = data;
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+      alertBox.classList.toggle('d-none', !data.alert);
+      alertBox.innerHTML = data.alert ? `<i class="bi bi-exclamation-triangle"></i> <strong>${opsEsc(data.alert)}</strong> Los pedidos nuevos quedarán esperando.` : '';
+
+      document.getElementById('opsKpis').innerHTML = [
+        opsKpi('Disponibles', data.couriers.available, 'Con cupo para otro servicio'),
+        opsKpi('Ocupados', data.couriers.busy, 'En el límite de servicios'),
+        opsKpi('Desconectados', data.couriers.offline, 'No disponibles ahora'),
+        opsKpi('Esperando', (data.waiting_orders || []).length, 'Pedidos sin repartidor'),
+      ].join('');
+
+      document.getElementById('opsCouriers').innerHTML = (data.couriers.rows || []).map(row => `
+        <tr>
+          <td>
+            <strong>${opsEsc(row.name)}</strong>
+            ${row.phone ? `<div class="small text-muted">${opsEsc(row.phone)}</div>` : ''}
+          </td>
+          <td><span class="badge bg-${opsStateClass(row.state)} ops-badge">${opsEsc(row.state_label)}</span></td>
+          <td class="text-end">${row.active_services}/${row.max_services}</td>
+          <td class="small">${(row.current_orders || []).map(order => `#${opsEsc(order.code)} · ${opsEsc(order.status_label)}`).join('<br>') || '<span class="text-muted">Sin pedido activo</span>'}</td>
+          <td class="small text-muted">${row.last_seen_at ? new Date(row.last_seen_at).toLocaleString('es-MX') : '—'}</td>
+        </tr>`).join('') || '<tr><td colspan="5" class="text-center text-muted">Sin repartidores registrados.</td></tr>';
+
+      document.getElementById('opsWaiting').innerHTML = (data.waiting_orders || []).map(row => `
+        <tr>
+          <td><strong>#${opsEsc(row.code)}</strong><div class="small text-muted">${opsEsc(row.status_label)}</div></td>
+          <td class="small">${opsEsc(row.restaurant_name)}<div class="text-muted">${opsEsc(row.delivery_address || '')}</div></td>
+          <td class="text-end">${Number(row.pickup_distance_km || 0).toFixed(1)}</td>
+          <td class="text-end small">${row.minutes_waiting} min</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted">No hay pedidos esperando repartidor.</td></tr>';
+
+      const groups = data.groups || [];
+      document.getElementById('opsGroupCount').textContent = `${groups.length} grupo(s)`;
+      document.getElementById('opsGroups').innerHTML = groups.map((group, index) => `
+        <div class="card ops-group p-3 mb-3">
+          <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+            <div>
+              <h6 class="mb-1">Grupo ${index + 1} · ${group.order_count} pedidos · ${Number(group.total_km).toFixed(1)} km</h6>
+              <div class="small text-muted">${group.orders.map(order => `#${opsEsc(order.code)} · ${opsEsc(order.restaurant_name)}`).join(' · ')}</div>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+              <select class="form-select form-select-sm" id="groupCourier${index}" style="min-width:220px">${availableCourierOptions(group.order_count)}</select>
+              <button class="btn btn-sm btn-primary" onclick="assignGroup(${index})"><i class="bi bi-check2-circle"></i> Asignar grupo</button>
+            </div>
+          </div>
+          <div class="row g-2 mt-2">
+            ${(group.orders || []).map(order => `<div class="col-6 col-md-3"><div class="border rounded p-2 small">
+              <strong>#${opsEsc(order.code)}</strong><br>
+              ${opsMoney(order.total)}<br>
+              <span class="text-muted">${opsEsc(order.status_label)}</span>
+            </div></div>`).join('')}
+          </div>
+          <div class="mt-2">
+            ${(group.stops || []).map(stop => `<div class="ops-stop ${stop.type === 'pickup' ? 'pickup' : 'delivery'}">
+              <div class="small"><strong>${stop.sequence}. ${stop.type === 'pickup' ? 'Recoger' : 'Entregar'} #${opsEsc(stop.order_code)}</strong> · ${opsEsc(stop.name)}</div>
+              <div class="small text-muted">${opsEsc(stop.address || '')} · ${Number(stop.distance_from_previous_km || 0).toFixed(1)} km</div>
+            </div>`).join('')}
+          </div>
+        </div>`).join('') || '<div class="text-center text-muted py-3">No hay suficientes pedidos cercanos para sugerir un grupo.</div>';
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  async function assignGroup(index) {
+    const group = (opsData?.groups || [])[index];
+    const select = document.getElementById(`groupCourier${index}`);
+    if (!group || !select) return;
+    if (!select.value) {
+      showToast('No hay repartidor disponible', 'warning');
+      return;
+    }
+    const courierName = select.options[select.selectedIndex]?.textContent || 'repartidor';
+    if (!confirm(`¿Asignar ${group.order_count} pedidos a ${courierName}?`)) return;
+    try {
+      await apiRequest('POST', '/admin/orders/assign-group', {
+        courier_id: select.value,
+        order_ids: group.orders.map(order => order.id),
+      });
+      showToast('Grupo asignado');
+      loadDeliveryMonitor();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', loadDeliveryMonitor);
+</script>
+{% endblock %}

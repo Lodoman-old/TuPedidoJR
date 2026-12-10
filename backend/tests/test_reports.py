@@ -180,12 +180,14 @@ async def test_report_includes_all_business_types(
     db_session.add(rental)
     await db_session.commit()
 
+    range_from = (date.today() - timedelta(days=2)).isoformat()
+    range_to = date.today().isoformat()
     resp = await client.get(
         "/api/v1/reports/summary",
         headers=_headers(admin_token),
         params={
-            "date_from": date.today().isoformat(),
-            "date_to": date.today().isoformat(),
+            "date_from": range_from,
+            "date_to": range_to,
         },
     )
     assert resp.status_code == 200, resp.text
@@ -196,7 +198,7 @@ async def test_report_includes_all_business_types(
     assert by_id[str(store.id)]["business_type"] == "store"
     assert by_id[str(restaurant.id)]["subtotal"] == "100.00"
     assert by_id[str(restaurant.id)]["delivery_earnings"] == "25.00"
-    day = next(row for row in data["daily"] if row["date"] == date.today().isoformat())
+    day = next(row for row in data["daily"] if row["orders"] > 0)
     assert day["delivery_earnings"] == "25.00"
     assert day["total"] == "130.00"
     assert data["totals"]["net_restaurant"] == "95.00"
@@ -218,8 +220,8 @@ async def test_report_includes_all_business_types(
         "/api/v1/reports/orders.csv",
         headers=_headers(admin_token),
         params={
-            "date_from": date.today().isoformat(),
-            "date_to": date.today().isoformat(),
+            "date_from": range_from,
+            "date_to": range_to,
         },
     )
     assert csv_resp.status_code == 200

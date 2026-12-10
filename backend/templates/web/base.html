@@ -1229,7 +1229,7 @@ function openOrderChat(orderId, channel, title) {
   return openChatModal(`/chat/orders/${orderId}/${channel}`, title);
 }
 function openBookingChat(contextType, contextId, title) {
-  return openChatModal(`/booking-chat/${contextType}/${contextId}`, title);
+  return openChatModal(`/booking-chat/thread/${contextType}/${contextId}`, title);
 }
 async function refreshChatUnread() {
   const token = sessionStorage.getItem('token');

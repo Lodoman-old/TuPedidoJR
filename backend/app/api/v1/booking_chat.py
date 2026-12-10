@@ -4,12 +4,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_superuser
 from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.booking_chat_message import BookingChatMessage
@@ -64,6 +64,21 @@ class BookingChatUnreadThreadOut(BaseModel):
 class BookingChatUnreadOut(BaseModel):
     total: int
     threads: list[BookingChatUnreadThreadOut]
+
+
+class BookingChatAdminMessageOut(BaseModel):
+    id: uuid.UUID
+    context_type: str
+    context_id: uuid.UUID
+    context_code: str
+    restaurant_name: str | None
+    sender_role: str
+    sender_name: str | None
+    body: str
+    attachment_url: str | None
+    deleted: bool
+    created_at: datetime
+    deleted_at: datetime | None
 
 
 def _clean_attachment(value: str | None) -> str | None:
@@ -149,7 +164,7 @@ async def _other_label(
 
 
 @router.get(
-    "/{context_type}/{context_id}",
+    "/thread/{context_type}/{context_id}",
     response_model=BookingChatThreadOut,
 )
 async def get_booking_thread(
@@ -205,7 +220,7 @@ async def get_booking_thread(
 
 
 @router.post(
-    "/{context_type}/{context_id}",
+    "/thread/{context_type}/{context_id}",
     response_model=BookingChatMessageOut,
     status_code=201,
 )
@@ -395,3 +410,97 @@ async def booking_unread(
         total=sum(row.unread for row in threads),
         threads=threads,
     )
+
+
+@router.get(
+    "/admin/messages",
+    response_model=list[BookingChatAdminMessageOut],
+)
+async def admin_booking_messages(
+    q: str | None = Query(default=None, max_length=100),
+    deleted: bool = Query(default=False),
+    context_type: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=300),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    stmt = (
+        select(BookingChatMessage, User.name, Restaurant.name)
+        .outerjoin(User, User.id == BookingChatMessage.sender_user_id)
+        .outerjoin(Restaurant, Restaurant.id == BookingChatMessage.restaurant_id)
+        .order_by(BookingChatMessage.created_at.desc())
+        .limit(limit)
+    )
+    if deleted:
+        stmt = stmt.where(BookingChatMessage.deleted_at.is_not(None))
+    else:
+        stmt = stmt.where(BookingChatMessage.deleted_at.is_(None))
+    if context_type:
+        if context_type not in CONTEXT_TYPES:
+            raise HTTPException(status_code=400, detail="Tipo de chat no válido")
+        stmt = stmt.where(BookingChatMessage.context_type == context_type)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                BookingChatMessage.body.ilike(like),
+                cast(BookingChatMessage.context_id, String).ilike(like),
+                Restaurant.name.ilike(like),
+            )
+        )
+    rows = (await db.execute(stmt)).all()
+    return [
+        BookingChatAdminMessageOut(
+            id=message.id,
+            context_type=message.context_type,
+            context_id=message.context_id,
+            context_code=str(message.context_id)[:8],
+            restaurant_name=restaurant_name,
+            sender_role=message.sender_role,
+            sender_name=sender_name,
+            body=message.body,
+            attachment_url=message.attachment_url,
+            deleted=message.deleted_at is not None,
+            created_at=message.created_at,
+            deleted_at=message.deleted_at,
+        )
+        for message, sender_name, restaurant_name in rows
+    ]
+
+
+@router.delete("/admin/messages/{message_id}")
+async def admin_delete_booking_message(
+    message_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    try:
+        message_uuid = uuid.UUID(message_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Mensaje no encontrado") from None
+    message = await db.get(BookingChatMessage, message_uuid)
+    if not message:
+        raise HTTPException(status_code=404, detail="Mensaje no encontrado")
+    message.deleted_at = datetime.now(timezone.utc)
+    message.deleted_by = current_user.id
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/admin/messages/{message_id}/restore")
+async def admin_restore_booking_message(
+    message_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    try:
+        message_uuid = uuid.UUID(message_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Mensaje no encontrado") from None
+    message = await db.get(BookingChatMessage, message_uuid)
+    if not message:
+        raise HTTPException(status_code=404, detail="Mensaje no encontrado")
+    message.deleted_at = None
+    message.deleted_by = None
+    await db.commit()
+    return {"ok": True}

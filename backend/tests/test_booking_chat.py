@@ -34,6 +34,15 @@ def no_booking_push(monkeypatch):
 
 
 @pytest.fixture
+async def booking_admin_token(client: AsyncClient, db_session):
+    token = await _register(client, "booking-chat-admin@test.com", "Admin Reserva")
+    user = await db_session.get(User, uuid.UUID(decode_access_token(token)["sub"]))
+    user.is_superuser = True
+    await db_session.commit()
+    return token
+
+
+@pytest.fixture
 async def booking_chat_setup(client: AsyncClient, db_session):
     client_token = await _register(client, "booking-chat-client@test.com", "Cliente Reserva")
     owner_token = await _register(client, "booking-chat-owner@test.com", "Negocio Reserva")
@@ -102,7 +111,7 @@ async def test_booking_chat_appointment_and_rental(client, booking_chat_setup):
         ("lodging", data["lodging"]),
     ):
         sent = await client.post(
-            f"/api/v1/booking-chat/{context_type}/{item.id}",
+            f"/api/v1/booking-chat/thread/{context_type}/{item.id}",
             headers=_headers(data["client_token"]),
             json={"body": f"Hola sobre mi {context_type}", "attachment_url": "/static/uploads/demo.webp"},
         )
@@ -111,7 +120,7 @@ async def test_booking_chat_appointment_and_rental(client, booking_chat_setup):
         assert sent.json()["mine"] is True
 
         owner_thread = await client.get(
-            f"/api/v1/booking-chat/{context_type}/{item.id}",
+            f"/api/v1/booking-chat/thread/{context_type}/{item.id}",
             headers=_headers(data["owner_token"]),
         )
         assert owner_thread.status_code == 200, owner_thread.text
@@ -123,13 +132,13 @@ async def test_booking_chat_permissions_and_unread(client, booking_chat_setup):
     data = booking_chat_setup
     item = data["appointment"]
     await client.post(
-        f"/api/v1/booking-chat/appointment/{item.id}",
+        f"/api/v1/booking-chat/thread/appointment/{item.id}",
         headers=_headers(data["client_token"]),
         json={"body": "Mensaje para el negocio"},
     )
 
     denied = await client.get(
-        f"/api/v1/booking-chat/appointment/{item.id}",
+        f"/api/v1/booking-chat/thread/appointment/{item.id}",
         headers=_headers(data["other_token"]),
     )
     assert denied.status_code == 403
@@ -152,8 +161,53 @@ async def test_booking_chat_permissions_and_unread(client, booking_chat_setup):
 async def test_booking_chat_rejects_empty_message(client, booking_chat_setup):
     item = booking_chat_setup["rental"]
     response = await client.post(
-        f"/api/v1/booking-chat/rental/{item.id}",
+        f"/api/v1/booking-chat/thread/rental/{item.id}",
         headers=_headers(booking_chat_setup["client_token"]),
         json={"body": "   "},
     )
     assert response.status_code == 400
+
+
+async def test_admin_can_moderate_booking_chat(
+    client, booking_chat_setup, booking_admin_token,
+):
+    data = booking_chat_setup
+    item = data["appointment"]
+    sent = await client.post(
+        f"/api/v1/booking-chat/thread/appointment/{item.id}",
+        headers=_headers(data["client_token"]),
+        json={"body": "Mensaje para moderar reserva"},
+    )
+    assert sent.status_code == 201, sent.text
+    message_id = sent.json()["id"]
+
+    listing = await client.get(
+        "/api/v1/booking-chat/admin/messages",
+        headers=_headers(booking_admin_token),
+    )
+    assert listing.status_code == 200, listing.text
+    assert any(row["id"] == message_id for row in listing.json())
+
+    hidden = await client.delete(
+        f"/api/v1/booking-chat/admin/messages/{message_id}",
+        headers=_headers(booking_admin_token),
+    )
+    assert hidden.status_code == 200, hidden.text
+
+    customer_view = await client.get(
+        f"/api/v1/booking-chat/thread/appointment/{item.id}",
+        headers=_headers(data["client_token"]),
+    )
+    row = next(
+        message for message in customer_view.json()["messages"]
+        if message["id"] == message_id
+    )
+    assert row["deleted"] is True
+    assert row["body"] == ""
+
+    restored = await client.post(
+        f"/api/v1/booking-chat/admin/messages/{message_id}/restore",
+        headers=_headers(booking_admin_token),
+    )
+    assert restored.status_code == 200, restored.text
+

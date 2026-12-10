@@ -520,6 +520,11 @@ async def web_admin_delivery(request: Request):
     return templates.TemplateResponse(request, "delivery_admin.html")
 
 
+@router.get("/admin/delivery-cuts")
+async def web_admin_delivery_cuts(request: Request):
+    return templates.TemplateResponse(request, "delivery_cuts_admin.html")
+
+
 @router.get("/admin/payouts")
 async def web_admin_payouts(request: Request):
     return templates.TemplateResponse(request, "payouts_admin.html")

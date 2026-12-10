@@ -21,7 +21,11 @@ TYPE_LABELS = {
     "rental": "Renta",
     "lodging": "Alojamiento",
 }
-ORDER_CHANNEL_LABELS = {"business": "Negocio", "courier": "Repartidor"}
+ORDER_CHANNEL_LABELS = {
+    "business": "Negocio",
+    "courier": "Repartidor",
+    "business_courier": "Negocio ↔ Repartidor",
+}
 
 
 async def _order_threads(db: AsyncSession) -> list[dict]:

@@ -157,6 +157,44 @@ async def test_customer_and_business_exchange_messages(client, chat_setup):
     assert again.json()["unread"] == 0
 
 
+async def test_business_and_courier_chat_for_order(
+    client, chat_setup,
+):
+    data = chat_setup
+    order_id = str(data["order"].id)
+    sent = await client.post(
+        f"/api/v1/chat/orders/{order_id}/business_courier",
+        headers=_headers(data["owner_token"]),
+        json={"body": "El pedido ya está listo para recoger."},
+    )
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["sender_role"] == "business"
+
+    courier_thread = await client.get(
+        f"/api/v1/chat/orders/{order_id}/business_courier",
+        headers=_headers(data["courier_token"]),
+    )
+    assert courier_thread.status_code == 200, courier_thread.text
+    assert courier_thread.json()["other_label"] == "Taquería Chat"
+    assert courier_thread.json()["messages"][0]["body"] == (
+        "El pedido ya está listo para recoger."
+    )
+
+    reply = await client.post(
+        f"/api/v1/chat/orders/{order_id}/business_courier",
+        headers=_headers(data["courier_token"]),
+        json={"body": "Voy en camino."},
+    )
+    assert reply.status_code == 201, reply.text
+    assert reply.json()["sender_role"] == "courier"
+
+    customer_denied = await client.get(
+        f"/api/v1/chat/orders/{order_id}/business_courier",
+        headers=_headers(data["customer_token"]),
+    )
+    assert customer_denied.status_code == 403
+
+
 async def test_customer_and_courier_chat_and_permissions(client, chat_setup):
     data = chat_setup
     order_id = str(data["order"].id)

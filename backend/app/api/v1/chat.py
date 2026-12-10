@@ -33,12 +33,12 @@ from app.services.restaurant_access import (
 
 router = APIRouter()
 
-CHANNELS = {"business", "courier"}
+CHANNELS = {"business", "courier", "business_courier"}
 MAX_MESSAGES = 200
 CHANNEL_FOR_ROLE = {
     "customer": {"business", "courier"},
-    "business": {"business"},
-    "courier": {"courier"},
+    "business": {"business", "business_courier"},
+    "courier": {"courier", "business_courier"},
 }
 ROLE_LABELS = {
     "customer": "Cliente",
@@ -124,18 +124,26 @@ async def _access(
     if not order:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
 
-    if order.user_id == user.id:
+    if order.user_id == user.id and channel in ("business", "courier"):
         return order, "customer"
-    if channel == "business" and await have_role(
+
+    restaurant_role = await have_role(
         db, order.restaurant_id, user, ORDER_ROLES
-    ):
+    )
+    if channel == "business" and restaurant_role:
         return order, "business"
-    if channel == "courier":
+
+    courier = None
+    if channel in ("courier", "business_courier"):
         courier = await db.scalar(
             select(DeliveryPerson).where(DeliveryPerson.user_id == user.id)
         )
         if courier and order.delivery_person_id == courier.id:
             return order, "courier"
+
+    if channel == "business_courier" and restaurant_role:
+        return order, "business"
+
     raise HTTPException(status_code=403, detail="No puedes acceder a este chat")
 
 
@@ -145,6 +153,17 @@ async def _other_label(
     channel: str,
     role: str,
 ) -> str:
+    if channel == "business_courier":
+        if role == "business":
+            if not order.delivery_person_id:
+                return "Repartidor"
+            courier = await db.get(DeliveryPerson, order.delivery_person_id)
+            courier_user = await db.get(User, courier.user_id) if courier else None
+            return _short_name(courier_user.name if courier_user else None)
+        name = await db.scalar(
+            select(Restaurant.name).where(Restaurant.id == order.restaurant_id)
+        )
+        return name or "Negocio"
     if role != "customer":
         return "Cliente"
     if channel == "business":

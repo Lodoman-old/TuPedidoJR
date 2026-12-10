@@ -343,7 +343,14 @@ async def _notify_chat_message(message_id: str) -> None:
                 return
 
             recipients: set = set()
-            if message.sender_role == "customer":
+            if message.channel == "business_courier":
+                if message.sender_role == "business" and order.delivery_person_id:
+                    courier = await db.get(DeliveryPerson, order.delivery_person_id)
+                    if courier and courier.user_id:
+                        recipients.add(courier.user_id)
+                elif message.sender_role == "courier":
+                    recipients = await _restaurant_user_ids(db, order.restaurant_id)
+            elif message.sender_role == "customer":
                 if message.channel == "business":
                     recipients = await _restaurant_user_ids(db, order.restaurant_id)
                 elif message.channel == "courier" and order.delivery_person_id:
@@ -361,7 +368,18 @@ async def _notify_chat_message(message_id: str) -> None:
                 preview = "Foto"
             preview = preview[:90]
             for user_id in recipients:
-                if message.sender_role == "customer":
+                if message.channel == "business_courier":
+                    if message.sender_role == "courier":
+                        click_url = (
+                            f"/web/restaurants/{order.restaurant_id}/orders"
+                            f"?chat_order={order.id}&channel=business_courier"
+                        )
+                    else:
+                        click_url = (
+                            f"/web/delivery?chat_order={order.id}"
+                            f"&channel=business_courier"
+                        )
+                elif message.sender_role == "customer":
                     if message.channel == "business":
                         click_url = (
                             f"/web/restaurants/{order.restaurant_id}/orders"

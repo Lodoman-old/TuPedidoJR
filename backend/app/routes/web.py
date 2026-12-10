@@ -182,6 +182,11 @@ async def web_restaurants(request: Request):
     return templates.TemplateResponse(request, "restaurants.html")
 
 
+@router.get("/mis-negocios")
+async def web_my_businesses(request: Request):
+    return templates.TemplateResponse(request, "my_businesses.html")
+
+
 @router.get("/r/{slug}")
 async def web_public_restaurant(
     request: Request,

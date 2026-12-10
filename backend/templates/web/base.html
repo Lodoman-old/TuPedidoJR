@@ -282,6 +282,11 @@
               <i class="bi bi-shop-window"></i> Mi negocio
             </a>
             <ul class="dropdown-menu dropdown-menu-end">
+              <li id="restaurantSwitcher" class="d-none">
+                <h6 class="dropdown-header">Cambiar de negocio</h6>
+                <div id="restaurantSwitcherList"></div>
+              </li>
+              <li id="restaurantSwitcherDivider" class="d-none"><hr class="dropdown-divider"></li>
               <li><a class="dropdown-item" data-rnav="panel" href="#"><i class="bi bi-speedometer2"></i> Panel</a></li>
               <li><a class="dropdown-item" data-rnav="orders" href="#"><i class="bi bi-receipt"></i> Pedidos <span id="restaurantPendingBadge" class="badge rounded-pill bg-danger d-none">0</span></a></li>
               <li class="rnav-rental-only"><a class="dropdown-item" data-rnav="rentals" href="#"><i class="bi bi-box2-heart"></i> Rentas</a></li>
@@ -291,6 +296,7 @@
               <li><a class="dropdown-item" data-rnav="shipments" href="#"><i class="bi bi-box-seam"></i> Envíos</a></li>
               <li class="rnav-manager"><a class="dropdown-item" data-rnav="earnings" href="#"><i class="bi bi-cash-stack"></i> Ganancias</a></li>
               <li class="rnav-manager"><a class="dropdown-item" data-rnav="team" href="#"><i class="bi bi-people"></i> Equipo</a></li>
+              <li><a class="dropdown-item" href="/web/mis-negocios"><i class="bi bi-buildings"></i> Mis negocios</a></li>
               <li class="rnav-manager"><hr class="dropdown-divider"></li>
               <li class="rnav-manager"><a class="dropdown-item" data-rnav="profile" href="#"><i class="bi bi-person-gear"></i> Perfil del negocio</a></li>
               <li class="rnav-manager"><a class="dropdown-item" data-rnav="location" href="#"><i class="bi bi-geo-alt"></i> Dirección y ubicación</a></li>
@@ -1922,12 +1928,15 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
 
         let isRestaurantStaff = false;
         let myRestaurantId = null;
+        let myBusinesses = [];
         if (!me.is_superuser) {
           try {
-            const mine = await apiRequest('GET', '/restaurants/my');
-            if (Array.isArray(mine) && mine.length) {
+            myBusinesses = await apiRequest('GET', '/restaurants/mine');
+            if (Array.isArray(myBusinesses) && myBusinesses.length) {
               isRestaurantStaff = true;
-              myRestaurantId = mine[0].id;
+              const stored = localStorage.getItem('active_restaurant_id');
+              const active = myBusinesses.find(item => item.id === stored) || myBusinesses[0];
+              myRestaurantId = active.id;
             }
           } catch (e) { /* customer */ }
         }
@@ -1950,9 +1959,12 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         sessionStorage.setItem('my_business_type', myBusinessType);
         sessionStorage.setItem('my_accepts_requests', myAcceptsRequests ? 'true' : 'false');
         sessionStorage.setItem('my_appointments_enabled', myAppointmentsEnabled ? 'true' : 'false');
-        if (myRestaurantId) sessionStorage.setItem('my_restaurant_id', myRestaurantId);
-        else sessionStorage.removeItem('my_restaurant_id');
+        if (myRestaurantId) {
+          sessionStorage.setItem('my_restaurant_id', myRestaurantId);
+          localStorage.setItem('active_restaurant_id', myRestaurantId);
+        } else sessionStorage.removeItem('my_restaurant_id');
         applyRestaurantNav(isRestaurantStaff, myRestaurantId, isRestaurantManager);
+        renderRestaurantSwitcher(myBusinesses, myRestaurantId);
         updateCartBadge();
         if (
           isRestaurantStaff &&
@@ -2147,6 +2159,40 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       document.addEventListener('touchstart', unlockSound, { once: true });
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) check();
+      });
+    }
+
+    function renderRestaurantSwitcher(items, activeId) {
+      const wrap = document.getElementById('restaurantSwitcher');
+      const divider = document.getElementById('restaurantSwitcherDivider');
+      const list = document.getElementById('restaurantSwitcherList');
+      if (!wrap || !list) return;
+      const rows = Array.isArray(items) ? items : [];
+      if (rows.length < 2) {
+        wrap.classList.add('d-none');
+        divider?.classList.add('d-none');
+        return;
+      }
+      const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      })[char]);
+      const roles = {
+        owner: 'Dueño', manager: 'Encargado', staff: 'Personal',
+        cashier: 'Cajero', kitchen: 'Cocina', admin: 'Admin',
+      };
+      wrap.classList.remove('d-none');
+      divider?.classList.remove('d-none');
+      list.innerHTML = rows.map(item => `
+        <a class="dropdown-item d-flex justify-content-between align-items-center gap-2 ${item.id === activeId ? 'active' : ''}"
+          href="/web/restaurants/${item.id}" data-switch-business="${item.id}">
+          <span class="text-truncate">${escape(item.name)}</span>
+          <span class="badge bg-light text-dark border">${escape(roles[item.viewer_role] || item.viewer_role)}</span>
+        </a>`).join('');
+      list.querySelectorAll('[data-switch-business]').forEach(link => {
+        link.addEventListener('click', () => {
+          localStorage.setItem('active_restaurant_id', link.dataset.switchBusiness);
+          sessionStorage.setItem('my_restaurant_id', link.dataset.switchBusiness);
+        });
       });
     }
 

@@ -10,7 +10,8 @@ from uuid import UUID
 import segno
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
-from sqlalchemy import and_, or_, select, text, update, delete
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, or_, select, text, update, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -24,6 +25,7 @@ from app.models.menu_option import MenuOption, MenuOptionGroup
 from app.models.order_item import OrderItem
 from app.models.restaurant import Restaurant
 from app.models.restaurant_payout import RestaurantPayout
+from app.models.restaurant_user import RestaurantUser
 from app.models.rental_booking import RentalBooking
 from app.models.user import User
 from app.models.order import Order
@@ -366,6 +368,143 @@ async def get_my_restaurant(
     restaurant.today_hours = state["today_hours"]
     restaurant.viewer_role = await restaurant_role(db, restaurant.id, current_user)
     return await _set_effective_commission(db, restaurant)
+
+
+class MyBusinessOut(BaseModel):
+    id: UUID
+    name: str
+    business_type: str
+    address: str
+    status: str
+    is_open: bool
+    viewer_role: str
+    can_manage: bool
+    affiliation_expires_at: date | None = None
+    logo_url: str | None = None
+
+
+class MyBusinessCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+    business_type: str = Field(default="restaurant", max_length=30)
+    address: str = Field(min_length=4, max_length=400)
+    phone: str | None = Field(default=None, max_length=20)
+    neighborhood: str | None = Field(default=None, max_length=120)
+    landmark: str | None = Field(default=None, max_length=200)
+    lat: float
+    lng: float
+
+
+BUSINESS_TYPES = {"restaurant", "store", "services", "rental", "lodging", "other"}
+MAX_BUSINESSES_PER_OWNER = 20
+
+
+def _my_business_out(restaurant: Restaurant, role: str) -> MyBusinessOut:
+    return MyBusinessOut(
+        id=restaurant.id,
+        name=restaurant.name,
+        business_type=restaurant.business_type,
+        address=restaurant.address,
+        status=restaurant.status,
+        is_open=bool(restaurant.is_open),
+        viewer_role=role,
+        can_manage=role in MANAGE_ROLES or role == "admin",
+        affiliation_expires_at=restaurant.affiliation_expires_at,
+        logo_url=restaurant.logo_url,
+    )
+
+
+@router.get("/mine", response_model=list[MyBusinessOut])
+async def list_all_my_businesses(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Todos los negocios donde el usuario tiene acceso, con su rol en cada uno."""
+    result = await db.execute(
+        select(Restaurant)
+        .where(
+            or_(
+                Restaurant.owner_id == current_user.id,
+                Restaurant.id.in_(
+                    select(RestaurantUser.restaurant_id).where(
+                        RestaurantUser.user_id == current_user.id,
+                        RestaurantUser.is_active.is_(True),
+                    )
+                ),
+            )
+        )
+        .order_by(Restaurant.name)
+    )
+    restaurants = list(result.scalars().unique().all())
+    output = []
+    for restaurant in restaurants:
+        role = await restaurant_role(db, restaurant.id, current_user) or "staff"
+        output.append(_my_business_out(restaurant, role))
+    return output
+
+
+@router.post("/mine", response_model=MyBusinessOut, status_code=201)
+async def create_my_business(
+    body: MyBusinessCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Crea otro negocio independiente para el usuario autenticado."""
+    name = body.name.strip()
+    address = body.address.strip()
+    if not name or not address:
+        raise HTTPException(status_code=400, detail="Escribe el nombre y la dirección")
+    if body.business_type not in BUSINESS_TYPES:
+        raise HTTPException(status_code=400, detail="Tipo de negocio no válido")
+    if not (-90 <= body.lat <= 90 and -180 <= body.lng <= 180):
+        raise HTTPException(status_code=400, detail="Ubicación no válida")
+
+    owned = await db.scalar(
+        select(func.count(Restaurant.id)).where(Restaurant.owner_id == current_user.id)
+    )
+    if int(owned or 0) >= MAX_BUSINESSES_PER_OWNER:
+        raise HTTPException(
+            status_code=400,
+            detail="Alcanzaste el máximo de negocios por cuenta",
+        )
+
+    business_type = body.business_type
+    restaurant = Restaurant(
+        owner_id=current_user.id,
+        name=name[:150],
+        slug=await _unique_slug(db, _slugify(name)),
+        address=address,
+        phone=(body.phone or "").strip() or None,
+        neighborhood=(body.neighborhood or "").strip() or None,
+        landmark=(body.landmark or "").strip() or None,
+        location=f"SRID=4326;POINT({body.lng} {body.lat})",
+        business_type=business_type,
+        status="pending",
+        is_open=False,
+        public_page_enabled=False,
+        delivery_mode="platform",
+        delivery_enabled=business_type not in ("services", "rental", "lodging", "other"),
+        pickup_enabled=business_type in ("services", "rental", "lodging", "other"),
+        catalog_enabled=business_type not in ("rental", "lodging"),
+        accepts_custom_requests=business_type not in (
+            "restaurant",
+            "services",
+            "rental",
+            "lodging",
+        ),
+    )
+    db.add(restaurant)
+    await db.flush()
+    db.add(
+        RestaurantUser(
+            restaurant_id=restaurant.id,
+            user_id=current_user.id,
+            role="owner",
+            is_active=True,
+        )
+    )
+    await db.commit()
+    await db.refresh(restaurant)
+    return _my_business_out(restaurant, "owner")
 
 
 @router.get("/public/{slug}", response_model=RestaurantOut)

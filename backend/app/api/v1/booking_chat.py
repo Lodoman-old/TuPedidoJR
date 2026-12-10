@@ -419,7 +419,9 @@ async def booking_unread(
 async def admin_booking_messages(
     q: str | None = Query(default=None, max_length=100),
     deleted: bool = Query(default=False),
+    include_deleted: bool = Query(default=False),
     context_type: str | None = Query(default=None),
+    context_id: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=300),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_superuser),
@@ -428,10 +430,12 @@ async def admin_booking_messages(
         select(BookingChatMessage, User.name, Restaurant.name)
         .outerjoin(User, User.id == BookingChatMessage.sender_user_id)
         .outerjoin(Restaurant, Restaurant.id == BookingChatMessage.restaurant_id)
-        .order_by(BookingChatMessage.created_at.desc())
+        .order_by(BookingChatMessage.created_at.asc())
         .limit(limit)
     )
-    if deleted:
+    if include_deleted:
+        pass
+    elif deleted:
         stmt = stmt.where(BookingChatMessage.deleted_at.is_not(None))
     else:
         stmt = stmt.where(BookingChatMessage.deleted_at.is_(None))
@@ -439,6 +443,12 @@ async def admin_booking_messages(
         if context_type not in CONTEXT_TYPES:
             raise HTTPException(status_code=400, detail="Tipo de chat no válido")
         stmt = stmt.where(BookingChatMessage.context_type == context_type)
+    if context_id:
+        try:
+            context_uuid = uuid.UUID(context_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Reserva inválida") from None
+        stmt = stmt.where(BookingChatMessage.context_id == context_uuid)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(

@@ -402,6 +402,9 @@ async def unread_summary(
 async def admin_messages(
     q: str | None = Query(default=None, max_length=100),
     deleted: bool = Query(default=False),
+    include_deleted: bool = Query(default=False),
+    order_id: str | None = Query(default=None),
+    channel: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=300),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_superuser),
@@ -409,13 +412,23 @@ async def admin_messages(
     stmt = (
         select(OrderChatMessage, User.name)
         .outerjoin(User, User.id == OrderChatMessage.sender_user_id)
-        .order_by(OrderChatMessage.created_at.desc())
+        .order_by(OrderChatMessage.created_at.asc())
         .limit(limit)
     )
-    if deleted:
+    if include_deleted:
+        pass
+    elif deleted:
         stmt = stmt.where(OrderChatMessage.deleted_at.is_not(None))
     else:
         stmt = stmt.where(OrderChatMessage.deleted_at.is_(None))
+    if order_id:
+        try:
+            order_uuid = uuid.UUID(order_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Pedido inválido") from None
+        stmt = stmt.where(OrderChatMessage.order_id == order_uuid)
+    if channel:
+        stmt = stmt.where(OrderChatMessage.channel == channel)
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(

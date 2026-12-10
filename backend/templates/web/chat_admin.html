@@ -3,7 +3,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
     <h4 class="m-0"><i class="bi bi-chat-dots"></i> Chat y moderación</h4>
-    <div class="small text-muted mt-1">Revisa conversaciones, oculta mensajes ofensivos o restaura los eliminados.</div>
+    <div class="small text-muted mt-1">Conversaciones agrupadas por pedido, cita, renta o alojamiento. Abre una para ver el desglose.</div>
   </div>
 </div>
 
@@ -12,24 +12,21 @@
     <div class="row g-2 align-items-end">
       <div class="col-12 col-md-3">
         <label class="form-label small mb-1">Tipo</label>
-        <select class="form-select form-select-sm" id="chatScopeFilter" onchange="loadChatAdmin()">
+        <select class="form-select form-select-sm" id="chatKindFilter" onchange="loadThreads(1)">
+          <option value="all">Todos</option>
           <option value="order">Pedidos</option>
-          <option value="booking">Citas, rentas y alojamiento</option>
+          <option value="appointment">Citas</option>
+          <option value="rental">Rentas</option>
+          <option value="lodging">Alojamiento</option>
         </select>
       </div>
-      <div class="col-12 col-md-4">
+      <div class="col-12 col-md-6">
         <label class="form-label small mb-1">Buscar</label>
-        <input type="search" class="form-control form-control-sm" id="chatSearch" placeholder="Texto del mensaje o referencia">
+        <input type="search" class="form-control form-control-sm" id="chatSearch"
+               placeholder="Referencia, negocio o último mensaje" onkeydown="if(event.key==='Enter'){loadThreads(1)}">
       </div>
-      <div class="col-6 col-md-2">
-        <label class="form-label small mb-1">Mostrar</label>
-        <select class="form-select form-select-sm" id="chatDeletedFilter">
-          <option value="false">Mensajes activos</option>
-          <option value="true">Mensajes eliminados</option>
-        </select>
-      </div>
-      <div class="col-6 col-md-3">
-        <button class="btn btn-primary btn-sm w-100" onclick="loadChatAdmin()"><i class="bi bi-search"></i> Buscar</button>
+      <div class="col-12 col-md-3">
+        <button class="btn btn-primary btn-sm w-100" onclick="loadThreads(1)"><i class="bi bi-search"></i> Buscar</button>
       </div>
     </div>
   </div>
@@ -39,21 +36,48 @@
 <div id="chatAdminLoading" class="text-center py-4"><div class="spinner-border text-primary"></div></div>
 <div class="card d-none" id="chatAdminCard">
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0" style="min-width:1000px">
+    <table class="table table-sm align-middle mb-0" style="min-width:900px">
       <thead>
         <tr>
-          <th>Fecha</th>
-          <th>Referencia</th>
-          <th>Tipo</th>
-          <th>Enviado por</th>
-          <th>Mensaje</th>
-          <th>Foto</th>
-          <th>Estado</th>
-          <th class="text-end">Acción</th>
+          <th class="text-nowrap">Tipo</th>
+          <th class="text-nowrap">Referencia</th>
+          <th>Negocio</th>
+          <th>Último mensaje</th>
+          <th class="text-nowrap">Fecha</th>
+          <th class="text-end text-nowrap">Mensajes</th>
+          <th class="text-end text-nowrap">Acciones</th>
         </tr>
       </thead>
-      <tbody id="chatAdminRows"></tbody>
+      <tbody id="chatThreadRows"></tbody>
     </table>
+  </div>
+  <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div class="small text-muted" id="chatThreadsInfo"></div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-outline-secondary" id="chatPrevPage" onclick="loadThreads(currentPage - 1)">Anterior</button>
+      <button class="btn btn-sm btn-outline-secondary" id="chatNextPage" onclick="loadThreads(currentPage + 1)">Siguiente</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="chatThreadModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h6 class="modal-title" id="chatThreadTitle">Conversación</h6>
+          <div class="small text-muted" id="chatThreadSubtitle"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div id="chatThreadMessages" class="d-flex flex-column gap-2"></div>
+        <div class="alert alert-danger d-none mt-3 mb-0" id="chatThreadError"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}
@@ -62,15 +86,21 @@
   const chatAdminEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
-  const CHANNEL_LABELS = { business: 'Negocio', courier: 'Repartidor' };
+  const KIND_LABELS = { order: 'Pedido', appointment: 'Cita', rental: 'Renta', lodging: 'Alojamiento' };
   const ROLE_LABELS = { customer: 'Cliente', business: 'Negocio', courier: 'Repartidor' };
-  const CONTEXT_LABELS = { appointment: 'Cita', rental: 'Renta', lodging: 'Alojamiento' };
+  const CHANNEL_LABELS = { business: 'Negocio', courier: 'Repartidor' };
+  let currentPage = 1;
+  let currentPages = 1;
+  let currentThread = null;
+  let threadRows = {};
+  let threadModal = null;
 
-  function chatAdminScope() {
-    return document.getElementById('chatScopeFilter')?.value || 'order';
+  function threadKey(row) {
+    return `${row.kind}|${row.thread_id}|${row.channel || ''}`;
   }
 
-  async function loadChatAdmin() {
+  async function loadThreads(page = 1) {
+    if (page < 1 || (currentPages && page > currentPages)) return;
     const error = document.getElementById('chatAdminError');
     const loading = document.getElementById('chatAdminLoading');
     const card = document.getElementById('chatAdminCard');
@@ -78,38 +108,38 @@
     loading.classList.remove('d-none');
     card.classList.add('d-none');
     try {
-      const scope = chatAdminScope();
       const params = new URLSearchParams();
+      params.set('kind', document.getElementById('chatKindFilter').value);
+      params.set('page', page);
+      params.set('per_page', '20');
       const q = document.getElementById('chatSearch').value.trim();
       if (q) params.set('q', q);
-      params.set('deleted', document.getElementById('chatDeletedFilter').value);
-      const endpoint = scope === 'booking'
-        ? '/booking-chat/admin/messages'
-        : '/chat/admin/messages';
-      const rows = await apiRequest('GET', endpoint + '?' + params.toString());
-      document.getElementById('chatAdminRows').innerHTML = rows.map(row => {
-        const isBooking = scope === 'booking';
-        const reference = isBooking
-          ? `${chatAdminEsc(CONTEXT_LABELS[row.context_type] || row.context_type)} #${chatAdminEsc(row.context_code)}`
-          : `Pedido #${chatAdminEsc(row.order_code)}`;
-        const typeLabel = isBooking
-          ? (CONTEXT_LABELS[row.context_type] || row.context_type)
-          : (CHANNEL_LABELS[row.channel] || row.channel);
+      const data = await apiRequest('GET', '/admin/chat/threads?' + params.toString());
+      currentPage = Number(data.page || 1);
+      currentPages = Number(data.pages || 1);
+      threadRows = {};
+      document.getElementById('chatThreadRows').innerHTML = (data.items || []).map(row => {
+        const key = threadKey(row);
+        threadRows[key] = row;
+        const typeLabel = KIND_LABELS[row.kind] || row.kind;
+        const channel = row.channel ? ` · ${CHANNEL_LABELS[row.channel] || row.channel}` : '';
+        const deletedBadge = Number(row.deleted_messages || 0) > 0
+          ? `<span class="badge bg-danger ms-1">${row.deleted_messages} eliminado(s)</span>`
+          : '';
         return `<tr>
-          <td class="small">${new Date(row.created_at).toLocaleString('es-MX')}</td>
-          <td class="small">${reference}${isBooking && row.restaurant_name ? `<div class="text-muted">${chatAdminEsc(row.restaurant_name)}</div>` : ''}</td>
-          <td><span class="badge bg-light text-dark border">${chatAdminEsc(typeLabel)}</span></td>
-          <td class="small">${chatAdminEsc(row.sender_name || ROLE_LABELS[row.sender_role] || row.sender_role)}</td>
-          <td class="small" style="max-width:360px;word-break:break-word">${chatAdminEsc(row.body || '(sin texto)')}</td>
-          <td>${row.attachment_url ? `<a href="${chatAdminEsc(row.attachment_url)}" target="_blank" rel="noopener">Ver foto</a>` : '<span class="text-muted small">—</span>'}</td>
-          <td>${row.deleted ? '<span class="badge bg-danger">Eliminado</span>' : '<span class="badge bg-success">Visible</span>'}</td>
-          <td class="text-end">
-            ${row.deleted
-              ? `<button class="btn btn-sm btn-outline-success" onclick="restoreChatMessage('${row.id}', '${scope}')">Restaurar</button>`
-              : `<button class="btn btn-sm btn-outline-danger" onclick="deleteChatMessage('${row.id}', '${scope}')">Ocultar</button>`}
-          </td>
+          <td><span class="badge bg-light text-dark border">${chatAdminEsc(typeLabel)}${channel}</span></td>
+          <td class="small"><strong>${chatAdminEsc(row.label)}</strong></td>
+          <td class="small">${chatAdminEsc(row.subtitle || '—')}</td>
+          <td class="small" style="max-width:320px">${chatAdminEsc((row.last_message || '').slice(0, 120))}${deletedBadge}</td>
+          <td class="small">${row.last_at ? new Date(row.last_at).toLocaleString('es-MX') : '—'}</td>
+          <td class="text-end">${row.messages}</td>
+          <td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="openThreadByKey('${key}')"><i class="bi bi-eye"></i> Ver chat</button></td>
         </tr>`;
-      }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">No hay mensajes.</td></tr>';
+      }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">No hay conversaciones.</td></tr>';
+      document.getElementById('chatThreadsInfo').textContent =
+        `${data.total || 0} conversación(es) · Página ${currentPage} de ${currentPages}`;
+      document.getElementById('chatPrevPage').disabled = currentPage <= 1;
+      document.getElementById('chatNextPage').disabled = currentPage >= currentPages;
       loading.classList.add('d-none');
       card.classList.remove('d-none');
     } catch (e) {
@@ -119,33 +149,92 @@
     }
   }
 
-  async function deleteChatMessage(id, source) {
+  function openThreadByKey(key) {
+    const row = threadRows[key];
+    if (row) openThread(row);
+  }
+
+  async function loadThreadMessages() {
+    if (!currentThread) return;
+    const box = document.getElementById('chatThreadMessages');
+    const error = document.getElementById('chatThreadError');
+    error.classList.add('d-none');
+    box.innerHTML = '<div class="text-center text-muted small py-3">Cargando...</div>';
+    try {
+      let rows = [];
+      if (currentThread.kind === 'order') {
+        rows = await apiRequest('GET', `/chat/admin/messages?order_id=${currentThread.thread_id}&channel=${currentThread.channel}&include_deleted=true&limit=300`);
+      } else {
+        rows = await apiRequest('GET', `/booking-chat/admin/messages?context_type=${currentThread.kind}&context_id=${currentThread.thread_id}&include_deleted=true&limit=300`);
+      }
+      box.innerHTML = rows.map(row => `
+        <div class="border rounded p-2 ${row.deleted ? 'bg-light opacity-75' : ''}">
+          <div class="d-flex justify-content-between gap-2 flex-wrap">
+            <div>
+              <strong class="small">${chatAdminEsc(row.sender_name || ROLE_LABELS[row.sender_role] || row.sender_role)}</strong>
+              <span class="badge bg-light text-dark border ms-1">${chatAdminEsc(ROLE_LABELS[row.sender_role] || row.sender_role)}</span>
+              ${row.deleted ? '<span class="badge bg-danger ms-1">Eliminado</span>' : ''}
+            </div>
+            <div class="small text-muted">${new Date(row.created_at).toLocaleString('es-MX')}</div>
+          </div>
+          ${row.deleted
+            ? '<div class="small fst-italic mt-1">Mensaje eliminado por moderación.</div>'
+            : `<div class="small mt-1">${chatAdminEsc(row.body || '(sin texto)')}</div>
+               ${row.attachment_url ? `<div class="mt-1"><a href="${chatAdminEsc(row.attachment_url)}" target="_blank" rel="noopener">Ver foto</a></div>` : ''}`}
+          <div class="mt-2 text-end">
+            ${row.deleted
+              ? `<button class="btn btn-sm btn-outline-success" onclick="restoreMessage('${row.id}')">Restaurar</button>`
+              : `<button class="btn btn-sm btn-outline-danger" onclick="hideMessage('${row.id}')">Ocultar</button>`}
+          </div>
+        </div>`).join('') || '<div class="text-center text-muted small py-3">Sin mensajes.</div>';
+    } catch (e) {
+      box.innerHTML = '';
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  function openThread(row) {
+    currentThread = row;
+    document.getElementById('chatThreadTitle').textContent = row.label;
+    document.getElementById('chatThreadSubtitle').textContent = [
+      row.subtitle || '',
+      row.channel ? (CHANNEL_LABELS[row.channel] || row.channel) : '',
+    ].filter(Boolean).join(' · ');
+    if (!threadModal) threadModal = new bootstrap.Modal(document.getElementById('chatThreadModal'));
+    threadModal.show();
+    loadThreadMessages();
+  }
+
+  function messageBase() {
+    return currentThread && currentThread.kind === 'order'
+      ? '/chat/admin/messages'
+      : '/booking-chat/admin/messages';
+  }
+
+  async function hideMessage(id) {
     if (!confirm('¿Ocultar este mensaje para los usuarios?')) return;
     try {
-      const base = source === 'booking'
-        ? '/booking-chat/admin/messages'
-        : '/chat/admin/messages';
-      await apiRequest('DELETE', `${base}/${id}`);
+      await apiRequest('DELETE', `${messageBase()}/${id}`);
       showToast('Mensaje oculto');
-      loadChatAdmin();
+      await loadThreadMessages();
+      loadThreads(currentPage);
     } catch (e) {
       showToast(e.message, 'danger');
     }
   }
 
-  async function restoreChatMessage(id, source) {
+  async function restoreMessage(id) {
     try {
-      const base = source === 'booking'
-        ? '/booking-chat/admin/messages'
-        : '/chat/admin/messages';
-      await apiRequest('POST', `${base}/${id}/restore`, {});
+      await apiRequest('POST', `${messageBase()}/${id}/restore`, {});
       showToast('Mensaje restaurado');
-      loadChatAdmin();
+      await loadThreadMessages();
+      loadThreads(currentPage);
     } catch (e) {
       showToast(e.message, 'danger');
     }
   }
 
-  document.addEventListener('DOMContentLoaded', loadChatAdmin);
+  document.addEventListener('DOMContentLoaded', () => loadThreads(1));
 </script>
 {% endblock %}

@@ -256,6 +256,47 @@ async def test_chat_accepts_photo_and_returns_unread(client, chat_setup):
     )
 
 
+async def test_admin_chat_threads_group_order_messages(
+    client, chat_setup, admin_token,
+):
+    data = chat_setup
+    order_id = str(data["order"].id)
+    sent = await client.post(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["customer_token"]),
+        json={"body": "Hilo para moderación"},
+    )
+    assert sent.status_code == 201, sent.text
+
+    threads = await client.get(
+        "/api/v1/admin/chat/threads",
+        headers=_headers(admin_token),
+        params={"kind": "order", "page": 1, "per_page": 20},
+    )
+    assert threads.status_code == 200, threads.text
+    payload = threads.json()
+    row = next(
+        item for item in payload["items"]
+        if item["thread_id"] == order_id and item["channel"] == "business"
+    )
+    assert row["label"].startswith("Pedido #")
+    assert row["messages"] >= 1
+    assert row["last_at"] is not None
+
+    detail = await client.get(
+        "/api/v1/chat/admin/messages",
+        headers=_headers(admin_token),
+        params={
+            "order_id": order_id,
+            "channel": "business",
+            "include_deleted": "true",
+            "limit": 300,
+        },
+    )
+    assert detail.status_code == 200, detail.text
+    assert any(item["body"] == "Hilo para moderación" for item in detail.json())
+
+
 async def test_admin_can_hide_and_restore_chat_message(
     client, chat_setup, admin_token,
 ):

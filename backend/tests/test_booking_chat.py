@@ -168,6 +168,48 @@ async def test_booking_chat_rejects_empty_message(client, booking_chat_setup):
     assert response.status_code == 400
 
 
+async def test_admin_booking_threads_grouped_and_paginated(
+    client, booking_chat_setup, booking_admin_token,
+):
+    data = booking_chat_setup
+    item = data["appointment"]
+    sent = await client.post(
+        f"/api/v1/booking-chat/thread/appointment/{item.id}",
+        headers=_headers(data["client_token"]),
+        json={"body": "Hilo de cita para moderar"},
+    )
+    assert sent.status_code == 201, sent.text
+
+    threads = await client.get(
+        "/api/v1/admin/chat/threads",
+        headers=_headers(booking_admin_token),
+        params={"kind": "appointment", "page": 1, "per_page": 20},
+    )
+    assert threads.status_code == 200, threads.text
+    payload = threads.json()
+    row = next(
+        thread for thread in payload["items"]
+        if thread["kind"] == "appointment"
+        and thread["thread_id"] == str(item.id)
+    )
+    assert row["label"].startswith("Cita #")
+    assert row["messages"] >= 1
+    assert row["last_message"] == "Hilo de cita para moderar"
+
+    detail = await client.get(
+        "/api/v1/booking-chat/admin/messages",
+        headers=_headers(booking_admin_token),
+        params={
+            "context_type": "appointment",
+            "context_id": str(item.id),
+            "include_deleted": "true",
+            "limit": 300,
+        },
+    )
+    assert detail.status_code == 200, detail.text
+    assert any(item["body"] == "Hilo de cita para moderar" for item in detail.json())
+
+
 async def test_admin_can_moderate_booking_chat(
     client, booking_chat_setup, booking_admin_token,
 ):

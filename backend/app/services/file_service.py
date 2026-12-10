@@ -12,8 +12,34 @@ from app.services import storage_service
 UPLOAD_DIR = Path(__file__).parent.parent.parent / "static" / "uploads"
 ALLOWED_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 ALLOWED_DOCUMENT_TYPES = ALLOWED_TYPES | {"application/pdf"}
+ALLOWED_AUDIO_TYPES = {
+    "audio/webm",
+    "audio/ogg",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/m4a",
+    "audio/aac",
+    "audio/wav",
+    "audio/x-wav",
+}
+ALLOWED_CHAT_TYPES = ALLOWED_DOCUMENT_TYPES | ALLOWED_AUDIO_TYPES
+AUDIO_EXTENSIONS = {
+    "audio/webm": ".webm",
+    "audio/ogg": ".ogg",
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/m4a": ".m4a",
+    "audio/aac": ".aac",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+}
 MAX_SIZE = 12 * 1024 * 1024  # input limit before compression
 MAX_DOCUMENT_SIZE = 8 * 1024 * 1024
+MAX_AUDIO_SIZE = 20 * 1024 * 1024
 DEFAULT_QUALITY = 82
 DOCUMENT_QUALITY = 75
 TARGET_BYTES = 450 * 1024
@@ -24,11 +50,16 @@ def ensure_upload_dir():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _normalized_type(file: UploadFile) -> str:
+    return (file.content_type or "").split(";", 1)[0].strip().lower()
+
+
 def _validate(file: UploadFile, allowed: set[str] | None = None, max_size: int = MAX_SIZE):
     allowed = allowed or ALLOWED_TYPES
-    if file.content_type not in allowed:
+    content_type = _normalized_type(file)
+    if content_type not in allowed:
         raise ValueError(
-            f"Tipo no permitido: {file.content_type}. Usa JPEG, PNG, WebP o PDF."
+            f"Tipo no permitido: {file.content_type}. Usa imágenes, PDF o audio."
         )
     file.file.seek(0, 2)
     size = file.file.tell()
@@ -128,7 +159,7 @@ async def save_document(file: UploadFile) -> str:
         raise ValueError("El archivo está vacío")
 
     ensure_upload_dir()
-    is_pdf = file.content_type == "application/pdf" or content.startswith(b"%PDF")
+    is_pdf = _normalized_type(file) == "application/pdf" or content.startswith(b"%PDF")
     if is_pdf:
         if not content.startswith(b"%PDF"):
             raise ValueError("El archivo no es un PDF válido")
@@ -147,6 +178,44 @@ async def save_document(file: UploadFile) -> str:
     filename = f"{uuid.uuid4().hex}.webp"
     destination = UPLOAD_DIR / filename
     destination.write_bytes(processed)
+    return f"/static/uploads/{filename}"
+
+
+async def save_chat_attachment(file: UploadFile, db: AsyncSession | None = None) -> str:
+    """Store a chat attachment: image, PDF or audio note.
+
+    Images are compressed to WebP. PDFs and audio files are stored as-is with
+    a safe extension, after validating their size and type.
+    """
+    content_type = _normalized_type(file)
+    max_size = MAX_AUDIO_SIZE if content_type in ALLOWED_AUDIO_TYPES else MAX_DOCUMENT_SIZE
+    _validate(file, ALLOWED_CHAT_TYPES, max_size)
+    content = await file.read()
+    if not content:
+        raise ValueError("El archivo está vacío")
+
+    if content_type in ALLOWED_TYPES:
+        return await save_upload(file, db=db)
+
+    ensure_upload_dir()
+    if content_type == "application/pdf":
+        if not content.startswith(b"%PDF"):
+            raise ValueError("El archivo no es un PDF válido")
+        extension = ".pdf"
+    else:
+        extension = AUDIO_EXTENSIONS.get(content_type, ".audio")
+
+    filename = f"{uuid.uuid4().hex}{extension}"
+    remote = await storage_service.upload_public(
+        content,
+        f"uploads/{filename}",
+        content_type,
+        db=db,
+    )
+    if remote:
+        return remote
+    destination = UPLOAD_DIR / filename
+    destination.write_bytes(content)
     return f"/static/uploads/{filename}"
 
 

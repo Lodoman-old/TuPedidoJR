@@ -1022,12 +1022,18 @@ window.setCourierTracking = (on) => (on ? startCourierTracking() : stopCourierTr
 async function updateDeliveryProfile(data) { return await apiRequest('PATCH', '/delivery/profile', data); }
 async function setDeliveryAvailability(isAvailable) { return await apiRequest('PATCH', '/delivery/availability', { is_available: isAvailable }); }
 async function uploadFile(file) {
+  return uploadToEndpoint('/upload', file);
+}
+async function uploadChatFile(file) {
+  return uploadToEndpoint('/upload/chat', file);
+}
+async function uploadToEndpoint(endpoint, file) {
   const token = sessionStorage.getItem('token');
   const formData = new FormData();
   formData.append('file', file);
   const headers = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  const r = await fetch(`${API_BASE}/upload`, { method: 'POST', headers, body: formData });
+  const r = await fetch(`${API_BASE}${endpoint}`, { method: 'POST', headers, body: formData });
   if (!r.ok) { const d = await r.json(); throw new Error(d.detail || 'Upload error'); }
   return await r.json();
 }
@@ -1176,7 +1182,7 @@ function openChatModal(apiPath, title, meta) {
     photoName.textContent = 'Subiendo archivo(s)...';
     try {
       for (const file of list) {
-        const uploaded = await uploadFile(file);
+        const uploaded = await uploadChatFile(file);
         if (uploaded?.url) {
           pending.push({ url: uploaded.url, name: file.name, type: (file.type || '').split('/')[0] });
         }

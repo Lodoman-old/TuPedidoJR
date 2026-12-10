@@ -475,3 +475,36 @@ async def test_message_status_pagination_and_actions(client, chat_setup):
     deleted_view = await client.get(path, headers=_headers(data["customer_token"]))
     row = next(row for row in deleted_view.json()["messages"] if row["id"] == message_id)
     assert row["deleted"] is True
+
+async def test_chat_audio_upload(client, chat_setup):
+    data = chat_setup
+    response = await client.post(
+        "/api/v1/upload/chat",
+        headers=_headers(data["customer_token"]),
+        files={
+            "file": (
+                "nota.webm",
+                b"\x1a\x45\xdf\xa3audio-de-prueba",
+                "audio/webm;codecs=opus",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+    url = response.json()["url"]
+    assert url.endswith(".webm")
+
+    order_id = str(data["order"].id)
+    sent = await client.post(
+        f"/api/v1/chat/orders/{order_id}/business",
+        headers=_headers(data["customer_token"]),
+        json={"body": None, "attachment_url": url},
+    )
+    assert sent.status_code == 201, sent.text
+    assert sent.json()["attachment_type"] == "audio"
+
+    rejected = await client.post(
+        "/api/v1/upload/chat",
+        headers=_headers(data["customer_token"]),
+        files={"file": ("nota.txt", b"hola", "text/plain")},
+    )
+    assert rejected.status_code == 400

@@ -166,6 +166,7 @@ async def security_headers(request: Request, call_next):
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com "
         "https://fonts.googleapis.com; "
         "img-src 'self' data: blob: https:; "
+        "media-src 'self' https: blob:; "
         "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; "
         "connect-src 'self' https: wss:; "
         "worker-src 'self' blob:; "

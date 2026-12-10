@@ -399,6 +399,7 @@
   <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
 
   <script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="/static/vendor/fix-webm-duration/fix-webm-duration.js"></script>
   <script>
 const API_BASE = '/api/v1';
 const APP_TZ = 'America/Mexico_City';
@@ -1161,6 +1162,14 @@ function openChatModal(apiPath, title, meta) {
     errorBox.classList.remove('d-none');
   };
 
+  const friendlyError = error => {
+    const message = (error && error.message) || '';
+    if (!message || message === 'Failed to fetch' || message === 'Load failed' || (error && error.name === 'TypeError')) {
+      return 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+    }
+    return message;
+  };
+
   const renderAttachments = () => {
     photoName.textContent = pending.length
       ? `${pending.length} adjunto(s)`
@@ -1189,7 +1198,7 @@ function openChatModal(apiPath, title, meta) {
       }
       renderAttachments();
     } catch (e) {
-      showError(e.message || 'No se pudo subir el archivo');
+      showError(friendlyError(e) || 'No se pudo subir el archivo');
       renderAttachments();
     }
   };
@@ -1258,7 +1267,7 @@ function openChatModal(apiPath, title, meta) {
       hasMore = !!data.has_more;
       render(older);
     } catch (e) {
-      showError(e.message);
+      if (!rows.length) showError(friendlyError(e));
     }
   };
 
@@ -1283,7 +1292,7 @@ function openChatModal(apiPath, title, meta) {
       await load();
       refreshChatUnread();
     } catch (e) {
-      showError(e.message);
+      showError(friendlyError(e));
     } finally {
       sendButton.disabled = false;
       input.focus();
@@ -1366,18 +1375,29 @@ function openChatModal(apiPath, title, meta) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const chunks = [];
+      const startedAt = Date.now();
       recorder = new MediaRecorder(stream);
       recorder.ondataavailable = event => {
         if (event.data?.size) chunks.push(event.data);
       };
       recorder.onstop = async () => {
+        const duration = Math.max(1, Date.now() - startedAt);
+        const mime = (recorder && recorder.mimeType) || chunks[0]?.type || 'audio/webm';
         stream.getTracks().forEach(track => track.stop());
         audioButton.innerHTML = '<i class="bi bi-mic"></i> Audio';
         audioButton.classList.remove('btn-danger');
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        let blob = new Blob(chunks, { type: mime });
         recorder = null;
         if (!blob.size) return;
-        await addFiles([new File([blob], 'audio.webm', { type: blob.type })]);
+        if (blob.type.includes('webm') && window.ysFixWebmDuration) {
+          try {
+            blob = await window.ysFixWebmDuration(blob, duration, { logger: false });
+          } catch (e) { /* se conserva el audio original */ }
+        }
+        const extension = blob.type.includes('mp4')
+          ? 'm4a'
+          : (blob.type.includes('ogg') ? 'ogg' : 'webm');
+        await addFiles([new File([blob], `audio.${extension}`, { type: blob.type })]);
       };
       recorder.start();
       audioButton.innerHTML = '<i class="bi bi-stop-circle"></i> Detener';
@@ -1431,7 +1451,7 @@ function openChatModal(apiPath, title, meta) {
       muted = !!data.muted;
       renderMute();
     } catch (e) {
-      showError(e.message);
+      showError(friendlyError(e));
     }
   });
 
@@ -1445,7 +1465,7 @@ function openChatModal(apiPath, title, meta) {
       try {
         await apiRequest('DELETE', `/chat-ops/messages/${encodeURIComponent(meta.kind)}/${encodeURIComponent(id)}?ref=${encodeURIComponent(meta.ref)}&channel=${encodeURIComponent(meta.channel || '')}`);
         await load();
-      } catch (e) { showError(e.message); }
+      } catch (e) { showError(friendlyError(e)); }
     } else if (action === 'report') {
       const reason = prompt('¿Por qué reportas este mensaje?');
       if (reason === null) return;
@@ -1458,7 +1478,7 @@ function openChatModal(apiPath, title, meta) {
           reason: reason || null,
         });
         showToast('Mensaje reportado para revisión');
-      } catch (e) { showError(e.message); }
+      } catch (e) { showError(friendlyError(e)); }
     }
   });
 

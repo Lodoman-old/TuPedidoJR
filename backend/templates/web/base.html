@@ -224,14 +224,30 @@
       color: #fff;
     }
     .order-chat-meta { font-size: .7rem; opacity: .7; margin-top: 2px; }
-    .order-chat-bubble a { color: #0d6efd; text-decoration: underline; }
-    .order-chat-row.mine .order-chat-bubble a {
-      color: #fff;
+    .order-chat-bubble a {
+      color: #0b5ed7 !important;
       font-weight: 600;
       text-decoration: underline;
     }
-    .order-chat-row.mine .order-chat-bubble a:hover { color: #dbeafe; }
+    .order-chat-row:not(.mine) .order-chat-bubble a:hover { color: #084298 !important; }
+    .order-chat-row.mine .order-chat-bubble a { color: #fff !important; }
+    .order-chat-row.mine .order-chat-bubble a:hover { color: #dbeafe !important; }
     .order-chat-row.mine .order-chat-bubble .btn-link { color: #fff !important; opacity: .85; }
+    .order-chat-row:not(.mine) .order-chat-bubble .btn-link { color: #6c757d !important; }
+    .chat-location-link {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      padding: .25rem .6rem;
+      border-radius: 999px;
+      background: rgba(13, 110, 253, .12);
+      color: #0b5ed7 !important;
+      text-decoration: none !important;
+    }
+    .order-chat-row.mine .order-chat-bubble .chat-location-link {
+      background: rgba(255, 255, 255, .22);
+      color: #fff !important;
+    }
   </style>
   {% block head_extra %}{% endblock %}
 </head>
@@ -1222,7 +1238,7 @@ function openChatModal(apiPath, title, meta) {
       return `<div class="mt-1"><audio controls preload="none" src="${url}" style="max-width:240px"></audio></div>`;
     }
     if (row.attachment_type === 'location') {
-      return `<div class="mt-1"><a href="${url}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a></div>`;
+      return `<div class="mt-1"><a class="chat-location-link" href="${url}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a></div>`;
     }
     const label = row.attachment_type === 'pdf' ? 'Ver PDF' : 'Ver archivo adjunto';
     return `<div class="mt-1"><a href="${url}" target="_blank" rel="noopener">${label}</a></div>`;

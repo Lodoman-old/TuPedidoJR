@@ -1065,22 +1065,33 @@ function trackBusinessEvent(eventType, restaurantId, data) {
     }).catch(() => {});
   } catch (e) { /* la analítica nunca debe romper la navegación */ }
 }
-function openChatModal(apiPath, title) {
+function openChatModal(apiPath, title, meta) {
   const chatEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
+  meta = meta || {};
   const el = document.createElement('div');
   el.className = 'modal fade';
   el.innerHTML = `
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
-          <h6 class="modal-title">${chatEsc(title || 'Chat del pedido')}</h6>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <h6 class="modal-title">${chatEsc(title || 'Chat')}</h6>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="chatMute"
+              title="Silenciar notificaciones"><i class="bi bi-bell-slash"></i></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
         </div>
         <div class="modal-body">
           <div class="small text-muted mb-2" id="chatOtherLabel">Cargando conversación...</div>
+          <div class="text-center mb-2">
+            <button class="btn btn-sm btn-outline-secondary d-none" id="chatOlder">
+              <i class="bi bi-arrow-up"></i> Ver mensajes anteriores
+            </button>
+          </div>
           <div class="order-chat-box" id="chatMessages"></div>
+          <div class="small text-success d-none mt-1" id="chatTyping">Escribiendo...</div>
           <div class="alert alert-danger d-none mt-2 mb-0" id="chatError"></div>
         </div>
         <div class="modal-footer d-block">
@@ -1090,13 +1101,19 @@ function openChatModal(apiPath, title) {
               <input type="file" class="d-none chat-photo-input" data-source="camera" accept="image/*" capture="environment">
             </label>
             <label class="btn btn-sm btn-outline-secondary mb-0">
-              <i class="bi bi-image"></i> Galería
-              <input type="file" class="d-none chat-photo-input" data-source="gallery" accept="image/*">
+              <i class="bi bi-paperclip"></i> Archivo
+              <input type="file" class="d-none chat-photo-input" data-source="gallery" accept="image/*,application/pdf,audio/*" multiple>
             </label>
-            <span class="small text-muted" id="chatPhotoName">Sin foto</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="chatAudioBtn">
+              <i class="bi bi-mic"></i> Audio
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="chatLocationBtn">
+              <i class="bi bi-geo-alt"></i> Ubicación
+            </button>
+            <span class="small text-muted" id="chatPhotoName">Sin adjuntos</span>
             <button type="button" class="btn btn-sm btn-outline-danger d-none" id="chatPhotoClear">Quitar</button>
           </div>
-          <div id="chatPhotoPreview" class="mb-2"></div>
+          <div id="chatPhotoPreview" class="mb-2 d-flex flex-wrap gap-2"></div>
           <div class="input-group">
             <textarea class="form-control" id="chatInput" rows="2" maxlength="1000"
               placeholder="Escribe un mensaje..."></textarea>
@@ -1117,99 +1134,322 @@ function openChatModal(apiPath, title) {
   const photoName = el.querySelector('#chatPhotoName');
   const photoPreview = el.querySelector('#chatPhotoPreview');
   const photoClear = el.querySelector('#chatPhotoClear');
-  let attachmentUrl = null;
+  const olderButton = el.querySelector('#chatOlder');
+  const typingBox = el.querySelector('#chatTyping');
+  const muteButton = el.querySelector('#chatMute');
+  const audioButton = el.querySelector('#chatAudioBtn');
+  const locationButton = el.querySelector('#chatLocationBtn');
+  let pending = [];
+  let rows = [];
+  let hasMore = false;
+  let otherLabelText = '';
   let timer = null;
+  let socket = null;
+  let typingTimer = null;
+  let typingSentAt = 0;
+  let recorder = null;
+  let muted = false;
 
-  const renderAttachment = (url, name) => {
-    if (!url) {
-      photoName.textContent = 'Sin foto';
-      photoPreview.innerHTML = '';
-      photoClear.classList.add('d-none');
-      return;
-    }
-    photoName.textContent = name || 'Foto lista';
-    photoPreview.innerHTML = `<img src="${chatEsc(url)}" alt="Foto del chat"
-      style="max-width:120px;max-height:90px;border-radius:8px;object-fit:cover">`;
-    photoClear.classList.remove('d-none');
+  const showError = message => {
+    errorBox.textContent = message;
+    errorBox.classList.remove('d-none');
   };
 
-  const render = data => {
-    otherLabel.textContent = `Conversación con ${data.other_label || 'la otra parte'}`;
-    const messages = data.messages || [];
-    box.innerHTML = messages.length
-      ? messages.map(row => `
+  const renderAttachments = () => {
+    photoName.textContent = pending.length
+      ? `${pending.length} adjunto(s)`
+      : 'Sin adjuntos';
+    photoClear.classList.toggle('d-none', !pending.length);
+    photoPreview.innerHTML = pending.map((item, index) => {
+      if (item.type === 'image') {
+        return `<img src="${chatEsc(item.url)}" alt="Adjunto" title="${chatEsc(item.name)}"
+          style="max-width:90px;max-height:70px;border-radius:8px;object-fit:cover">`;
+      }
+      return `<span class="badge bg-light text-dark border">${chatEsc(item.name || 'Archivo')}</span>`;
+    }).join('');
+    photoPreview.onclick = null;
+  };
+
+  const addFiles = async files => {
+    const list = [...(files || [])];
+    if (!list.length) return;
+    photoName.textContent = 'Subiendo archivo(s)...';
+    try {
+      for (const file of list) {
+        const uploaded = await uploadFile(file);
+        if (uploaded?.url) {
+          pending.push({ url: uploaded.url, name: file.name, type: (file.type || '').split('/')[0] });
+        }
+      }
+      renderAttachments();
+    } catch (e) {
+      showError(e.message || 'No se pudo subir el archivo');
+      renderAttachments();
+    }
+  };
+
+  const attachmentHtml = row => {
+    if (!row.attachment_url) return '';
+    const url = chatEsc(row.attachment_url);
+    if (row.attachment_type === 'image') {
+      return `<div class="mt-1"><a href="${url}" target="_blank" rel="noopener">
+        <img src="${url}" alt="Foto del chat" style="max-width:220px;max-height:180px;border-radius:8px;object-fit:cover"></a></div>`;
+    }
+    if (row.attachment_type === 'audio') {
+      return `<div class="mt-1"><audio controls preload="none" src="${url}" style="max-width:240px"></audio></div>`;
+    }
+    if (row.attachment_type === 'location') {
+      return `<div class="mt-1"><a href="${url}" target="_blank" rel="noopener"><i class="bi bi-geo-alt-fill"></i> Ver ubicación</a></div>`;
+    }
+    const label = row.attachment_type === 'pdf' ? 'Ver PDF' : 'Ver archivo adjunto';
+    return `<div class="mt-1"><a href="${url}" target="_blank" rel="noopener">${label}</a></div>`;
+  };
+
+  const render = keepScroll => {
+    const previousHeight = box.scrollHeight;
+    const previousTop = box.scrollTop;
+    otherLabel.textContent = `Conversación con ${otherLabelText || 'la otra parte'}`;
+    olderButton.classList.toggle('d-none', !hasMore);
+    box.innerHTML = rows.length
+      ? rows.map(row => `
           <div class="order-chat-row ${row.mine ? 'mine' : ''}">
             <div class="order-chat-bubble">
               ${row.deleted
-                ? '<div class="fst-italic">Mensaje eliminado por moderación.</div>'
-                : `${row.body ? `<div>${chatEsc(row.body)}</div>` : ''}
-                   ${row.attachment_url && row.attachment_type === 'image'
-                     ? `<div class="mt-1"><a href="${chatEsc(row.attachment_url)}" target="_blank" rel="noopener"><img src="${chatEsc(row.attachment_url)}" alt="Foto del chat" style="max-width:220px;max-height:180px;border-radius:8px;object-fit:cover"></a></div>`
-                     : (row.attachment_url ? `<div class="mt-1"><a href="${chatEsc(row.attachment_url)}" target="_blank" rel="noopener">Ver archivo adjunto</a></div>` : '')}`}
-              <div class="order-chat-meta">${row.mine ? 'Tú' : chatEsc(data.other_label || '')} · ${new Date(row.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</div>
+                ? '<div class="fst-italic">Mensaje eliminado.</div>'
+                : `${row.body ? `<div>${chatEsc(row.body)}</div>` : ''}${attachmentHtml(row)}`}
+              <div class="order-chat-meta d-flex justify-content-between align-items-center gap-2">
+                <span>${row.mine ? 'Tú' : chatEsc(otherLabelText || '')} · ${new Date(row.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span>
+                <span class="d-flex align-items-center gap-2">
+                  ${row.mine && !row.deleted
+                    ? `<span title="Estado">${row.read ? 'Visto' : (row.delivered ? 'Entregado' : 'Enviado')}</span>` : ''}
+                  ${row.mine && !row.deleted
+                    ? `<button class="btn btn-link p-0 text-muted" data-chat-action="delete" data-id="${row.id}" title="Borrar mensaje"><i class="bi bi-trash"></i></button>` : ''}
+                  ${!row.mine && !row.deleted
+                    ? `<button class="btn btn-link p-0 text-muted" data-chat-action="report" data-id="${row.id}" title="Reportar mensaje"><i class="bi bi-flag"></i></button>` : ''}
+                </span>
+              </div>
             </div>
           </div>`).join('')
       : '<div class="text-center text-muted small py-3">Aún no hay mensajes. Escribe el primero.</div>';
-    box.scrollTop = box.scrollHeight;
+    if (keepScroll) {
+      box.scrollTop = box.scrollHeight - previousHeight + previousTop;
+    } else {
+      box.scrollTop = box.scrollHeight;
+    }
   };
 
-  photoInputs.forEach(photoInput => {
-    photoInput.addEventListener('change', async () => {
-      const file = photoInput.files && photoInput.files[0];
-      photoInput.value = '';
-      if (!file) return;
-      photoName.textContent = 'Subiendo foto...';
-      try {
-        const uploaded = await uploadFile(file);
-        attachmentUrl = uploaded?.url || null;
-        renderAttachment(attachmentUrl, file.name);
-      } catch (e) {
-        attachmentUrl = null;
-        renderAttachment(null);
-        errorBox.textContent = e.message || 'No se pudo subir la foto';
-        errorBox.classList.remove('d-none');
-      }
-    });
-  });
-  photoClear.addEventListener('click', () => {
-    attachmentUrl = null;
-    renderAttachment(null);
-  });
-
-  const load = async () => {
+  const load = async (older = false) => {
     try {
-      const data = await apiRequest('GET', apiPath);
+      let query = '';
+      if (older && rows.length) {
+        query = `?before=${encodeURIComponent(rows[0].created_at)}&limit=50`;
+      }
+      const data = await apiRequest('GET', apiPath + query);
       errorBox.classList.add('d-none');
-      render(data);
+      otherLabelText = data.other_label || otherLabelText;
+      const incoming = data.messages || [];
+      rows = older ? [...incoming, ...rows] : incoming;
+      hasMore = !!data.has_more;
+      render(older);
     } catch (e) {
-      errorBox.textContent = e.message;
-      errorBox.classList.remove('d-none');
+      showError(e.message);
     }
   };
 
   const send = async () => {
     const body = input.value.trim();
-    if (!body && !attachmentUrl) return;
+    if (!body && !pending.length) return;
     sendButton.disabled = true;
     try {
-      await apiRequest('POST', apiPath, {
-        body: body || null,
-        attachment_url: attachmentUrl,
-      });
+      if (pending.length) {
+        for (let index = 0; index < pending.length; index += 1) {
+          await apiRequest('POST', apiPath, {
+            body: index === 0 ? (body || null) : null,
+            attachment_url: pending[index].url,
+          });
+        }
+      } else {
+        await apiRequest('POST', apiPath, { body, attachment_url: null });
+      }
       input.value = '';
-      attachmentUrl = null;
-      renderAttachment(null);
+      pending = [];
+      renderAttachments();
       await load();
       refreshChatUnread();
     } catch (e) {
-      errorBox.textContent = e.message;
-      errorBox.classList.remove('d-none');
+      showError(e.message);
     } finally {
       sendButton.disabled = false;
       input.focus();
     }
   };
 
+  const matches = event => (
+    (event.kind || '') === (meta.kind || '')
+    && String(event.ref || '') === String(meta.ref || '')
+    && (event.channel || null) === (meta.channel || null)
+  );
+
+  const showTyping = () => {
+    typingBox.classList.remove('d-none');
+    if (typingTimer) clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => typingBox.classList.add('d-none'), 3500);
+  };
+
+  const connectSocket = () => {
+    const token = sessionStorage.getItem('token');
+    if (!token || !meta.kind) return;
+    try {
+      const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+      socket = new WebSocket(`${scheme}://${window.location.host}/api/v1/ws/chat?token=${encodeURIComponent(token)}`);
+      socket.onmessage = event => {
+        let data = null;
+        try { data = JSON.parse(event.data); } catch (e) { return; }
+        if (data.type === 'chat_message' && matches(data)) {
+          load();
+        } else if (data.type === 'typing' && matches(data)) {
+          showTyping();
+        }
+      };
+      socket.onclose = () => { socket = null; };
+    } catch (e) { socket = null; }
+  };
+
+  const renderMute = () => {
+    muteButton.classList.remove('d-none');
+    muteButton.classList.toggle('btn-outline-danger', muted);
+    muteButton.classList.toggle('btn-outline-secondary', !muted);
+    muteButton.innerHTML = muted
+      ? '<i class="bi bi-bell-slash"></i>'
+      : '<i class="bi bi-bell"></i>';
+    muteButton.title = muted ? 'Activar notificaciones' : 'Silenciar notificaciones';
+  };
+
+  const loadMute = async () => {
+    if (!meta.kind) return;
+    try {
+      const query = `kind=${encodeURIComponent(meta.kind)}&ref=${encodeURIComponent(meta.ref)}&channel=${encodeURIComponent(meta.channel || '')}`;
+      const data = await apiRequest('GET', `/chat-ops/mute?${query}`);
+      muted = !!data.muted;
+      renderMute();
+    } catch (e) { /* silencio opcional */ }
+  };
+
+  photoInputs.forEach(photoInput => {
+    photoInput.addEventListener('change', async () => {
+      const files = [...(photoInput.files || [])];
+      photoInput.value = '';
+      if (!files.length) return;
+      await addFiles(files);
+    });
+  });
+  photoClear.addEventListener('click', () => {
+    pending = [];
+    renderAttachments();
+  });
+
+  audioButton.addEventListener('click', async () => {
+    if (recorder && recorder.state === 'recording') {
+      recorder.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      showError('Tu navegador no permite grabar audio.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = event => {
+        if (event.data?.size) chunks.push(event.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop());
+        audioButton.innerHTML = '<i class="bi bi-mic"></i> Audio';
+        audioButton.classList.remove('btn-danger');
+        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        recorder = null;
+        if (!blob.size) return;
+        await addFiles([new File([blob], 'audio.webm', { type: blob.type })]);
+      };
+      recorder.start();
+      audioButton.innerHTML = '<i class="bi bi-stop-circle"></i> Detener';
+      audioButton.classList.add('btn-danger');
+    } catch (e) {
+      showError('No se pudo acceder al micrófono.');
+    }
+  });
+
+  locationButton.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      showError('Tu navegador no permite compartir ubicación.');
+      return;
+    }
+    locationButton.disabled = true;
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        const { latitude, longitude } = position.coords;
+        pending.push({
+          url: `https://maps.google.com/?q=${latitude},${longitude}`,
+          name: 'Ubicación',
+          type: 'location',
+        });
+        renderAttachments();
+        locationButton.disabled = false;
+      },
+      () => {
+        showError('No se pudo obtener tu ubicación.');
+        locationButton.disabled = false;
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  });
+
+  muteButton.addEventListener('click', async () => {
+    if (!meta.kind) return;
+    try {
+      const data = await apiRequest('POST', '/chat-ops/mute', {
+        kind: meta.kind,
+        ref: meta.ref,
+        channel: meta.channel || null,
+        muted: !muted,
+      });
+      muted = !!data.muted;
+      renderMute();
+    } catch (e) {
+      showError(e.message);
+    }
+  });
+
+  box.addEventListener('click', async event => {
+    const button = event.target.closest('[data-chat-action]');
+    if (!button || !meta.kind) return;
+    const action = button.dataset.chatAction;
+    const id = button.dataset.id;
+    if (action === 'delete') {
+      if (!confirm('¿Borrar este mensaje?')) return;
+      try {
+        await apiRequest('DELETE', `/chat-ops/messages/${encodeURIComponent(meta.kind)}/${encodeURIComponent(id)}?ref=${encodeURIComponent(meta.ref)}&channel=${encodeURIComponent(meta.channel || '')}`);
+        await load();
+      } catch (e) { showError(e.message); }
+    } else if (action === 'report') {
+      const reason = prompt('¿Por qué reportas este mensaje?');
+      if (reason === null) return;
+      try {
+        await apiRequest('POST', '/chat-ops/report', {
+          kind: meta.kind,
+          ref: meta.ref,
+          channel: meta.channel || null,
+          message_id: id,
+          reason: reason || null,
+        });
+        showToast('Mensaje reportado para revisión');
+      } catch (e) { showError(e.message); }
+    }
+  });
+
+  olderButton.addEventListener('click', () => load(true));
   sendButton.addEventListener('click', send);
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -1217,23 +1457,54 @@ function openChatModal(apiPath, title) {
       send();
     }
   });
+  input.addEventListener('input', () => {
+    if (!meta.kind) return;
+    const now = Date.now();
+    if (now - typingSentAt < 2500) return;
+    typingSentAt = now;
+    apiRequest('POST', '/chat-ops/typing', {
+      kind: meta.kind,
+      ref: meta.ref,
+      channel: meta.channel || null,
+    }).catch(() => {});
+  });
   el.addEventListener('hidden.bs.modal', () => {
     if (timer) clearInterval(timer);
+    if (typingTimer) clearTimeout(typingTimer);
+    if (socket) { try { socket.close(); } catch (e) { /* ignore */ } }
+    if (recorder && recorder.state === 'recording') {
+      try { recorder.stop(); } catch (e) { /* ignore */ }
+    }
     el.remove();
     refreshChatUnread();
   });
   modal.show();
+  renderAttachments();
   load();
-  timer = setInterval(load, 5000);
+  loadMute();
+  connectSocket();
+  timer = setInterval(load, 15000);
 }
 function openOrderChat(orderId, channel, title) {
-  return openChatModal(`/chat/orders/${orderId}/${channel}`, title);
+  return openChatModal(`/chat/orders/${orderId}/${channel}`, title, {
+    kind: 'order',
+    ref: orderId,
+    channel,
+  });
 }
 function openBookingChat(contextType, contextId, title) {
-  return openChatModal(`/booking-chat/thread/${contextType}/${contextId}`, title);
+  return openChatModal(`/booking-chat/thread/${contextType}/${contextId}`, title, {
+    kind: contextType,
+    ref: contextId,
+    channel: null,
+  });
 }
 function openServiceChat(contextType, contextId, title) {
-  return openChatModal(`/service-chat/thread/${contextType}/${contextId}`, title);
+  return openChatModal(`/service-chat/thread/${contextType}/${contextId}`, title, {
+    kind: contextType,
+    ref: contextId,
+    channel: null,
+  });
 }
 async function refreshChatUnread() {
   const token = sessionStorage.getItem('token');

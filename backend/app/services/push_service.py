@@ -19,6 +19,7 @@ from app.models.order import Order
 from app.models.order_chat_message import OrderChatMessage
 from app.models.booking_chat_message import BookingChatMessage
 from app.models.service_chat_message import ServiceChatMessage
+from app.models.chat_flags import ChatMute
 from app.models.rental_booking import RentalBooking
 from app.models.appointment import Appointment
 from app.models.business_service import BusinessService
@@ -34,6 +35,7 @@ from app.models.setting import Setting
 from app.models.user import User
 from app.services.restaurant_access import ORDER_ROLES
 from app.services.restaurant_access import ORDER_ROLES
+from app.services.chat_realtime import publish
 
 logger = logging.getLogger(__name__)
 
@@ -328,6 +330,18 @@ async def send_to_user(db, user_id, title: str, body: str, data: dict | None = N
     return await send_to_tokens(db, list(result.scalars().all()), title, body, data, style)
 
 
+async def _muted_user_ids(db, scope: str, user_ids: set) -> set:
+    if not user_ids:
+        return set()
+    rows = await db.execute(
+        select(ChatMute.user_id).where(
+            ChatMute.scope == scope,
+            ChatMute.user_id.in_(user_ids),
+        )
+    )
+    return set(rows.scalars().all())
+
+
 async def _notify_chat_message(message_id: str) -> None:
     """Avisa a la otra parte del chat sin exponer teléfonos ni datos personales."""
     try:
@@ -364,11 +378,25 @@ async def _notify_chat_message(message_id: str) -> None:
             if not recipients:
                 return
 
+            await publish(
+                recipients,
+                {
+                    "type": "chat_message",
+                    "kind": "order",
+                    "ref": str(order.id),
+                    "channel": message.channel,
+                    "role": message.sender_role,
+                },
+            )
+            muted = await _muted_user_ids(
+                db, f"order:{order.id}:{message.channel}", recipients
+            )
+
             preview = (message.body or "").strip()
             if not preview and message.attachment_url:
                 preview = "Foto"
             preview = preview[:90]
-            for user_id in recipients:
+            for user_id in recipients - muted:
                 if message.channel == "business_courier":
                     if message.sender_role == "courier":
                         click_url = (
@@ -428,6 +456,22 @@ async def _notify_booking_chat(message_id: str) -> None:
             if not recipients:
                 return
 
+            await publish(
+                recipients,
+                {
+                    "type": "chat_message",
+                    "kind": message.context_type,
+                    "ref": str(message.context_id),
+                    "channel": None,
+                    "role": message.sender_role,
+                },
+            )
+            muted = await _muted_user_ids(
+                db,
+                f"{message.context_type}:{message.context_id}:",
+                recipients,
+            )
+
             preview = (message.body or "").strip()
             if not preview and message.attachment_url:
                 preview = "Foto"
@@ -453,7 +497,7 @@ async def _notify_booking_chat(message_id: str) -> None:
             else:
                 click_url = f"/web/my-rentals?chat={message.context_type}&id={message.context_id}"
 
-            for user_id in recipients:
+            for user_id in recipients - muted:
                 await send_to_user(
                     db,
                     user_id,
@@ -507,6 +551,22 @@ async def _notify_service_chat(message_id: str) -> None:
             if not recipients:
                 return
 
+            await publish(
+                recipients,
+                {
+                    "type": "chat_message",
+                    "kind": message.context_type,
+                    "ref": str(message.context_id),
+                    "channel": None,
+                    "role": message.sender_role,
+                },
+            )
+            muted = await _muted_user_ids(
+                db,
+                f"{message.context_type}:{message.context_id}:",
+                recipients,
+            )
+
             preview = (message.body or "").strip()
             if not preview and message.attachment_url:
                 preview = "Foto"
@@ -544,7 +604,7 @@ async def _notify_service_chat(message_id: str) -> None:
                 else:
                     click_url = f"/web/mandados/{message.context_id}?chat=mandado"
 
-            for user_id in recipients:
+            for user_id in recipients - muted:
                 await send_to_user(
                     db,
                     user_id,

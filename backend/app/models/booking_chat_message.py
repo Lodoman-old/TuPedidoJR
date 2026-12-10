@@ -44,6 +44,7 @@ class BookingChatMessage(TimestampMixin, Base):
     attachment_url = Column(String(500), nullable=True)
     attachment_type = Column(String(20), nullable=True)
     read_at = Column(DateTime(timezone=True), nullable=True)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
     deleted_by = Column(
         UUID(as_uuid=True),

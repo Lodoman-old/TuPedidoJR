@@ -389,3 +389,89 @@ async def test_admin_can_hide_and_restore_chat_message(
     assert row["deleted"] is False
     assert row["body"] == "Mensaje para moderar"
 
+
+async def test_message_status_pagination_and_actions(client, chat_setup):
+    data = chat_setup
+    order_id = str(data["order"].id)
+    path = f"/api/v1/chat/orders/{order_id}/courier"
+
+    sent = await client.post(
+        path,
+        headers=_headers(data["customer_token"]),
+        json={"body": "Primer mensaje"},
+    )
+    assert sent.status_code == 201
+    message_id = sent.json()["id"]
+
+    own_view = await client.get(path, headers=_headers(data["customer_token"]))
+    own = next(row for row in own_view.json()["messages"] if row["id"] == message_id)
+    assert own["read"] is False
+    assert own["delivered"] is False
+
+    courier_view = await client.get(path, headers=_headers(data["courier_token"]))
+    assert courier_view.json()["messages"][-1]["mine"] is False
+
+    after = await client.get(path, headers=_headers(data["customer_token"]))
+    own = next(row for row in after.json()["messages"] if row["id"] == message_id)
+    assert own["read"] is True
+    assert own["delivered"] is True
+
+    for index in range(12):
+        await client.post(
+            path,
+            headers=_headers(data["customer_token"]),
+            json={"body": f"Relleno {index}"},
+        )
+    paged = await client.get(
+        path + "?limit=10", headers=_headers(data["customer_token"])
+    )
+    assert paged.status_code == 200
+    assert paged.json()["has_more"] is True
+    assert len(paged.json()["messages"]) == 10
+
+    muted = await client.post(
+        "/api/v1/chat-ops/mute",
+        headers=_headers(data["customer_token"]),
+        json={"kind": "order", "ref": order_id, "channel": "courier", "muted": True},
+    )
+    assert muted.status_code == 200 and muted.json()["muted"] is True
+    state = await client.get(
+        f"/api/v1/chat-ops/mute?kind=order&ref={order_id}&channel=courier",
+        headers=_headers(data["customer_token"]),
+    )
+    assert state.json()["muted"] is True
+
+    typing = await client.post(
+        "/api/v1/chat-ops/typing",
+        headers=_headers(data["customer_token"]),
+        json={"kind": "order", "ref": order_id, "channel": "courier"},
+    )
+    assert typing.status_code == 200
+
+    reported = await client.post(
+        "/api/v1/chat-ops/report",
+        headers=_headers(data["courier_token"]),
+        json={
+            "kind": "order",
+            "ref": order_id,
+            "channel": "courier",
+            "message_id": message_id,
+            "reason": "Mensaje ofensivo",
+        },
+    )
+    assert reported.status_code == 200
+
+    denied = await client.delete(
+        f"/api/v1/chat-ops/messages/order/{message_id}?ref={order_id}&channel=courier",
+        headers=_headers(data["courier_token"]),
+    )
+    assert denied.status_code == 403
+
+    deleted = await client.delete(
+        f"/api/v1/chat-ops/messages/order/{message_id}?ref={order_id}&channel=courier",
+        headers=_headers(data["customer_token"]),
+    )
+    assert deleted.status_code == 200
+    deleted_view = await client.get(path, headers=_headers(data["customer_token"]))
+    row = next(row for row in deleted_view.json()["messages"] if row["id"] == message_id)
+    assert row["deleted"] is True

@@ -13,6 +13,7 @@ from app.api.deps import get_current_user, require_superuser
 from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.booking_chat_message import BookingChatMessage
+from app.models.chat_flags import ChatReport
 from app.models.rental_booking import RentalBooking
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -38,6 +39,9 @@ class BookingChatMessageOut(BaseModel):
     attachment_type: str | None = None
     mine: bool
     deleted: bool = False
+    read: bool = False
+    delivered: bool = False
+    reported: bool = False
     created_at: datetime
 
 
@@ -46,6 +50,7 @@ class BookingChatThreadOut(BaseModel):
     context_id: uuid.UUID
     other_label: str
     unread: int
+    has_more: bool = False
     messages: list[BookingChatMessageOut]
 
 
@@ -98,10 +103,18 @@ def _attachment_type(url: str | None) -> str | None:
     lowered = url.lower().split("?", 1)[0]
     if lowered.endswith((".webp", ".jpg", ".jpeg", ".png", ".gif")):
         return "image"
+    if lowered.endswith((".mp3", ".m4a", ".aac", ".ogg", ".wav", ".webm")):
+        return "audio"
+    if lowered.endswith(".pdf"):
+        return "pdf"
+    if "maps.google" in lowered or "google.com/maps" in lowered:
+        return "location"
     return "file"
 
 
-def _serialize(message: BookingChatMessage, user_id) -> BookingChatMessageOut:
+def _serialize(
+    message: BookingChatMessage, user_id, reported_ids: set | None = None
+) -> BookingChatMessageOut:
     deleted = message.deleted_at is not None
     return BookingChatMessageOut(
         id=message.id,
@@ -111,6 +124,9 @@ def _serialize(message: BookingChatMessage, user_id) -> BookingChatMessageOut:
         attachment_type=None if deleted else message.attachment_type,
         mine=message.sender_user_id == user_id,
         deleted=deleted,
+        read=message.read_at is not None,
+        delivered=message.delivered_at is not None or message.read_at is not None,
+        reported=bool(reported_ids and message.id in reported_ids),
         created_at=message.created_at,
     )
 
@@ -170,25 +186,29 @@ async def _other_label(
 async def get_booking_thread(
     context_type: str,
     context_id: str,
+    before: datetime | None = Query(default=None),
+    limit: int = Query(default=50, ge=10, le=200),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     context_type, restaurant_id, role, item = await _context(
         db, context_type, context_id, current_user
     )
+    stmt = select(BookingChatMessage).where(
+        BookingChatMessage.context_type == context_type,
+        BookingChatMessage.context_id == item.id,
+    )
+    if before:
+        stmt = stmt.where(BookingChatMessage.created_at < before)
     rows = list(
         (
             await db.execute(
-                select(BookingChatMessage)
-                .where(
-                    BookingChatMessage.context_type == context_type,
-                    BookingChatMessage.context_id == item.id,
-                )
-                .order_by(BookingChatMessage.created_at.desc())
-                .limit(MAX_MESSAGES)
+                stmt.order_by(BookingChatMessage.created_at.desc()).limit(limit + 1)
             )
         ).scalars().all()
     )
+    has_more = len(rows) > limit
+    rows = rows[:limit]
     rows.reverse()
     unread = sum(
         1
@@ -197,7 +217,13 @@ async def get_booking_thread(
         and row.read_at is None
         and row.deleted_at is None
     )
-    if unread:
+    if any(
+        row.sender_role != role
+        and row.read_at is None
+        and row.deleted_at is None
+        for row in rows
+    ):
+        now = datetime.now(timezone.utc)
         await db.execute(
             update(BookingChatMessage)
             .where(
@@ -207,15 +233,30 @@ async def get_booking_thread(
                 BookingChatMessage.read_at.is_(None),
                 BookingChatMessage.deleted_at.is_(None),
             )
-            .values(read_at=datetime.now(timezone.utc))
+            .values(read_at=now, delivered_at=now)
         )
         await db.commit()
+    reported_ids: set = set()
+    if rows:
+        reported_ids = set(
+            (
+                await db.execute(
+                    select(ChatReport.message_id).where(
+                        ChatReport.reporter_user_id == current_user.id,
+                        ChatReport.message_id.in_([row.id for row in rows]),
+                    )
+                )
+            ).scalars().all()
+        )
     return BookingChatThreadOut(
         context_type=context_type,
         context_id=item.id,
         other_label=await _other_label(db, restaurant_id, role),
         unread=unread,
-        messages=[_serialize(row, current_user.id) for row in rows],
+        has_more=has_more,
+        messages=[
+            _serialize(row, current_user.id, reported_ids) for row in rows
+        ],
     )
 
 

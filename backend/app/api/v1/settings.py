@@ -555,6 +555,11 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Si está activo, el sistema asigna solo los grupos de pedidos cercanos al repartidor disponible con cupo y más cercano al primer negocio.",
         "type": "bool", "default": "true",
     },
+    "DELIVERY_LATE_MINUTES": {
+        "group": "Repartidores", "label": "Minutos para entrega tardía",
+        "description": "Si un pedido tarda más que estos minutos desde que se colocó hasta que se entregó, se marca como tardío en las métricas de reparto.",
+        "type": "int", "default": "60",
+    },
     "FAILED_FOOD_RETRY_MIN": {
         "group": "Incidencias", "label": "Minutos de reentrega (comida)",
         "description": "Tiempo máximo para reintentar entregar comida antes de desecharla.",

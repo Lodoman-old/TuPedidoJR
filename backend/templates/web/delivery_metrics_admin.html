@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="m-0"><i class="bi bi-speedometer2"></i> Métricas de reparto</h4>
+    <div class="small text-muted mt-1">Tiempos, entregas, retrasos y cancelaciones por repartidor y periodo.</div>
+  </div>
+  <button class="btn btn-primary btn-sm" onclick="loadMetrics()"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Desde</label>
+        <input type="date" class="form-control form-control-sm" id="metricsFrom">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Hasta</label>
+        <input type="date" class="form-control form-control-sm" id="metricsTo">
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label small mb-1">Repartidor</label>
+        <select class="form-select form-select-sm" id="metricsCourier">
+          <option value="">Todos</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <button class="btn btn-primary btn-sm w-100" onclick="loadMetrics()"><i class="bi bi-funnel"></i> Aplicar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="metricsError" class="alert alert-danger d-none"></div>
+<div id="metricsLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+<div id="metricsContent" class="d-none">
+  <div class="small text-muted mb-2" id="metricsPeriod"></div>
+  <div class="row g-2 mb-3" id="metricsKpis"></div>
+
+  <div class="card p-3 mb-3">
+    <h6 class="mb-1">Rendimiento por repartidor</h6>
+    <p class="small text-muted mb-2">Promedios del periodo. Un pedido es tardío si supera el límite configurado.</p>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0" style="min-width:1050px">
+        <thead><tr><th>Repartidor</th><th class="text-end">Entregas</th><th class="text-end">Hasta recoger</th><th class="text-end">En ruta</th><th class="text-end">Total</th><th class="text-end">Tardías</th><th class="text-end">A tiempo</th><th class="text-end">Canceladas</th><th class="text-end">No entregadas</th><th class="text-end">Ganancia</th><th class="text-end">Efectivo</th></tr></thead>
+        <tbody id="metricsCouriers"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-12 col-lg-7">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Actividad diaria</h6>
+        <p class="small text-muted mb-2">Entregas, tiempo total promedio y tardías por día.</p>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead><tr><th>Fecha</th><th class="text-end">Entregas</th><th class="text-end">En ruta</th><th class="text-end">Total</th><th class="text-end">Tardías</th></tr></thead>
+            <tbody id="metricsDaily"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-5">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Entregas más lentas</h6>
+        <p class="small text-muted mb-2">Pedidos con mayor tiempo total del periodo.</p>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead><tr><th>Pedido</th><th>Repartidor</th><th class="text-end">Total</th><th class="text-end">En ruta</th></tr></thead>
+            <tbody id="metricsSlowest"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const metricsEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const metricsMoney = value => '$' + Number(value || 0).toFixed(2);
+  const metricsMin = value => value == null ? '—' : `${Number(value).toFixed(1)} min`;
+
+  function metricsDay(offset = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const pad = value => String(value).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  async function loadCourierOptions() {
+    try {
+      const rows = await apiRequest('GET', '/admin/couriers/locations');
+      const select = document.getElementById('metricsCourier');
+      rows.sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+      for (const row of rows) {
+        const option = document.createElement('option');
+        option.value = row.id;
+        option.textContent = row.name;
+        select.appendChild(option);
+      }
+    } catch (e) { /* filtro opcional */ }
+  }
+
+  function metricKpi(label, value, hint) {
+    return `<div class="col-6 col-md-3">
+      <div class="border rounded p-3 bg-white h-100">
+        <div class="small text-muted text-uppercase">${label}</div>
+        <div class="fs-4 fw-bold">${value}</div>
+        <div class="small text-muted">${metricsEsc(hint)}</div>
+      </div>
+    </div>`;
+  }
+
+  async function loadMetrics() {
+    const loading = document.getElementById('metricsLoading');
+    const content = document.getElementById('metricsContent');
+    const error = document.getElementById('metricsError');
+    loading.classList.remove('d-none');
+    content.classList.add('d-none');
+    error.classList.add('d-none');
+    try {
+      const params = new URLSearchParams();
+      const from = document.getElementById('metricsFrom').value;
+      const to = document.getElementById('metricsTo').value;
+      const courier = document.getElementById('metricsCourier').value;
+      if (from) params.set('date_from', from);
+      if (to) params.set('date_to', to);
+      if (courier) params.set('courier_id', courier);
+      const data = await apiRequest('GET', '/admin/delivery/metrics?' + params.toString());
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+      const totals = data.totals || {};
+      document.getElementById('metricsPeriod').textContent =
+        `Periodo ${data.period.date_from} a ${data.period.date_to} · Tardío si supera ${data.late_minutes} min`;
+      document.getElementById('metricsKpis').innerHTML = [
+        metricKpi('Entregas', totals.deliveries || 0, 'Pedidos entregados por repartidor'),
+        metricKpi('A tiempo', `${Number(totals.on_time_rate || 0).toFixed(1)}%`, `${totals.late || 0} tardías`),
+        metricKpi('Tiempo total', metricsMin(totals.avg_total_minutes), 'Promedio desde pedido hasta entrega'),
+        metricKpi('En ruta', metricsMin(totals.avg_delivery_minutes), 'Promedio desde recoger hasta entregar'),
+        metricKpi('Hasta recoger', metricsMin(totals.avg_pickup_minutes), 'Desde listo/asignado hasta recoger'),
+        metricKpi('Ganancia', metricsMoney(totals.earnings), 'Repartidores en el periodo'),
+        metricKpi('Efectivo', metricsMoney(totals.cash_collected), 'Cobrado en efectivo'),
+        metricKpi('Canceladas', `${totals.cancelled || 0} / ${totals.failed || 0}`, 'Canceladas / no entregadas'),
+      ].join('');
+
+      document.getElementById('metricsCouriers').innerHTML = (data.couriers || []).map(row => `
+        <tr>
+          <td><strong>${metricsEsc(row.name)}</strong><div class="small text-muted">⭐ ${metricsEsc(row.rating)} · ${row.active_services} servicio(s) activo(s)</div></td>
+          <td class="text-end">${row.deliveries}</td>
+          <td class="text-end">${metricsMin(row.avg_pickup_minutes)}</td>
+          <td class="text-end">${metricsMin(row.avg_delivery_minutes)}</td>
+          <td class="text-end">${metricsMin(row.avg_total_minutes)}</td>
+          <td class="text-end text-danger">${row.late}</td>
+          <td class="text-end">${Number(row.on_time_rate || 0).toFixed(1)}%</td>
+          <td class="text-end">${row.cancelled}</td>
+          <td class="text-end">${row.failed}</td>
+          <td class="text-end">${metricsMoney(row.earnings)}</td>
+          <td class="text-end">${metricsMoney(row.cash_collected)}</td>
+        </tr>`).join('') || '<tr><td colspan="11" class="text-center text-muted">Sin entregas en el periodo.</td></tr>';
+
+      document.getElementById('metricsDaily').innerHTML = (data.daily || []).map(row => `
+        <tr>
+          <td>${row.date}</td>
+          <td class="text-end">${row.deliveries}</td>
+          <td class="text-end">${metricsMin(row.avg_delivery_minutes)}</td>
+          <td class="text-end">${metricsMin(row.avg_total_minutes)}</td>
+          <td class="text-end ${row.late ? 'text-danger fw-bold' : ''}">${row.late}</td>
+        </tr>`).join('') || '<tr><td colspan="5" class="text-center text-muted">Sin actividad.</td></tr>';
+
+      document.getElementById('metricsSlowest').innerHTML = (data.slowest || []).map(row => `
+        <tr>
+          <td><strong>#${metricsEsc(row.order_code)}</strong><div class="small text-muted">${metricsEsc(row.date ? new Date(row.date).toLocaleDateString('es-MX') : '')}</div></td>
+          <td class="small">${metricsEsc(row.courier_name)}</td>
+          <td class="text-end">${metricsMin(row.total_minutes)}</td>
+          <td class="text-end">${metricsMin(row.delivery_minutes)}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted">Sin entregas.</td></tr>';
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('metricsFrom').value = metricsDay(-29);
+    document.getElementById('metricsTo').value = metricsDay(0);
+    await loadCourierOptions();
+    await loadMetrics();
+  });
+</script>
+{% endblock %}

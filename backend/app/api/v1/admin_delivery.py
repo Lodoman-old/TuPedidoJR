@@ -14,6 +14,7 @@ from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
 from app.models.shipment import Shipment
 from app.models.user import User
+from app.services.delivery_metrics_service import delivery_metrics
 from app.services.delivery_monitor_service import delivery_monitor
 from app.services.payout_service import courier_balance, next_payout_date
 from app.services.schedule_service import get_timezone, local_today
@@ -51,6 +52,22 @@ async def get_delivery_monitor(
     current_user: User = Depends(require_superuser),
 ):
     return await delivery_monitor(db)
+
+
+@router.get("/delivery/metrics")
+async def get_delivery_metrics(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    courier_id: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    return await delivery_metrics(
+        db,
+        date_from=date_from,
+        date_to=date_to,
+        courier_id=courier_id,
+    )
 
 
 @router.get("/delivery/cuts")

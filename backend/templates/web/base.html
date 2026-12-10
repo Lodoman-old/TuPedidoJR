@@ -1971,7 +1971,9 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
           myRestaurantId &&
           window.location.pathname === '/web/restaurants'
         ) {
-          window.location.href = `/web/restaurants/${myRestaurantId}`;
+          window.location.href = myBusinesses.length > 1
+            ? '/web/mis-negocios'
+            : `/web/restaurants/${myRestaurantId}`;
         }
       } catch (e) { /* sesión expirada: el guard de abajo redirige */ }
     }

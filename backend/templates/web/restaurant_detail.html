@@ -426,6 +426,7 @@
         if (isStaff) {
           ownerPanel.classList.remove('d-none');
           const buttons = [];
+          buttons.push('<a href="/web/mis-negocios" class="btn btn-sm btn-outline-dark"><i class="bi bi-buildings"></i> Mis negocios</a>');
           if (canManage && r.catalog_enabled !== false) {
             buttons.push('<button class="btn btn-sm btn-outline-primary" onclick="showAddCategory()">+ Categoría</button>');
             buttons.push(`<button class="btn btn-sm btn-outline-success" onclick="showAddItem()">+ ${isStore || isAgenda ? 'Producto' : 'Platillo'}</button>`);

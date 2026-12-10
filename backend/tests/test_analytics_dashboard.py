@@ -10,6 +10,7 @@ from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
+from app.services.schedule_service import local_today
 
 
 @pytest.fixture
@@ -88,6 +89,7 @@ async def test_analytics_summary_funnel_products_and_csv(
     client, db_session, admin_token,
 ):
     restaurant, _order = await _seed_order(db_session, admin_token)
+    today = await local_today(db_session)
     events = [
         ("business_view", "v-1"),
         ("business_view", "v-2"),
@@ -111,8 +113,8 @@ async def test_analytics_summary_funnel_products_and_csv(
         "/api/v1/analytics/summary",
         headers=_headers(admin_token),
         params={
-            "date_from": date.today().isoformat(),
-            "date_to": date.today().isoformat(),
+            "date_from": today.isoformat(),
+            "date_to": today.isoformat(),
             "restaurant_id": str(restaurant.id),
         },
     )
@@ -137,8 +139,8 @@ async def test_analytics_summary_funnel_products_and_csv(
         headers=_headers(admin_token),
         params={
             "report": "products",
-            "date_from": date.today().isoformat(),
-            "date_to": date.today().isoformat(),
+            "date_from": today.isoformat(),
+            "date_to": today.isoformat(),
             "restaurant_id": str(restaurant.id),
         },
     )
@@ -182,6 +184,7 @@ async def test_analytics_includes_appointments_rentals_and_lodging(
     from app.models.rental_booking import RentalBooking, RentalBookingItem
 
     restaurant, _order = await _seed_order(db_session, admin_token)
+    today = await local_today(db_session)
     admin_id = uuid.UUID(decode_access_token(admin_token)["sub"])
     now = datetime.now(timezone.utc)
     service = BusinessService(
@@ -271,8 +274,8 @@ async def test_analytics_includes_appointments_rentals_and_lodging(
         "/api/v1/analytics/summary",
         headers=_headers(admin_token),
         params={
-            "date_from": date.today().isoformat(),
-            "date_to": date.today().isoformat(),
+            "date_from": today.isoformat(),
+            "date_to": today.isoformat(),
             "restaurant_id": str(restaurant.id),
         },
     )
@@ -299,7 +302,7 @@ async def test_analytics_includes_appointments_rentals_and_lodging(
     assert data["top_lodging"][0]["revenue"] == "500.00"
     day = next(
         row for row in data["by_day"]
-        if row["date"] == date.today().isoformat()
+        if row["date"] == today.isoformat()
     )
     assert day["transactions"] == 4
     assert day["sales"] == "1130.00"
@@ -309,8 +312,8 @@ async def test_analytics_includes_appointments_rentals_and_lodging(
         headers=_headers(admin_token),
         params={
             "report": "services",
-            "date_from": date.today().isoformat(),
-            "date_to": date.today().isoformat(),
+            "date_from": today.isoformat(),
+            "date_to": today.isoformat(),
             "restaurant_id": str(restaurant.id),
         },
     )

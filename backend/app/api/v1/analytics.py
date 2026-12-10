@@ -20,6 +20,7 @@ from app.services.analytics_service import (
     EVENT_TYPES,
     analytics_summary,
 )
+from app.services.retention_service import retention_report
 from app.services.schedule_service import local_today
 from app.services.security_service import client_ip
 
@@ -132,6 +133,23 @@ async def get_analytics_summary(
     current_user: User = Depends(get_current_user),
 ):
     return await analytics_summary(
+        db,
+        current_user,
+        date_from=date_from,
+        date_to=date_to,
+        restaurant_id=restaurant_id,
+    )
+
+
+@router.get("/retention")
+async def get_retention_report(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    restaurant_id: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await retention_report(
         db,
         current_user,
         date_from=date_from,

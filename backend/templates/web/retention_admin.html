@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="m-0"><i class="bi bi-person-heart"></i> Retención de clientes</h4>
+    <div class="small text-muted mt-1">Clientes nuevos, recurrentes, recompra, valor y riesgo de abandono.</div>
+  </div>
+  <button class="btn btn-primary btn-sm" onclick="loadRetention()"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+</div>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="row g-2 align-items-end">
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Desde</label>
+        <input type="date" class="form-control form-control-sm" id="retFrom">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small mb-1">Hasta</label>
+        <input type="date" class="form-control form-control-sm" id="retTo">
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label small mb-1">Negocio</label>
+        <select class="form-select form-select-sm" id="retRestaurant">
+          <option value="">Todos los negocios</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <button class="btn btn-primary btn-sm w-100" onclick="loadRetention()"><i class="bi bi-funnel"></i> Aplicar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="retError" class="alert alert-danger d-none"></div>
+<div id="retLoading" class="text-center py-5"><div class="spinner-border text-primary"></div></div>
+<div id="retContent" class="d-none">
+  <div class="small text-muted mb-2" id="retPeriod"></div>
+  <div class="row g-2 mb-3" id="retKpis"></div>
+  <div class="row g-2 mb-3" id="retCompare"></div>
+
+  <div class="card p-3 mb-3">
+    <h6 class="mb-1">Retención por cohorte</h6>
+    <p class="small text-muted mb-2">Cada fila son los clientes que compraron por primera vez ese mes. Las columnas muestran cuántos volvieron a comprar.</p>
+    <div class="table-responsive">
+      <table class="table table-sm text-center mb-0" id="retCohorts">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-12 col-lg-7">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Mejores clientes del periodo</h6>
+        <p class="small text-muted mb-2">Ordenados por compras entregadas en el periodo.</p>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead><tr><th>Cliente</th><th class="text-end">Compras</th><th class="text-end">Ventas</th><th>Última compra</th></tr></thead>
+            <tbody id="retTopCustomers"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-5">
+      <div class="card p-3 h-100">
+        <h6 class="mb-1">Clientes en riesgo</h6>
+        <p class="small text-muted mb-2">Sin compras en los últimos 30 días.</p>
+        <div class="table-responsive">
+          <table class="table table-sm mb-0">
+            <thead><tr><th>Cliente</th><th class="text-end">Días sin comprar</th><th class="text-end">Ventas históricas</th></tr></thead>
+            <tbody id="retAtRisk"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const retEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]);
+  const retMoney = value => '$' + Number(value || 0).toFixed(2);
+
+  function retDay(offset = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const pad = value => String(value).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function retKpi(label, value, hint) {
+    return `<div class="col-6 col-md-4 col-xl-3">
+      <div class="border rounded p-3 bg-white h-100">
+        <div class="small text-muted text-uppercase">${label}</div>
+        <div class="fs-4 fw-bold">${value}</div>
+        <div class="small text-muted">${retEsc(hint)}</div>
+      </div>
+    </div>`;
+  }
+
+  function retCompare(label, value, delta, hint) {
+    const positive = Number(delta || 0) >= 0;
+    return `<div class="col-6 col-md-4 col-xl-3">
+      <div class="border rounded p-3 bg-white h-100">
+        <div class="small text-muted text-uppercase">${label}</div>
+        <div class="fs-5 fw-bold">${value}</div>
+        <div class="small ${positive ? 'text-success' : 'text-danger'}">${positive ? '▲' : '▼'} ${retEsc(delta)} vs. periodo anterior</div>
+        <div class="small text-muted">${retEsc(hint)}</div>
+      </div>
+    </div>`;
+  }
+
+  async function loadRestaurantOptions() {
+    try {
+      const rows = await apiRequest('GET', '/restaurants?business_type=all&limit=100');
+      const select = document.getElementById('retRestaurant');
+      rows.sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+      for (const row of rows) {
+        const option = document.createElement('option');
+        option.value = row.id;
+        option.textContent = row.name;
+        select.appendChild(option);
+      }
+    } catch (e) { /* filtro opcional */ }
+  }
+
+  async function loadRetention() {
+    const loading = document.getElementById('retLoading');
+    const content = document.getElementById('retContent');
+    const error = document.getElementById('retError');
+    loading.classList.remove('d-none');
+    content.classList.add('d-none');
+    error.classList.add('d-none');
+    try {
+      const params = new URLSearchParams();
+      const from = document.getElementById('retFrom').value;
+      const to = document.getElementById('retTo').value;
+      const restaurant = document.getElementById('retRestaurant').value;
+      if (from) params.set('date_from', from);
+      if (to) params.set('date_to', to);
+      if (restaurant) params.set('restaurant_id', restaurant);
+      const data = await apiRequest('GET', '/analytics/retention?' + params.toString());
+      const t = data.totals || {};
+      const prev = data.previous || {};
+      const cmp = data.compare || {};
+      document.getElementById('retPeriod').textContent =
+        `Periodo ${data.period.date_from} a ${data.period.date_to} · ${data.period.days} días`;
+      document.getElementById('retKpis').innerHTML = [
+        retKpi('Clientes activos', t.active_customers || 0, 'Compraron en el periodo'),
+        retKpi('Nuevos', t.new_customers || 0, 'Primera compra en el periodo'),
+        retKpi('Recurrentes', t.recurring_customers || 0, '2 o más compras'),
+        retKpi('Tasa de recompra', `${Number(t.repeat_rate || 0).toFixed(1)}%`, 'Recurrentes / activos'),
+        retKpi('Compras por cliente', t.orders_per_customer || 0, 'Promedio del periodo'),
+        retKpi('Valor por cliente', retMoney(t.value_per_customer), 'Ventas / clientes activos'),
+        retKpi('Valor histórico promedio', retMoney(t.historical_value_avg), 'Por cliente registrado'),
+        retKpi('En riesgo', t.at_risk || 0, 'Sin comprar en 30 días'),
+      ].join('');
+      document.getElementById('retCompare').innerHTML = [
+        retCompare('Activos', t.active_customers || 0, cmp.active_delta, `Antes: ${prev.active_customers || 0}`),
+        retCompare('Nuevos', t.new_customers || 0, cmp.new_delta, `Antes: ${prev.new_customers || 0}`),
+        retCompare('Recurrentes', t.recurring_customers || 0, cmp.recurring_delta, `Antes: ${prev.recurring_customers || 0}`),
+        retCompare('Recompra', `${Number(t.repeat_rate || 0).toFixed(1)}%`, `${cmp.repeat_rate_delta}%`, `Antes: ${Number(prev.repeat_rate || 0).toFixed(1)}%`),
+        retCompare('Ventas', retMoney(t.revenue), retMoney(cmp.revenue_delta), `Antes: ${retMoney(prev.revenue)}`),
+        retCompare('Compras', t.orders || 0, cmp.orders_delta ?? 0, `Antes: ${prev.orders || 0}`),
+      ].join('');
+
+      const cohorts = data.cohorts || [];
+      const monthColumns = cohorts
+        .reduce((longest, row) => (row.retention.length > longest.length ? row.retention : longest), [])
+        .map(row => ({ key: row.month, label: row.label }));
+      document.getElementById('retCohorts').querySelector('thead').innerHTML = `
+        <tr><th>Cohorte</th><th>Clientes</th>${monthColumns.map(month => `<th>${retEsc(month.label)}</th>`).join('')}</tr>`;
+      document.getElementById('retCohorts').querySelector('tbody').innerHTML = cohorts.map(row => {
+        const map = Object.fromEntries(row.retention.map(item => [item.month, item]));
+        return `<tr><td class="text-start"><strong>${retEsc(row.label)}</strong></td><td>${row.size}</td>
+          ${monthColumns.map(month => {
+            const item = map[month.key];
+            return item
+              ? `<td>${item.rate.toFixed(1)}%<div class="small text-muted">${item.count}</div></td>`
+              : '<td class="text-muted">—</td>';
+          }).join('')}</tr>`;
+      }).join('') || '<tr><td colspan="4" class="text-muted">Sin cohortes todavía.</td></tr>';
+
+      document.getElementById('retTopCustomers').innerHTML = (data.top_customers || []).map(row => `
+        <tr><td>${retEsc(row.name)}</td><td class="text-end">${row.orders}</td><td class="text-end">${retMoney(row.revenue)}</td><td class="small">${row.last_order ? new Date(row.last_order).toLocaleDateString('es-MX') : '—'}</td></tr>
+      `).join('') || '<tr><td colspan="4" class="text-center text-muted">Sin clientes en el periodo.</td></tr>';
+
+      document.getElementById('retAtRisk').innerHTML = (data.at_risk_customers || []).map(row => `
+        <tr><td>${retEsc(row.name)}<div class="small text-muted">Última: ${row.last_order ? new Date(row.last_order).toLocaleDateString('es-MX') : '—'}</div></td><td class="text-end text-danger">${row.days_since}</td><td class="text-end">${retMoney(row.revenue)}</td></tr>
+      `).join('') || '<tr><td colspan="3" class="text-center text-muted">Sin clientes en riesgo.</td></tr>';
+
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+    } catch (e) {
+      loading.classList.add('d-none');
+      error.textContent = e.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('retFrom').value = retDay(-29);
+    document.getElementById('retTo').value = retDay(0);
+    await loadRestaurantOptions();
+    await loadRetention();
+  });
+</script>
+{% endblock %}

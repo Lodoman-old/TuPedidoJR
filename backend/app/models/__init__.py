@@ -10,6 +10,7 @@ from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.analytics_event import AnalyticsEvent
 from app.models.order_chat_message import OrderChatMessage
+from app.models.booking_chat_message import BookingChatMessage
 from app.models.delivery_person import DeliveryPerson
 from app.models.delivery_location import DeliveryLocation
 from app.models.review import Review
@@ -69,6 +70,7 @@ __all__ = [
     "OrderItem",
     "AnalyticsEvent",
     "OrderChatMessage",
+    "BookingChatMessage",
     "DeliveryPerson",
     "DeliveryLocation",
     "Review",

@@ -22,6 +22,7 @@
 {% block scripts %}
 <script>
   const money = (v) => '$' + Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let appointmentChatOpened = false;
 
   function esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -101,9 +102,22 @@
             </div>
             ${reassignBox}
             ${refund}
+            <div class="d-flex gap-2 flex-wrap mt-2">
+              <button class="btn btn-sm btn-outline-dark" onclick="openBookingChat('appointment', '${a.id}', 'Chat con el negocio')">
+                <i class="bi bi-chat-dots"></i> Chat
+              </button>
+            </div>
           </div>
         </div>`;
       }).join('');
+      if (!appointmentChatOpened) {
+        const params = new URLSearchParams(window.location.search);
+        const chatId = params.get('id');
+        if (params.get('chat') === 'appointment' && chatId) {
+          appointmentChatOpened = true;
+          setTimeout(() => openBookingChat('appointment', chatId, 'Chat con el negocio'), 400);
+        }
+      }
     } catch (err) {
       loading.classList.add('d-none');
       error.textContent = err.message;

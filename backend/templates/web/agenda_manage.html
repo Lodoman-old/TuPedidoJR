@@ -203,6 +203,7 @@
   let staff = [];
   let restaurant = null;
   let itemMode = 'service';
+  let bookingChatOpened = false;
 
   function esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -492,6 +493,7 @@
         const time = new Date(a.start_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
         const end = new Date(a.end_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
         const actions = [];
+        actions.push(`<button class="btn btn-sm btn-outline-dark" onclick="openBookingChat('appointment', '${a.id}', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat</button>`);
         if (a.status === 'confirmed' || a.status === 'pending') {
           if (a.reassign_status !== 'pending') {
             actions.push(`<button class="btn btn-sm btn-outline-primary" onclick="openReassign('${a.id}')">Reasignar</button>`);
@@ -521,6 +523,14 @@
             <div class="agenda-actions ms-auto d-flex gap-1 flex-wrap">${actions.join('')}</div>
           </div>`;
       }).join('');
+      if (!bookingChatOpened) {
+        const params = new URLSearchParams(window.location.search);
+        const chatId = params.get('id');
+        if (params.get('chat') === 'appointment' && chatId) {
+          bookingChatOpened = true;
+          setTimeout(() => openBookingChat('appointment', chatId, 'Chat con el cliente'), 400);
+        }
+      }
     } catch (err) {
       box.innerHTML = `<div class="p-3 text-danger small">${esc(err.message)}</div>`;
     }

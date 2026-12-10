@@ -1064,7 +1064,7 @@ function trackBusinessEvent(eventType, restaurantId, data) {
     }).catch(() => {});
   } catch (e) { /* la analítica nunca debe romper la navegación */ }
 }
-function openOrderChat(orderId, channel, title) {
+function openChatModal(apiPath, title) {
   const chatEsc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
@@ -1177,7 +1177,7 @@ function openOrderChat(orderId, channel, title) {
 
   const load = async () => {
     try {
-      const data = await apiRequest('GET', `/chat/orders/${orderId}/${channel}`);
+      const data = await apiRequest('GET', apiPath);
       errorBox.classList.add('d-none');
       render(data);
     } catch (e) {
@@ -1191,7 +1191,7 @@ function openOrderChat(orderId, channel, title) {
     if (!body && !attachmentUrl) return;
     sendButton.disabled = true;
     try {
-      await apiRequest('POST', `/chat/orders/${orderId}/${channel}`, {
+      await apiRequest('POST', apiPath, {
         body: body || null,
         attachment_url: attachmentUrl,
       });
@@ -1225,6 +1225,12 @@ function openOrderChat(orderId, channel, title) {
   load();
   timer = setInterval(load, 5000);
 }
+function openOrderChat(orderId, channel, title) {
+  return openChatModal(`/chat/orders/${orderId}/${channel}`, title);
+}
+function openBookingChat(contextType, contextId, title) {
+  return openChatModal(`/booking-chat/${contextType}/${contextId}`, title);
+}
 async function refreshChatUnread() {
   const token = sessionStorage.getItem('token');
   const button = document.getElementById('chatUnreadButton');
@@ -1234,8 +1240,13 @@ async function refreshChatUnread() {
     return;
   }
   try {
-    const data = await apiRequest('GET', '/chat/unread');
-    const total = Number(data.total || 0);
+    const [orders, bookings] = await Promise.allSettled([
+      apiRequest('GET', '/chat/unread'),
+      apiRequest('GET', '/booking-chat/unread'),
+    ]);
+    const orderTotal = orders.status === 'fulfilled' ? Number(orders.value.total || 0) : 0;
+    const bookingTotal = bookings.status === 'fulfilled' ? Number(bookings.value.total || 0) : 0;
+    const total = orderTotal + bookingTotal;
     if (badge) badge.textContent = total;
     if (button) button.classList.toggle('d-none', total <= 0);
   } catch (e) {
@@ -1270,15 +1281,29 @@ async function openChatInbox(event) {
   const errorBox = el.querySelector('#chatInboxError');
   const load = async () => {
     try {
-      const data = await apiRequest('GET', '/chat/unread');
-      const threads = data.threads || [];
+      const [ordersResult, bookingsResult] = await Promise.allSettled([
+        apiRequest('GET', '/chat/unread'),
+        apiRequest('GET', '/booking-chat/unread'),
+      ]);
+      const orderThreads = ordersResult.status === 'fulfilled'
+        ? (ordersResult.value.threads || []).map(row => ({ ...row, kind: 'order' }))
+        : [];
+      const bookingThreads = bookingsResult.status === 'fulfilled'
+        ? (bookingsResult.value.threads || []).map(row => ({ ...row, kind: 'booking' }))
+        : [];
+      const threads = [...orderThreads, ...bookingThreads]
+        .sort((a, b) => new Date(b.last_at || 0) - new Date(a.last_at || 0));
       body.innerHTML = threads.length
         ? threads.map(row => `
             <button type="button" class="list-group-item list-group-item-action chat-inbox-row"
-              data-order="${chatEsc(row.order_id)}" data-channel="${chatEsc(row.channel)}"
+              data-kind="${chatEsc(row.kind)}"
+              data-order="${chatEsc(row.order_id || '')}"
+              data-channel="${chatEsc(row.channel || '')}"
+              data-context="${chatEsc(row.context_type || '')}"
+              data-context-id="${chatEsc(row.context_id || '')}"
               data-label="${chatEsc(row.other_label || 'Chat')}">
               <div class="d-flex justify-content-between gap-2">
-                <strong>Pedido #${chatEsc(row.order_code)}</strong>
+                <strong>${row.kind === 'order' ? `Pedido #${chatEsc(row.order_code)}` : chatEsc(row.label || 'Reserva')}</strong>
                 <span class="badge bg-danger rounded-pill">${Number(row.unread || 0)}</span>
               </div>
               <div class="small">${chatEsc(row.other_label || '')} · ${chatEsc((row.last_message || '').slice(0, 100))}</div>
@@ -1288,11 +1313,19 @@ async function openChatInbox(event) {
       body.querySelectorAll('.chat-inbox-row').forEach(button => {
         button.addEventListener('click', () => {
           modal.hide();
-          openOrderChat(
-            button.dataset.order,
-            button.dataset.channel,
-            `Chat con ${button.dataset.label || 'la otra parte'}`,
-          );
+          if (button.dataset.kind === 'booking') {
+            openBookingChat(
+              button.dataset.context,
+              button.dataset.contextId,
+              `Chat con ${button.dataset.label || 'el negocio'}`,
+            );
+          } else {
+            openOrderChat(
+              button.dataset.order,
+              button.dataset.channel,
+              `Chat con ${button.dataset.label || 'la otra parte'}`,
+            );
+          }
         });
       });
     } catch (e) {
@@ -1899,6 +1932,8 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
           } else if (data.type === 'courier_sos') {
             target = '/web/admin/security';
           } else if (data.type === 'chat' && data.url) {
+            target = data.url;
+          } else if (data.type === 'booking_chat' && data.url) {
             target = data.url;
           } else if (data.type === 'appointment_payment' && data.restaurant_id) {
             target = '/web/restaurants/' + data.restaurant_id + '/agenda';

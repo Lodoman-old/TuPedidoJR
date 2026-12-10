@@ -17,6 +17,7 @@ from app.models.delivery_person import DeliveryPerson
 from app.models.mandado import Mandado
 from app.models.order import Order
 from app.models.order_chat_message import OrderChatMessage
+from app.models.booking_chat_message import BookingChatMessage
 from app.models.rental_booking import RentalBooking
 from app.models.appointment import Appointment
 from app.models.business_service import BusinessService
@@ -388,6 +389,70 @@ async def _notify_chat_message(message_id: str) -> None:
 
 def schedule_chat_message(message_id: str) -> None:
     asyncio.create_task(_notify_chat_message(message_id))
+
+
+async def _notify_booking_chat(message_id: str) -> None:
+    try:
+        async with async_session() as db:
+            try:
+                message_uuid = uuid.UUID(message_id)
+            except ValueError:
+                return
+            message = await db.get(BookingChatMessage, message_uuid)
+            if not message or message.deleted_at:
+                return
+            if message.sender_role == "customer":
+                recipients = await _restaurant_user_ids(db, message.restaurant_id)
+            else:
+                recipients = {message.client_user_id} if message.client_user_id else set()
+            recipients.discard(message.sender_user_id)
+            if not recipients:
+                return
+
+            preview = (message.body or "").strip()
+            if not preview and message.attachment_url:
+                preview = "Foto"
+            preview = preview[:90]
+            if message.sender_role == "customer":
+                if message.context_type == "appointment":
+                    click_url = (
+                        f"/web/restaurants/{message.restaurant_id}/agenda"
+                        f"?chat=appointment&id={message.context_id}"
+                    )
+                elif message.context_type == "rental":
+                    click_url = (
+                        f"/web/restaurants/{message.restaurant_id}/rentals"
+                        f"?chat=rental&id={message.context_id}"
+                    )
+                else:
+                    click_url = (
+                        f"/web/restaurants/{message.restaurant_id}/lodging"
+                        f"?chat=lodging&id={message.context_id}"
+                    )
+            elif message.context_type == "appointment":
+                click_url = f"/web/my-appointments?chat=appointment&id={message.context_id}"
+            else:
+                click_url = f"/web/my-rentals?chat={message.context_type}&id={message.context_id}"
+
+            for user_id in recipients:
+                await send_to_user(
+                    db,
+                    user_id,
+                    "Nuevo mensaje en tu reserva",
+                    preview,
+                    {
+                        "type": "booking_chat",
+                        "context_type": message.context_type,
+                        "context_id": str(message.context_id),
+                        "url": click_url,
+                    },
+                )
+    except Exception:
+        logger.exception("No se pudo notificar el mensaje de reserva")
+
+
+def schedule_booking_chat(message_id: str) -> None:
+    asyncio.create_task(_notify_booking_chat(message_id))
 
 
 async def _eta_minutes(db, order) -> int | None:

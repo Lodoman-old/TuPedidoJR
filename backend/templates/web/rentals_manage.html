@@ -162,6 +162,7 @@
 {% block scripts %}
 <script>
   const RID = '{{ restaurant_id }}';
+  let bookingChatOpened = false;
   const money = (v) => '$' + Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   let items = [];
   let restaurant = null;
@@ -304,7 +305,10 @@
           if (booking.status === 'confirmed') {
             actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="removeBlock('${booking.id}')">Quitar bloqueo</button>`);
           }
-        } else if (booking.status === 'confirmed') {
+        } else {
+          actions.push(`<button class="btn btn-sm btn-outline-dark" onclick="openBookingChat('rental', '${booking.id}', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat</button>`);
+        }
+        if (!booking.is_block && booking.status === 'confirmed') {
           actions.push(`<button class="btn btn-sm btn-outline-success" onclick="setBookingStatus('${booking.id}', 'completed')">Completada</button>`);
           actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="setBookingStatus('${booking.id}', 'no_show')">No asistió</button>`);
           actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="setBookingStatus('${booking.id}', 'cancelled')">Cancelar</button>`);
@@ -330,6 +334,14 @@
           <div class="rental-actions ms-auto d-flex gap-1 flex-wrap">${actions.join('')}</div>
         </div>`;
       }).join('');
+      if (!bookingChatOpened) {
+        const params = new URLSearchParams(window.location.search);
+        const chatId = params.get('id');
+        if (params.get('chat') === 'rental' && chatId) {
+          bookingChatOpened = true;
+          setTimeout(() => openBookingChat('rental', chatId, 'Chat con el cliente'), 400);
+        }
+      }
     } catch (err) {
       box.innerHTML = `<div class="p-3 text-danger small">${esc(err.message)}</div>`;
     }

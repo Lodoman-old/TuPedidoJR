@@ -23,6 +23,7 @@
 {% block scripts %}
 <script>
   const money = (v) => '$' + Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let bookingChatOpened = false;
 
   function esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -192,6 +193,11 @@
         ${booking.address ? `<div class="small text-muted mt-2"><i class="bi bi-geo-alt"></i> ${esc(booking.address)}</div>` : ''}
         <div class="small text-muted mt-2">${paymentText(booking)}</div>
         ${refund}
+        <div class="d-flex gap-2 flex-wrap mt-2">
+          <button class="btn btn-sm btn-outline-dark" onclick="openBookingChat('rental', '${booking.id}', 'Chat con el negocio')">
+            <i class="bi bi-chat-dots"></i> Chat
+          </button>
+        </div>
       </div>
     </div>`;
   }
@@ -205,6 +211,7 @@
     )).join('');
     const guests = `${booking.adults || 1} adulto(s)${booking.children ? ` · ${booking.children} niño(s)` : ''}`;
     const actions = [];
+    actions.push(`<button class="btn btn-sm btn-outline-dark" onclick="openBookingChat('lodging', '${booking.id}', 'Chat con el alojamiento')"><i class="bi bi-chat-dots"></i> Chat</button>`);
     if (booking.status === 'confirmed') {
       const start = new Date(booking.start_at);
       const now = new Date();
@@ -269,6 +276,15 @@
       }
       empty.classList.add('d-none');
       list.innerHTML = rows.map(row => row._kind === 'lodging' ? lodgingCard(row) : rentalCard(row)).join('');
+      if (!bookingChatOpened) {
+        const params = new URLSearchParams(window.location.search);
+        const chatType = params.get('chat');
+        const chatId = params.get('id');
+        if ((chatType === 'rental' || chatType === 'lodging') && chatId) {
+          bookingChatOpened = true;
+          setTimeout(() => openBookingChat(chatType, chatId, chatType === 'rental' ? 'Chat con el negocio' : 'Chat con el alojamiento'), 400);
+        }
+      }
     } catch (err) {
       loading.classList.add('d-none');
       error.textContent = err.message;

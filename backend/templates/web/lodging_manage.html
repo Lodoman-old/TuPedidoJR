@@ -85,6 +85,7 @@
 {% block scripts %}
 <script>
   const RID = '{{ restaurant_id }}';
+  let bookingChatOpened = false;
   const TYPE_LABELS = { hotel: 'Hotel', house: 'Casa', cabin: 'Cabaña', apartment: 'Departamento', room: 'Habitación' };
   const STATUS_LABELS = {
     confirmed: 'Confirmada', checked_in: 'En alojamiento', checked_out: 'Finalizada',
@@ -554,6 +555,7 @@
       const dates = `${prettyDate(booking.start_at)} → ${prettyDate(booking.end_at)}`;
       const actions = [];
       if (!booking.is_block) {
+        actions.push(`<button class="btn btn-sm btn-outline-dark" onclick="openBookingChat('lodging', '${booking.id}', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat</button>`);
         if (status === 'confirmed') {
           actions.push(`<button class="btn btn-sm btn-success" onclick="setLodgingStatus('${booking.id}', 'checked_in')">Check-in</button>`);
           actions.push(`<button class="btn btn-sm btn-outline-danger" onclick="setLodgingStatus('${booking.id}', 'cancelled')">Cancelar</button>`);
@@ -571,6 +573,14 @@
         <td class="text-end"><div class="d-flex gap-1 justify-content-end flex-wrap">${actions.join('') || '<span class="text-muted small">—</span>'}</div></td>
       </tr>`;
     }).join('');
+    if (!bookingChatOpened) {
+      const params = new URLSearchParams(window.location.search);
+      const chatId = params.get('id');
+      if (params.get('chat') === 'lodging' && chatId) {
+        bookingChatOpened = true;
+        setTimeout(() => openBookingChat('lodging', chatId, 'Chat con el cliente'), 400);
+      }
+    }
   }
 
   async function setLodgingStatus(bookingId, status) {

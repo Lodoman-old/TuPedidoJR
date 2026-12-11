@@ -126,6 +126,11 @@ Con la segunda pasada (caché de rutas, caché de configuración e índices adic
 la misma prueba de 6 negocios bajó el p95 de lectura a **941 ms** y atendió
 **1,287 solicitudes en 30 segundos** (42.9 por segundo), sin errores.
 
+Con la caché pública de listados y menús, la misma prueba atendió
+**1,506 solicitudes en 30 segundos** (50.2 por segundo), con p95 de **773 ms**
+y p99 de **1,098 ms**. La creación de pedidos quedó en p50 de 1.19 s y p95 de
+1.88 s. No hubo errores de pool ni de aplicación.
+
 ## Corrida a escala objetivo
 
 Datos: **60 negocios, 100 clientes, 5 repartidores y 150 pedidos**.

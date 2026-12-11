@@ -1546,7 +1546,10 @@ function openChatModal(apiPath, title, meta) {
   load();
   loadMute();
   connectSocket();
-  timer = setInterval(load, 15000);
+  timer = setInterval(() => {
+    if (socket && socket.readyState === WebSocket.OPEN) return;
+    load();
+  }, 15000);
 }
 function openOrderChat(orderId, channel, title) {
   return openChatModal(`/chat/orders/${orderId}/${channel}`, title, {

@@ -8,15 +8,14 @@ from app.models.coupon import Coupon
 from app.models.restaurant import Restaurant
 from app.services.coupon_service import evaluate_coupon
 from app.services.rounding import round_half_down
+from app.services.setting_service import get_setting
 
 logger = logging.getLogger(__name__)
 
 
 async def get_setting_value(db: AsyncSession, key: str, default: str) -> str:
-    from app.models.setting import Setting
-    result = await db.execute(select(Setting).where(Setting.key == key))
-    setting = result.scalar_one_or_none()
-    return setting.value if setting else default
+    value = await get_setting(db, key, None)
+    return default if value is None else value
 
 
 async def get_approval_timeout_min(db: AsyncSession) -> int:

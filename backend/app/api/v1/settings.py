@@ -17,7 +17,7 @@ from app.db.session import get_db
 from app.models.setting import Setting
 from app.models.user import User
 from app.services.audit_service import log_action
-from app.services import storage_service
+from app.services import settings_cache, storage_service
 
 router = APIRouter()
 
@@ -938,6 +938,7 @@ async def update_settings(
         {"values": audit_values},
     )
     await db.commit()
+    settings_cache.clear()
     if any(key.startswith("R2_") for key in body.values):
         storage_service.reset_cache()
     return {"updated": audit_values}

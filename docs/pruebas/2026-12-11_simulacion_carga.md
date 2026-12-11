@@ -155,6 +155,17 @@ responde sin errores y con margen. El único pico costoso es el inicio de sesió
 masivo: 107 logins simultáneos tardan ~24 segundos por el hash de contraseña.
 En uso real los logins están repartidos, no todos al mismo segundo.
 
+## Ajustes operativos aplicados
+
+- Pool de conexiones: **10 + 20**, espera máxima de 30 s.
+- PostgreSQL: `shared_buffers=512MB`, `max_connections=200`, `work_mem=8MB`,
+  `effective_cache_size=2GB`, `random_page_cost=1.1`, compresión WAL y
+  `pg_stat_statements` habilitado.
+- Límites de contenedor: backend **1.5 CPU / 1 GB**, PostgreSQL **0.75 CPU / 1.5 GB**.
+- Healthcheck cada 5 minutos en el servidor, con rotación de log y soporte para
+  webhook de alertas.
+- Guía para el segundo municipio en `docs/despliegue/segundo-municipio.md`.
+
 ## Pendiente de probar
 
 - WebSocket con muchas conexiones simultáneas.

@@ -89,3 +89,44 @@ async def test_affiliation_plans_available(client):
     plans = response.json()
     assert {plan["months"] for plan in plans} == {1, 3, 6, 12}
     assert all(float(plan["price"]) > 0 for plan in plans)
+
+async def test_team_roles_are_independent_per_business(client, db_session):
+    import uuid
+    from app.core.security import decode_access_token
+    from app.models.restaurant_user import RestaurantUser
+
+    owner_token = await _register(client, "multi-roles-owner@test.com", "Dueño Roles")
+    staff_token = await _register(client, "multi-roles-staff@test.com", "Staff Roles")
+    staff_id = uuid.UUID(decode_access_token(staff_token)["sub"])
+
+    first = await client.post(
+        "/api/v1/restaurants/mine", headers=_headers(owner_token), json=_business("Negocio Uno")
+    )
+    second = await client.post(
+        "/api/v1/restaurants/mine", headers=_headers(owner_token), json=_business("Negocio Dos")
+    )
+    assert first.status_code == 201 and second.status_code == 201
+
+    db_session.add_all([
+        RestaurantUser(
+            restaurant_id=uuid.UUID(first.json()["id"]),
+            user_id=staff_id,
+            role="manager",
+            is_active=True,
+        ),
+        RestaurantUser(
+            restaurant_id=uuid.UUID(second.json()["id"]),
+            user_id=staff_id,
+            role="staff",
+            is_active=True,
+        ),
+    ])
+    await db_session.commit()
+
+    listed = await client.get("/api/v1/restaurants/mine", headers=_headers(staff_token))
+    assert listed.status_code == 200, listed.text
+    by_name = {row["name"]: row for row in listed.json()}
+    assert by_name["Negocio Uno"]["viewer_role"] == "manager"
+    assert by_name["Negocio Uno"]["can_manage"] is True
+    assert by_name["Negocio Dos"]["viewer_role"] == "staff"
+    assert by_name["Negocio Dos"]["can_manage"] is False

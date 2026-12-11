@@ -177,3 +177,39 @@ async def test_service_chat_rejects_empty_message(client, service_chat_setup):
         json={"body": "   "},
     )
     assert response.status_code == 400
+
+async def test_service_chat_cleanup_removes_old_media(client, service_chat_setup, db_session):
+    from sqlalchemy import select
+    from app.models.service_chat_message import ServiceChatMessage
+    from app.services.chat_cleanup_service import cleanup_old_chats
+    from app.services.file_service import UPLOAD_DIR
+
+    data = service_chat_setup
+    mandado = data["mandado"]
+    mandado.status = "completed"
+    mandado.updated_at = datetime.now(timezone.utc) - timedelta(days=8)
+    await db_session.commit()
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    media = UPLOAD_DIR / "service-cleanup.webm"
+    media.write_bytes(b"fake-audio")
+    sent = await client.post(
+        f"/api/v1/service-chat/thread/mandado/{mandado.id}",
+        headers=_headers(data["customer_token"]),
+        json={"body": None, "attachment_url": "/static/uploads/service-cleanup.webm"},
+    )
+    assert sent.status_code == 201, sent.text
+
+    await cleanup_old_chats(db_session)
+    assert not media.exists()
+
+    rows = (
+        await db_session.execute(
+            select(ServiceChatMessage).where(
+                ServiceChatMessage.context_type == "mandado",
+                ServiceChatMessage.context_id == mandado.id,
+            )
+        )
+    ).scalars().all()
+    assert rows
+    assert all(row.attachment_url is None for row in rows)

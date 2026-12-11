@@ -578,3 +578,51 @@ async def test_chat_cleanup_removes_text_after_thirty_days(client, chat_setup, d
         )
     )
     assert remaining == 0
+
+async def test_chat_cleanup_keeps_reported_conversation(client, chat_setup, db_session):
+    from sqlalchemy import func, select
+    from app.models.order_chat_message import OrderChatMessage
+    from app.services.chat_cleanup_service import cleanup_old_chats
+    from app.services.file_service import UPLOAD_DIR
+
+    data = chat_setup
+    order = data["order"]
+    order.status = "delivered"
+    order.updated_at = datetime.now(timezone.utc) - timedelta(days=31)
+    await db_session.commit()
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    media = UPLOAD_DIR / "cleanup-reported.webp"
+    media.write_bytes(b"fake-image")
+    order_id = str(order.id)
+    path = f"/api/v1/chat/orders/{order_id}/business"
+    sent = await client.post(
+        path,
+        headers=_headers(data["customer_token"]),
+        json={"body": "Mensaje reportado", "attachment_url": "/static/uploads/cleanup-reported.webp"},
+    )
+    assert sent.status_code == 201, sent.text
+    message_id = sent.json()["id"]
+
+    reported = await client.post(
+        "/api/v1/chat-ops/report",
+        headers=_headers(data["owner_token"]),
+        json={
+            "kind": "order",
+            "ref": order_id,
+            "channel": "business",
+            "message_id": message_id,
+            "reason": "Prueba de conservación",
+        },
+    )
+    assert reported.status_code == 200, reported.text
+
+    await cleanup_old_chats(db_session)
+
+    remaining = await db_session.scalar(
+        select(func.count(OrderChatMessage.id)).where(
+            OrderChatMessage.order_id == order.id
+        )
+    )
+    assert remaining == 1
+    assert media.exists()

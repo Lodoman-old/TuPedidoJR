@@ -101,6 +101,12 @@ Después de la primera corrida se corrigieron dos problemas:
    También se limita la respuesta a 100 pedidos.
 3. **Creación de pedidos:** los productos del pedido se cargan en una sola consulta
    en lugar de una consulta por producto.
+4. **Segunda pasada de bajo riesgo:** caché de rutas OSRM durante 45 segundos,
+   caché de configuraciones durante 10 segundos, índices para listados públicos y
+   menús, y menos sondeo del chat cuando el WebSocket está conectado.
+5. **Pool de conexiones:** se detectó que el pool anterior (5 + 10) se agotaba
+   en picos y provocaba esperas de hasta 30 segundos. Ahora es 10 + 20 con
+   espera máxima de 30 segundos.
 
 ## Resultados después de optimizar
 
@@ -116,33 +122,38 @@ Misma prueba de 6 negocios, 30 clientes y 8 repartidores:
 La CPU del backend siguió alrededor del 100 % de un núcleo; la base de datos
 se mantuvo por debajo del 20 % promedio.
 
+Con la segunda pasada (caché de rutas, caché de configuración e índices adicionales),
+la misma prueba de 6 negocios bajó el p95 de lectura a **941 ms** y atendió
+**1,287 solicitudes en 30 segundos** (42.9 por segundo), sin errores.
+
 ## Corrida a escala objetivo
 
 Datos: **60 negocios, 100 clientes, 5 repartidores y 150 pedidos**.
 
 | Fase | Resultado |
 |---|---:|
-| Inicios de sesión concurrentes (107) | p50 20.4 s |
+| Inicios de sesión concurrentes (107) | 107 correctos · p50 23.9 s |
 | Pedidos creados | 134 de 150; los 16 rechazos fueron por coordenadas de prueba fuera de cobertura |
-| Crear pedido | p50 1.21 s · p95 1.87 s |
-| Marcar listo | p50 334 ms · p95 1.03 s |
-| Pedidos disponibles repartidor | p50 157 ms · p95 181 ms |
-| Aceptar pedido | 10 aceptados; 15 rechazados correctamente por el límite de 5 servicios |
-| Recoger / entregar | 33–37 ms p50 |
-| Mensajes de chat | p50 155 ms · p95 395 ms |
-| Leer conversación | p50 126 ms · p95 218 ms |
-| Lectura concurrente (20 trabajadores, 30 s) | 475 solicitudes · p50 1.09 s · p95 2.57 s · p99 4.34 s · 0 errores |
+| Crear pedido | p50 887 ms · p95 1.31 s |
+| Marcar listo | p50 382 ms · p95 701 ms |
+| Pedidos disponibles repartidor | p50 60 ms · p95 152 ms |
+| Aceptar pedido | 25 de 25 |
+| Recoger / entregar | 32–33 ms p50 |
+| Mensajes de chat | p50 168 ms · p95 444 ms |
+| Leer conversación | p50 133 ms · p95 201 ms |
+| Lectura concurrente (20 trabajadores, 30 s) | 979 solicitudes · p50 489 ms · p95 1.40 s · p99 1.52 s · 0 errores |
 
 Recursos en esa corrida:
 
-- CPU backend: promedio **91.8 %**, máximo **122.3 %**.
-- CPU PostgreSQL: promedio **20.6 %**, máximo **115.3 %** (pico).
-- Conexiones a PostgreSQL: máximo **16**.
-- Memoria: sin crecimiento anormal.
+- CPU backend: promedio **102.3 %**, máximo **107.5 %** (un núcleo saturado).
+- CPU PostgreSQL: promedio **22.9 %**, máximo **71.1 %**.
+- Conexiones a PostgreSQL: máximo **30**.
+- Sin errores de pool ni esperas de 30 segundos.
 
 Conclusión: para **150 pedidos diarios**, 60 negocios y 5 repartidores, el sistema
-responde sin errores y con margen. El punto que más tarda es un pico artificial de
-20 lectores simultáneos; sigue siendo un solo proceso de API.
+responde sin errores y con margen. El único pico costoso es el inicio de sesión
+masivo: 107 logins simultáneos tardan ~24 segundos por el hash de contraseña.
+En uso real los logins están repartidos, no todos al mismo segundo.
 
 ## Pendiente de probar
 

@@ -700,10 +700,14 @@ async def create_order(
                 detail="Solo se pueden programar pedidos con 14 días de anticipación",
             )
 
+    menu_ids = [item.menu_item_id for item in body.items]
+    menu_rows = (
+        await db.execute(select(MenuItem).where(MenuItem.id.in_(menu_ids)))
+    ).scalars().all()
+    menu_map = {str(menu_item.id): menu_item for menu_item in menu_rows}
     items_data = []
     for item in body.items:
-        menu_result = await db.execute(select(MenuItem).where(MenuItem.id == item.menu_item_id))
-        menu_item = menu_result.scalar_one_or_none()
+        menu_item = menu_map.get(str(item.menu_item_id))
         if not menu_item:
             raise HTTPException(
                 status_code=400,

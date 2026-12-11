@@ -1,3 +1,4 @@
+import asyncio
 import math
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -41,7 +42,7 @@ from app.services.order_service import get_setting_value
 from app.services.order_serialization import order_out
 from app.services.push_service import schedule_courier_assigned, schedule_order_status, schedule_arrival, schedule_admin_payout_request, send_to_user
 from app.services.email_service import send_email
-from app.services.route_service import route_info
+from app.services.route_service import haversine_km, route_info
 from app.services.schedule_service import get_timezone
 from app.services.settlement_service import is_order_settleable
 
@@ -134,6 +135,7 @@ async def available_orders(
         )
         .options(selectinload(Order.items))
         .order_by(Order.created_at.desc())
+        .limit(100)
     )
     orders = list(result.scalars().all())
 
@@ -171,18 +173,35 @@ async def available_orders(
                 and item.restaurant_lat is not None
                 and item.restaurant_lng is not None
             ):
-                distance, duration, _source = await route_info(
-                    db,
+                distance = haversine_km(
                     origin_lat,
                     origin_lng,
                     item.restaurant_lat,
                     item.restaurant_lng,
                 )
                 item.distance_km = round(distance, 2)
-                item.eta_min = max(1, math.ceil(duration))
+                item.eta_min = max(1, math.ceil((distance / 25.0) * 60))
         items.append(item)
 
     if origin_lat is not None and origin_lng is not None:
+        items.sort(key=lambda x: (x.distance_km is None, x.distance_km or 9999))
+        # La ruta real solo se calcula para los más cercanos; el resto usa
+        # distancia lineal para mantener la lista rápida.
+        nearest = [item for item in items if item.distance_km is not None][:10]
+
+        async def refine(item: AvailableOrderOut) -> None:
+            distance, duration, _source = await route_info(
+                db,
+                origin_lat,
+                origin_lng,
+                item.restaurant_lat,
+                item.restaurant_lng,
+            )
+            item.distance_km = round(distance, 2)
+            item.eta_min = max(1, math.ceil(duration))
+
+        if nearest:
+            await asyncio.gather(*(refine(item) for item in nearest))
         items.sort(key=lambda x: (x.distance_km is None, x.distance_km or 9999))
 
     return items

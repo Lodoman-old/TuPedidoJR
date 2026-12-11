@@ -59,6 +59,7 @@ from app.services.cancellation_service import apply_cancellation
 from app.services.affiliation_qr_service import send_affiliation_qr_email
 from app.services.file_service import delete_upload, save_upload
 from app.services.geo_service import get_nearby_restaurants
+from app.services import public_cache
 from app.services.loyalty_service import award_on_delivery
 from app.services.menu_import_service import (
     MenuImportError,
@@ -194,6 +195,27 @@ async def list_restaurants(
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
 ):
+    cache_key = "|".join(
+        [
+            "list",
+            f"{round(float(lat), 3)}" if lat is not None else "",
+            f"{round(float(lng), 3)}" if lng is not None else "",
+            (q or "").strip().lower(),
+            str(open_now),
+            str(max_fee),
+            str(min_rating),
+            str(free_delivery),
+            str(sort),
+            str(business_type),
+            str(services),
+            str(pagination.skip),
+            str(pagination.limit),
+        ]
+    )
+    cached = public_cache.get(cache_key)
+    if cached is not None:
+        return [RestaurantListItem.model_validate(row) for row in cached]
+
     if lat is not None and lng is not None and not services:
         items = await get_nearby_restaurants(
             db, lat=lat, lng=lng, q=q, skip=pagination.skip, limit=pagination.limit,
@@ -218,7 +240,9 @@ async def list_restaurants(
         base, free, extra = await _delivery_pricing(db)
         for item in items:
             item.estimated_delivery_fee = _estimate_delivery_fee(item, base, free, extra)
-        return _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
+        result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
+        public_cache.put(cache_key, [row.model_dump() for row in result])
+        return result
 
     stmt = select(Restaurant).where(
         Restaurant.status == "active",
@@ -278,7 +302,9 @@ async def list_restaurants(
     base, free, extra = await _delivery_pricing(db)
     for item in items:
         item.estimated_delivery_fee = _estimate_delivery_fee(item, base, free, extra)
-    return _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
+    result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
+    public_cache.put(cache_key, [row.model_dump() for row in result])
+    return result
 
 
 def _filter_restaurants(
@@ -551,6 +577,11 @@ async def get_restaurant(
     db: AsyncSession = Depends(get_db),
     current_user: User | None = Depends(get_optional_user),
 ):
+    detail_key = f"detail:{restaurant_id}"
+    if current_user is None:
+        cached = public_cache.get(detail_key)
+        if cached is not None:
+            return RestaurantOut.model_validate(cached)
     stmt = (
         select(Restaurant)
         .where(Restaurant.id == restaurant_id)
@@ -586,6 +617,8 @@ async def get_restaurant(
     )
     if not restaurant.show_address and role is None and not is_admin:
         out.address = ""
+    if current_user is None:
+        public_cache.put(detail_key, out.model_dump())
     return out
 
 

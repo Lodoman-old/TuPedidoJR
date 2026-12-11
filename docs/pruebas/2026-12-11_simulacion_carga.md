@@ -89,6 +89,61 @@ Con un solo proceso:
 4. Repetir la prueba con 50 y 100 usuarios concurrentes cuando se haga el cambio
    de arquitectura, para medir el nuevo límite.
 
+## Optimizaciones aplicadas
+
+Después de la primera corrida se corrigieron dos problemas:
+
+1. **Índices faltantes en `orders`:** no existían índices por cliente, negocio,
+   repartidor, estado ni para pedidos disponibles. Se agregaron en la migración 108.
+2. **Listado de pedidos disponibles del repartidor:** antes calculaba la ruta real
+   de OSRM una por una para todos los pedidos. Ahora calcula distancia lineal para
+   todos, ordena y solo pide ruta real para los 10 más cercanos, en paralelo.
+   También se limita la respuesta a 100 pedidos.
+3. **Creación de pedidos:** los productos del pedido se cargan en una sola consulta
+   en lugar de una consulta por producto.
+
+## Resultados después de optimizar
+
+Misma prueba de 6 negocios, 30 clientes y 8 repartidores:
+
+| Fase | Antes p95 | Después p95 | Mejora |
+|---|---:|---:|---:|
+| Pedidos disponibles repartidor | 2,665 ms | 185 ms | 14× |
+| Lectura concurrente | 6,663 ms | 1,545 ms | 4.3× |
+| Lectura concurrente p99 | 7,585 ms | 1,895 ms | 4× |
+| Pedidos atendidos en 30 s | 376 | 760 | 2× |
+
+La CPU del backend siguió alrededor del 100 % de un núcleo; la base de datos
+se mantuvo por debajo del 20 % promedio.
+
+## Corrida a escala objetivo
+
+Datos: **60 negocios, 100 clientes, 5 repartidores y 150 pedidos**.
+
+| Fase | Resultado |
+|---|---:|
+| Inicios de sesión concurrentes (107) | p50 20.4 s |
+| Pedidos creados | 134 de 150; los 16 rechazos fueron por coordenadas de prueba fuera de cobertura |
+| Crear pedido | p50 1.21 s · p95 1.87 s |
+| Marcar listo | p50 334 ms · p95 1.03 s |
+| Pedidos disponibles repartidor | p50 157 ms · p95 181 ms |
+| Aceptar pedido | 10 aceptados; 15 rechazados correctamente por el límite de 5 servicios |
+| Recoger / entregar | 33–37 ms p50 |
+| Mensajes de chat | p50 155 ms · p95 395 ms |
+| Leer conversación | p50 126 ms · p95 218 ms |
+| Lectura concurrente (20 trabajadores, 30 s) | 475 solicitudes · p50 1.09 s · p95 2.57 s · p99 4.34 s · 0 errores |
+
+Recursos en esa corrida:
+
+- CPU backend: promedio **91.8 %**, máximo **122.3 %**.
+- CPU PostgreSQL: promedio **20.6 %**, máximo **115.3 %** (pico).
+- Conexiones a PostgreSQL: máximo **16**.
+- Memoria: sin crecimiento anormal.
+
+Conclusión: para **150 pedidos diarios**, 60 negocios y 5 repartidores, el sistema
+responde sin errores y con margen. El punto que más tarda es un pico artificial de
+20 lectores simultáneos; sigue siendo un solo proceso de API.
+
 ## Pendiente de probar
 
 - WebSocket con muchas conexiones simultáneas.

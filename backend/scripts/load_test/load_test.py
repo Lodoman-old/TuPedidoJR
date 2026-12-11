@@ -11,6 +11,13 @@ import httpx
 BASE = os.environ.get("LOAD_BASE_URL", "http://127.0.0.1:8000")
 SEED_PATH = os.environ.get("LOAD_SEED_PATH", "/carga_seed.json")
 DURATION_READ = int(os.environ.get("LOAD_READ_SECONDS", "30"))
+ORDERS = int(os.environ.get("LOAD_ORDERS", "120"))
+READY_ORDERS = int(os.environ.get("LOAD_READY_ORDERS", "80"))
+ACCEPTS = int(os.environ.get("LOAD_ACCEPTS", "40"))
+PICKUPS = int(os.environ.get("LOAD_PICKUPS", "20"))
+DELIVERS = int(os.environ.get("LOAD_DELIVERS", "10"))
+CHAT_ORDERS = int(os.environ.get("LOAD_CHAT_ORDERS", "40"))
+READ_WORKERS = int(os.environ.get("LOAD_READ_WORKERS", "20"))
 
 
 class Stats:
@@ -158,12 +165,12 @@ async def main() -> None:
                 }
             )
 
-    await asyncio.gather(*(create_order(i) for i in range(120)))
+    await asyncio.gather(*(create_order(i) for i in range(ORDERS)))
 
     # 3. Business marks orders ready
     ready_stats = phases.setdefault("mark_ready", Stats("mark_ready"))
     sem_ready = asyncio.Semaphore(12)
-    ready_orders = created_orders[:80]
+    ready_orders = created_orders[:READY_ORDERS]
 
     async def mark_ready(order: dict) -> None:
         async with sem_ready:
@@ -212,7 +219,7 @@ async def main() -> None:
                 token=token,
             )
 
-    for index, order_id in enumerate(available[:40]):
+    for index, order_id in enumerate(available[:ACCEPTS]):
         token = courier_tokens[index % len(courier_tokens)]
         if token:
             await accept(order_id, token)
@@ -236,7 +243,7 @@ async def main() -> None:
     deliver_stats = phases.setdefault("courier_deliver", Stats("courier_deliver"))
     assigned_ids = list(assignments.keys())
     picked: list[str] = []
-    for order_id in assigned_ids[:20]:
+    for order_id in assigned_ids[:PICKUPS]:
         response = await call(
             pickup_stats,
             "POST",
@@ -245,7 +252,7 @@ async def main() -> None:
         )
         if response and response.status_code in (200, 201):
             picked.append(order_id)
-    for order_id in picked[:10]:
+    for order_id in picked[:DELIVERS]:
         await call(
             deliver_stats,
             "POST",
@@ -257,7 +264,7 @@ async def main() -> None:
     chat_stats = phases.setdefault("chat_messages", Stats("chat_messages"))
     chat_read_stats = phases.setdefault("chat_threads", Stats("chat_threads"))
     sem_chat = asyncio.Semaphore(10)
-    chat_orders = created_orders[:40]
+    chat_orders = created_orders[:CHAT_ORDERS]
 
     async def chat_flow(order: dict) -> None:
         async with sem_chat:
@@ -357,7 +364,7 @@ async def main() -> None:
                     read_stats, "GET", "/api/v1/admin/delivery/monitor", token=admin_token
                 )
 
-    await asyncio.gather(*(read_worker() for _ in range(20)))
+    await asyncio.gather(*(read_worker() for _ in range(READ_WORKERS)))
 
     await client.aclose()
 

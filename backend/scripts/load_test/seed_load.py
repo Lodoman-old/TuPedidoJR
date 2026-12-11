@@ -15,6 +15,9 @@ from app.models.user import User
 
 PASSWORD = "Carga1234"
 RUN_ID = os.environ.get("RUN_ID") or datetime.now().strftime("%m%d%H%M%S")
+BUSINESSES = int(os.environ.get("LOAD_BUSINESSES", "6"))
+CUSTOMERS = int(os.environ.get("LOAD_CUSTOMERS", "30"))
+COURIERS = int(os.environ.get("LOAD_COURIERS", "8"))
 PREFIX = f"carga.{RUN_ID}."
 OUT = os.environ.get("LOAD_SEED_OUT", "/tmp/carga_seed.json")
 
@@ -60,7 +63,7 @@ async def main() -> None:
         data["admin"] = {"email": admin.email, "id": str(admin.id)}
 
         customers = []
-        for index in range(30):
+        for index in range(CUSTOMERS):
             user = User(
                 name=f"Cliente Carga {RUN_ID} {index + 1:02d}",
                 email=email(f"cliente{index + 1:02d}"),
@@ -75,7 +78,7 @@ async def main() -> None:
         db.add_all(customers)
 
         couriers = []
-        for index in range(8):
+        for index in range(COURIERS):
             user = User(
                 name=f"Repartidor Carga {RUN_ID} {index + 1:02d}",
                 email=email(f"repartidor{index + 1:02d}"),
@@ -91,8 +94,8 @@ async def main() -> None:
         await db.flush()
 
         for index, user in enumerate(couriers):
-            lat = 20.6400 + (index * 0.0015)
-            lng = -100.9900 + (index * 0.0010)
+            lat = 20.6400 + (index % 3) * 0.0005
+            lng = -100.9900 + (index // 3) * 0.0005
             db.add(
                 DeliveryPerson(
                     user_id=user.id,
@@ -105,9 +108,9 @@ async def main() -> None:
                 )
             )
 
-        for b_index in range(6):
-            lat = 20.6400 + (b_index * 0.0030)
-            lng = -100.9900 - (b_index * 0.0020)
+        for b_index in range(BUSINESSES):
+            lat = 20.6400 + (b_index % 10) * 0.0008
+            lng = -100.9900 - (b_index // 10) * 0.0008
             restaurant = Restaurant(
                 owner_id=owner.id,
                 name=f"PRUEBA CARGA {RUN_ID} {b_index + 1:02d}",

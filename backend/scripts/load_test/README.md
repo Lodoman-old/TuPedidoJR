@@ -23,6 +23,29 @@ Crea:
 
 La contraseña de todos los usuarios de prueba es `Carga1234`.
 
+### Escala objetivo
+
+Para simular 60 negocios, 100 clientes y 5 repartidores:
+
+```bash
+docker exec -e PYTHONPATH=/app \
+  -e LOAD_BUSINESSES=60 -e LOAD_CUSTOMERS=100 -e LOAD_COURIERS=5 \
+  backend python /tmp/seed_load.py
+```
+
+Y para lanzar 150 pedidos con esa base:
+
+```bash
+docker run --rm \
+  --network container:backend \
+  -e LOAD_ORDERS=150 -e LOAD_READY_ORDERS=150 \
+  -e LOAD_ACCEPTS=25 -e LOAD_PICKUPS=15 -e LOAD_DELIVERS=8 \
+  -e LOAD_CHAT_ORDERS=50 -e LOAD_READ_WORKERS=20 \
+  -v /tmp/load_test.py:/load_test.py:ro \
+  -v /tmp/carga_seed.json:/carga_seed.json:ro \
+  --entrypoint python <imagen-backend> /load_test.py
+```
+
 ## 2. Ejecutar la simulación
 
 ```bash

@@ -61,6 +61,23 @@
 {% endblock %}
 {% block scripts %}
 <script>
+  (function trackLoginVisit() {
+    try {
+      let visitorId = localStorage.getItem('analytics_visitor_id');
+      if (!visitorId) {
+        visitorId = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('analytics_visitor_id', visitorId);
+      }
+      fetch('/api/v1/analytics/public-visit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: '/web/login', visitor_id: visitorId }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (e) { /* la analítica nunca debe romper el login */ }
+  })();
   let pendingTwoFactor = null;
 
   function afterLogin() {

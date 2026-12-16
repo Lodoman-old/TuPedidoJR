@@ -149,3 +149,46 @@ async def test_access_overview_requires_admin(client: AsyncClient, db_session):
         "/api/v1/admin/security/access", headers=_headers(token)
     )
     assert resp.status_code == 403
+
+async def test_public_visits_landing_and_login(client: AsyncClient, db_session):
+    from app.models.analytics_event import AnalyticsEvent
+
+    for visitor_id in ("public-visitor-1", "public-visitor-2"):
+        resp = await client.post(
+            "/api/v1/analytics/public-visit",
+            json={"path": "/web/inicio", "visitor_id": visitor_id},
+        )
+        assert resp.status_code == 204
+    resp = await client.post(
+        "/api/v1/analytics/public-visit",
+        json={"path": "/web/login", "visitor_id": "public-visitor-1"},
+    )
+    assert resp.status_code == 204
+    ignored = await client.post(
+        "/api/v1/analytics/public-visit",
+        json={"path": "/web/admin/secret", "visitor_id": "public-visitor-1"},
+    )
+    assert ignored.status_code == 204
+
+    admin_token = await _register(client, "accesos-public-admin@test.com")
+    await _make_admin(db_session, admin_token)
+    response = await client.get(
+        "/api/v1/admin/security/access?days=7",
+        headers=_headers(admin_token),
+    )
+    assert response.status_code == 200, response.text
+    public = response.json()["public_visits"]
+    assert public["landing"]["visits"] >= 2
+    assert public["landing"]["visitors"] >= 2
+    assert public["login"]["visits"] >= 1
+
+    rows = (
+        await db_session.execute(
+            select(AnalyticsEvent).where(
+                AnalyticsEvent.visitor_id.in_(
+                    ["public-visitor-1", "public-visitor-2"]
+                )
+            )
+        )
+    ).scalars().all()
+    assert {row.event_type for row in rows} == {"landing_view", "login_view"}

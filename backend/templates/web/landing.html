@@ -342,6 +342,55 @@
       .brand img { height: 30px; }
       .nav-actions .btn-primary { width: 34px; }
     }
+    .video-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .video-modal.open { display: flex; }
+    .video-modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(4, 12, 24, .84);
+      backdrop-filter: blur(4px);
+    }
+    .video-modal-card {
+      position: relative;
+      z-index: 1;
+      max-width: min(92vw, 420px);
+      max-height: 92vh;
+      background: #000;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 25px 80px rgba(0, 0, 0, .55);
+    }
+    .video-modal-card video {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-height: 86vh;
+      background: #000;
+    }
+    .video-close {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 2;
+      width: 38px;
+      height: 38px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, .62);
+      color: #fff;
+      font-size: 26px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .video-close:hover { background: rgba(0, 0, 0, .82); }
   </style>
 </head>
 <body>
@@ -378,6 +427,7 @@
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="/web/restaurants"><i class="bi bi-bag-check"></i> Pedir ahora</a>
+          <button type="button" class="btn btn-outline" id="openLandingVideo"><i class="bi bi-play-circle-fill"></i> Ver video</button>
           <a class="btn btn-ghost" href="/web/register-restaurant"><i class="bi bi-shop"></i> Registrar mi negocio</a>
           <a class="btn btn-ghost" href="/web/app/apk"><i class="bi bi-android2"></i> Descargar APK</a>
         </div>
@@ -845,8 +895,62 @@
   </a>
   {% endif %}
 
+  <div class="video-modal" id="landingVideoModal" role="dialog" aria-modal="true" aria-label="Video de TuPedidoJR" aria-hidden="true">
+    <div class="video-modal-backdrop" data-video-close></div>
+    <div class="video-modal-card">
+      <button type="button" class="video-close" aria-label="Cerrar video" data-video-close>&times;</button>
+      <video id="landingVideo" controls playsinline preload="metadata">
+        <source src="https://tupedidojr.mc-media.loan/landing/tupedidovideo.mp4" type="video/mp4">
+        Tu navegador no soporta video.
+        <a href="https://tupedidojr.mc-media.loan/landing/tupedidovideo.mp4" target="_blank" rel="noopener">Abrir video</a>
+      </video>
+    </div>
+  </div>
+
   <script>
     document.getElementById('year').textContent = new Date().getFullYear();
+
+    (function trackLandingVisit() {
+      try {
+        let visitorId = localStorage.getItem('analytics_visitor_id');
+        if (!visitorId) {
+          visitorId = (window.crypto && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+          localStorage.setItem('analytics_visitor_id', visitorId);
+        }
+        fetch('/api/v1/analytics/public-visit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: '/web/inicio', visitor_id: visitorId }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch (e) { /* la analítica nunca debe romper la landing */ }
+    })();
+
+    (function setupLandingVideo() {
+      const modal = document.getElementById('landingVideoModal');
+      const video = document.getElementById('landingVideo');
+      const openBtn = document.getElementById('openLandingVideo');
+      if (!modal || !video || !openBtn) return;
+      const open = () => {
+        modal.classList.add('open');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        video.play().catch(() => {});
+      };
+      const close = () => {
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        video.pause();
+      };
+      openBtn.addEventListener('click', open);
+      modal.querySelectorAll('[data-video-close]').forEach(el => el.addEventListener('click', close));
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && modal.classList.contains('open')) close();
+      });
+    })();
 
     // Si ya hay sesión, el botón principal lleva a la app.
     try {

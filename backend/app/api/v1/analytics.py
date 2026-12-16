@@ -32,6 +32,18 @@ class VisitIn(BaseModel):
     path: str | None = Field(default=None, max_length=300)
 
 
+class PublicVisitIn(BaseModel):
+    path: str | None = Field(default=None, max_length=300)
+    visitor_id: str | None = Field(default=None, max_length=64)
+
+
+PUBLIC_VISIT_EVENTS = {
+    "/": "landing_view",
+    "/web/inicio": "landing_view",
+    "/web/login": "login_view",
+}
+
+
 class AnalyticsEventIn(BaseModel):
     event_type: Literal["business_view", "add_to_cart", "checkout_start", "item_view"]
     restaurant_id: str | None = None
@@ -79,6 +91,35 @@ async def register_visit(
             await db.commit()
     except Exception:
         logger.exception("No se pudo registrar la visita")
+    return Response(status_code=204)
+
+
+@router.post("/public-visit", status_code=204)
+async def register_public_visit(
+    body: PublicVisitIn,
+    db: AsyncSession = Depends(get_db),
+):
+    """Cuenta una visita anónima a la landing o al login."""
+    clean_path = (body.path or "/").split("?", 1)[0].strip()[:300] or "/"
+    event_type = PUBLIC_VISIT_EVENTS.get(clean_path)
+    if not event_type:
+        return Response(status_code=204)
+    try:
+        db.add(
+            AnalyticsEvent(
+                event_type=event_type,
+                path=clean_path,
+                visitor_id=(body.visitor_id or "").strip()[:64] or None,
+                event_data={},
+            )
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("No se pudo registrar la visita pública")
+        try:
+            await db.rollback()
+        except Exception:
+            pass
     return Response(status_code=204)
 
 

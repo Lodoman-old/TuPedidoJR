@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_superuser
 from app.db.session import get_db
 from app.models.access_log import AccessLog
+from app.models.analytics_event import AnalyticsEvent
 from app.models.courier_sos import CourierSOS
 from app.models.user import User
 from app.services.audit_service import log_action
@@ -229,6 +230,32 @@ async def access_overview(
         )
     ).all()
 
+    public_rows = (
+        await db.execute(
+            select(
+                AnalyticsEvent.event_type,
+                func.count(AnalyticsEvent.id),
+                func.count(func.distinct(AnalyticsEvent.visitor_id)),
+            )
+            .where(
+                AnalyticsEvent.event_type.in_(("landing_view", "login_view")),
+                AnalyticsEvent.created_at >= since,
+            )
+            .group_by(AnalyticsEvent.event_type)
+        )
+    ).all()
+    public_map = {
+        row[0]: {
+            "visits": int(row[1] or 0),
+            "visitors": int(row[2] or 0),
+        }
+        for row in public_rows
+    }
+    public_visits = {
+        "landing": public_map.get("landing_view", {"visits": 0, "visitors": 0}),
+        "login": public_map.get("login_view", {"visits": 0, "visitors": 0}),
+    }
+
     return {
         "days": days,
         "filters": {"ip": ip_filter or None, "q": user_filter or None},
@@ -239,6 +266,7 @@ async def access_overview(
             "screens": int(totals_row[3] or 0),
             "last_24h": int(last_24h),
         },
+        "public_visits": public_visits,
         "ips": ips,
         "screens": [
             {

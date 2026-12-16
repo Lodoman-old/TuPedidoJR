@@ -43,6 +43,29 @@
     </div>
   </div>
 
+  <div class="row g-2 mb-3">
+    <div class="col-6 col-md-3">
+      <div class="card p-3 h-100">
+        <small class="text-muted">Landing page · accesos</small>
+        <strong class="fs-4" id="accLandingVisits">0</strong>
+        <small class="text-muted">Visitantes únicos: <span id="accLandingVisitors">0</span></small>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card p-3 h-100">
+        <small class="text-muted">Login · accesos</small>
+        <strong class="fs-4" id="accLoginVisits">0</strong>
+        <small class="text-muted">Visitantes únicos: <span id="accLoginVisitors">0</span></small>
+      </div>
+    </div>
+    <div class="col-12 col-md-6">
+      <div class="card p-3 h-100">
+        <small class="text-muted">Visitas públicas sin sesión</small>
+        <div class="small text-muted mt-1">Entradas a la landing page y al login en el periodo seleccionado. Los visitantes únicos se cuentan por dispositivo/navegador.</div>
+      </div>
+    </div>
+  </div>
+
   <div class="card p-2 mb-3">
     <div class="row g-2 align-items-end">
       <div class="col-6 col-md-2">
@@ -190,6 +213,13 @@
     document.getElementById('accRecent').textContent = data.totals.last_24h;
     document.getElementById('accPeriod').textContent =
       data.days === 1 ? '24 horas' : `${data.days} días`;
+    const publicVisits = data.public_visits || {};
+    const landingPublic = publicVisits.landing || { visits: 0, visitors: 0 };
+    const loginPublic = publicVisits.login || { visits: 0, visitors: 0 };
+    document.getElementById('accLandingVisits').textContent = landingPublic.visits || 0;
+    document.getElementById('accLandingVisitors').textContent = landingPublic.visitors || 0;
+    document.getElementById('accLoginVisits').textContent = loginPublic.visits || 0;
+    document.getElementById('accLoginVisitors').textContent = loginPublic.visitors || 0;
 
     const ipBody = document.getElementById('accIpBody');
     if (!data.ips.length) {

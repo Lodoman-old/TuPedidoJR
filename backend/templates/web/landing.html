@@ -391,6 +391,36 @@
       cursor: pointer;
     }
     .video-close:hover { background: rgba(0, 0, 0, .82); }
+    .video-play-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      border: 0;
+      padding: 20px;
+      background: rgba(4, 12, 24, .42);
+      color: #fff;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .video-play-overlay.show { display: flex; }
+    .video-play-overlay .play-circle {
+      display: grid;
+      place-items: center;
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: var(--orange);
+      color: #fff;
+      font-size: 34px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    }
   </style>
 </head>
 <body>
@@ -904,6 +934,10 @@
         Tu navegador no soporta video.
         <a href="https://tupedidojr.mc-media.loan/landing/tupedidovideo.mp4" target="_blank" rel="noopener">Abrir video</a>
       </video>
+      <button type="button" class="video-play-overlay" id="landingVideoPlay" aria-label="Reproducir video con sonido">
+        <span class="play-circle"><i class="bi bi-play-fill"></i></span>
+        <span>Reproducir con sonido</span>
+      </button>
     </div>
   </div>
 
@@ -932,37 +966,72 @@
       const modal = document.getElementById('landingVideoModal');
       const video = document.getElementById('landingVideo');
       const openBtn = document.getElementById('openLandingVideo');
+      const playOverlay = document.getElementById('landingVideoPlay');
       if (!modal || !video || !openBtn) return;
       let autoCloseTimer = null;
+
+      const hideOverlay = () => playOverlay?.classList.remove('show');
+      const showOverlay = () => playOverlay?.classList.add('show');
+
+      const enableAudio = () => {
+        video.muted = false;
+        video.defaultMuted = false;
+        video.removeAttribute('muted');
+        video.volume = 1;
+      };
+
+      const tryPlay = () => {
+        enableAudio();
+        try { video.currentTime = 0; } catch (e) { /* ignorar */ }
+        const playPromise = video.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(hideOverlay)
+            .catch(() => {
+              // El navegador bloqueó el autoplay con sonido:
+              // mostramos un botón para que el usuario lo inicie con audio.
+              showOverlay();
+            });
+        } else {
+          hideOverlay();
+        }
+      };
+
       const open = () => {
         if (autoCloseTimer) clearTimeout(autoCloseTimer);
         autoCloseTimer = null;
         modal.classList.add('open');
         modal.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
-        video.muted = false;
-        const playPromise = video.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            // Si el navegador bloquea el autoplay con sonido, reproducimos silenciado.
-            video.muted = true;
-            video.play().catch(() => {});
-          });
-        }
+        hideOverlay();
+        tryPlay();
       };
+
       const close = () => {
         if (autoCloseTimer) clearTimeout(autoCloseTimer);
         autoCloseTimer = null;
         modal.classList.remove('open');
         modal.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = '';
+        hideOverlay();
         video.pause();
         try { video.currentTime = 0; } catch (e) { /* ignorar */ }
       };
+
+      video.addEventListener('play', hideOverlay);
       video.addEventListener('ended', () => {
         if (!modal.classList.contains('open')) return;
         if (autoCloseTimer) clearTimeout(autoCloseTimer);
-        autoCloseTimer = setTimeout(close, 2000);
+        autoCloseTimer = setTimeout(close, 1000);
+      });
+      playOverlay?.addEventListener('click', event => {
+        event.stopPropagation();
+        hideOverlay();
+        enableAudio();
+        const playPromise = video.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => showOverlay());
+        }
       });
       openBtn.addEventListener('click', open);
       modal.querySelectorAll('[data-video-close]').forEach(el => el.addEventListener('click', close));

@@ -40,6 +40,28 @@ class OrderCreate(BaseModel):
     no_courier_action: str | None = Field(
         default=None, pattern="^(wait|pickup)$"
     )
+    delivery_street: str | None = Field(default=None, max_length=300)
+    delivery_neighborhood: str | None = Field(default=None, max_length=120)
+    delivery_postal_code: str | None = Field(default=None, max_length=10)
+    pin_confirmed: bool = False
+
+
+class OrderAddressCheckIn(BaseModel):
+    street: str | None = Field(default=None, max_length=300)
+    neighborhood: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, max_length=10)
+    full_address: str | None = Field(default=None, max_length=600)
+    lat: float
+    lng: float
+    pin_confirmed: bool = False
+
+
+class OrderAddressCheckOut(BaseModel):
+    status: str
+    message: str = ""
+    distance_m: float | None = None
+    geocoded_lat: float | None = None
+    geocoded_lng: float | None = None
 
 
 class OrderItemOptionOut(BaseModel):

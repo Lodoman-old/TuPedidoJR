@@ -1732,6 +1732,7 @@ async function refreshEstimate() {
       let fullAddress = '';
       let lat = addressState.lat;
       let lng = addressState.lng;
+      let locationMeta = null;
 
       if (!pickup && selectedAddressId) {
         const saved = savedAddresses.find(a => a.id === selectedAddressId);
@@ -1739,6 +1740,12 @@ async function refreshEstimate() {
         fullAddress = saved.address;
         lat = saved.location?.lat ?? null;
         lng = saved.location?.lng ?? null;
+        locationMeta = {
+          street: fullAddress,
+          neighborhood: null,
+          postal_code: null,
+          pin_confirmed: true,
+        };
         if (lat == null || lng == null) {
           addressState.street = fullAddress;
           const ok = await geocodeAddress();
@@ -1760,6 +1767,12 @@ async function refreshEstimate() {
         parts.push('Santa Cruz de Juventino Rosas', 'Guanajuato');
         if (addressState.cp.length === 5) parts.push(`C.P. ${addressState.cp}`);
         fullAddress = parts.join(', ');
+        locationMeta = {
+          street: addr,
+          neighborhood: addressState.colonia || null,
+          postal_code: addressState.cp.length === 5 ? addressState.cp : null,
+          pin_confirmed: false,
+        };
       }
 
       if (!pickup && (lat == null || lng == null)) {
@@ -1781,6 +1794,38 @@ async function refreshEstimate() {
       }
 
       if (!(await ensureGuestVerified(pickup ? null : fullAddress))) return;
+
+      if (!pickup && locationMeta) {
+        try {
+          const check = await checkOrderAddress({
+            street: locationMeta.street,
+            neighborhood: locationMeta.neighborhood,
+            postal_code: locationMeta.postal_code,
+            full_address: fullAddress,
+            lat,
+            lng,
+            pin_confirmed: locationMeta.pin_confirmed,
+          });
+          if (check.status === 'mismatch') {
+            const err = document.getElementById('cartError');
+            err.textContent = check.message || 'El pin no coincide con la dirección.';
+            err.classList.remove('d-none');
+            showToast(check.message || 'El pin no coincide con la dirección', 'danger');
+            return;
+          }
+          if (check.status === 'confirm') {
+            const message = check.message
+              || 'No pudimos verificar la dirección en el mapa. Confirma que la entrega será en el pin indicado.';
+            if (!window.confirm(message)) return;
+            locationMeta.pin_confirmed = true;
+          }
+        } catch (ex) {
+          if (!window.confirm('No pudimos validar la dirección en este momento. ¿Continuar usando el pin del mapa?')) {
+            return;
+          }
+          locationMeta.pin_confirmed = true;
+        }
+      }
 
       const notes = document.getElementById('orderNotes').value.trim();
       const scheduledInput = scheduleState.enabled ? scheduleState.value : '';
@@ -1817,6 +1862,7 @@ async function refreshEstimate() {
           refundAccount, debtMode,
           rechargeState.enabled ? { ...rechargeState } : null,
           pickup ? null : noCourierAction,
+          pickup ? null : locationMeta,
         );
         await clearCartNow();
         if (paymentMethod === 'cash') showToast(pickup ? 'Pedido creado — pagarás al recoger' : 'Pedido creado — pagarás en efectivo al recibir');

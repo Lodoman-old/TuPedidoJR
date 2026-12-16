@@ -24,10 +24,13 @@ from app.models.receipt_validation import ReceiptValidation
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.services.rounding import round_half_down
+from app.services.location_validation_service import validate_delivery_location
 from app.schemas.order import (
     CancelOrderRequest,
     CancellationPolicyOut,
     OrderCreate,
+    OrderAddressCheckIn,
+    OrderAddressCheckOut,
     OrderOut,
     OrderStatusUpdate,
     RefundAccountUpdate,
@@ -249,6 +252,26 @@ async def _email_verification_block(
         f"Llegaste al límite de {grace} pedidos sin confirmar tu correo. "
         "Confírmalo para seguir pidiendo: revisa tu bandeja o usa "
         "«Reenviar correo» en el aviso superior."
+    )
+
+
+@router.post("/validate-address", response_model=OrderAddressCheckOut)
+async def validate_order_address(body: OrderAddressCheckIn):
+    result = await validate_delivery_location(
+        street=body.street,
+        neighborhood=body.neighborhood,
+        postal_code=body.postal_code,
+        full_address=body.full_address,
+        pin_lat=body.lat,
+        pin_lng=body.lng,
+        pin_confirmed=body.pin_confirmed,
+    )
+    return OrderAddressCheckOut(
+        status=result.status,
+        message=result.message,
+        distance_m=result.distance_m,
+        geocoded_lat=result.fee_lat if result.use_geocoded_for_fee else None,
+        geocoded_lng=result.fee_lng if result.use_geocoded_for_fee else None,
     )
 
 
@@ -644,8 +667,22 @@ async def create_order(
         )
         total_lat, total_lng = body.delivery_location.lat, body.delivery_location.lng
 
+    fee_lat, fee_lng = total_lat, total_lng
     if not pickup:
-        await ensure_coverage(db, total_lat, total_lng)
+        location_check = await validate_delivery_location(
+            street=body.delivery_street,
+            neighborhood=body.delivery_neighborhood,
+            postal_code=body.delivery_postal_code,
+            full_address=delivery_address,
+            pin_lat=total_lat,
+            pin_lng=total_lng,
+            pin_confirmed=body.pin_confirmed,
+        )
+        if location_check.status in ("mismatch", "confirm"):
+            raise HTTPException(status_code=400, detail=location_check.message)
+        if location_check.use_geocoded_for_fee and location_check.fee_lat is not None:
+            fee_lat, fee_lng = location_check.fee_lat, location_check.fee_lng
+        await ensure_coverage(db, fee_lat, fee_lng)
 
     payment_method = body.payment_method
     if payment_method == "mp":
@@ -742,7 +779,7 @@ async def create_order(
 
     subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, guest_service_fee = await calculate_order_totals(
         db, restaurant, items_data, body.coupon_code,
-        delivery_lat=total_lat, delivery_lng=total_lng,
+        delivery_lat=fee_lat, delivery_lng=fee_lng,
         tip_amount=tip_amount,
         pickup=pickup,
         is_guest=bool(current_user.is_guest),

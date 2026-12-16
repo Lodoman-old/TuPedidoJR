@@ -899,7 +899,10 @@ async function estimatePrice(restaurantId, items, lat, lng, couponCode, tipAmoun
     recharge_amount: recharge?.amount || 0,
   });
 }
-async function createOrder(restaurantId, items, deliveryAddress, lat, lng, notes, couponCode, paymentMethod, tipAmount, scheduledFor, pointsToRedeem, fulfillmentType, refundAccount, debtPaymentMode, recharge, noCourierAction) {
+async function checkOrderAddress(payload) {
+  return await apiRequest('POST', '/orders/validate-address', payload);
+}
+async function createOrder(restaurantId, items, deliveryAddress, lat, lng, notes, couponCode, paymentMethod, tipAmount, scheduledFor, pointsToRedeem, fulfillmentType, refundAccount, debtPaymentMode, recharge, noCourierAction, locationMeta) {
   const body = {
     restaurant_id: restaurantId, items,
     delivery_address: deliveryAddress || null,
@@ -907,6 +910,12 @@ async function createOrder(restaurantId, items, deliveryAddress, lat, lng, notes
     notes: notes || null, payment_method: paymentMethod || 'mp', tip_amount: tipAmount || 0,
     fulfillment_type: fulfillmentType || 'delivery',
   };
+  if (locationMeta) {
+    if (locationMeta.street) body.delivery_street = locationMeta.street;
+    if (locationMeta.neighborhood) body.delivery_neighborhood = locationMeta.neighborhood;
+    if (locationMeta.postal_code) body.delivery_postal_code = locationMeta.postal_code;
+    body.pin_confirmed = Boolean(locationMeta.pin_confirmed);
+  }
   if (couponCode) body.coupon_code = couponCode;
   if (scheduledFor) body.scheduled_for = scheduledFor;
   if (pointsToRedeem) body.points_to_redeem = pointsToRedeem;

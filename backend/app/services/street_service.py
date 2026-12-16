@@ -99,7 +99,11 @@ def find_local_street(street: str, number: str | None, center_lat: float, center
                 if best_addr_distance is None or distance < best_addr_distance:
                     best_addr_distance = distance
                     best_addr = a
-            if best_addr:
+            if (
+                best_addr
+                and best_addr_distance is not None
+                and best_addr_distance <= 5.0
+            ):
                 return {
                     "lat": float(best_addr["lat"]),
                     "lng": float(best_addr["lng"]),

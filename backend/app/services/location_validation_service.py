@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 
 from app.services.geocode_service import (
+    _cp_center,
     _normalize,
     geocode_address,
     geocode_structured,
@@ -127,12 +128,27 @@ async def validate_delivery_location(
     best, distance_m = _pick_street_result(raw_street, pin_lat, pin_lng, results)
     if best is None:
         # El mapa encontró algo parecido, pero no una calle que corresponda.
+        # Usamos esa referencia para el costo y pedimos confirmar el pin.
+        fallback = results[0]
         return LocationCheckResult(
             status="ok" if pin_confirmed else "confirm",
             message="" if pin_confirmed else confirm_message,
+            fee_lat=float(fallback["lat"]),
+            fee_lng=float(fallback["lng"]),
+            use_geocoded_for_fee=True,
+            geocoded_address=fallback.get("display_name"),
         )
 
     approximate = bool(best.get("approximate")) or best.get("source") == "local_street"
+    if cp:
+        center = _cp_center(cp)
+        if center is not None:
+            result_distance_cp = haversine_km(
+                center[0], center[1], float(best["lat"]), float(best["lng"])
+            ) * 1000.0
+            if result_distance_cp > 4000.0:
+                # El geocodificador encontró una calle homónima lejos del C.P.
+                approximate = True
     tolerance = APPROXIMATE_TOLERANCE_METERS if approximate else TOLERANCE_METERS
 
     if distance_m is not None and distance_m <= tolerance:
@@ -146,11 +162,16 @@ async def validate_delivery_location(
         )
 
     if approximate:
-        # El índice local puede ser impreciso; permitimos confirmar el pin.
+        # El índice local puede ser impreciso; permitimos confirmar el pin,
+        # pero el costo se calcula con la referencia geocodificada.
         return LocationCheckResult(
             status="ok" if pin_confirmed else "confirm",
             message="" if pin_confirmed else confirm_message,
             distance_m=round(distance_m, 1) if distance_m is not None else None,
+            fee_lat=float(best["lat"]),
+            fee_lng=float(best["lng"]),
+            use_geocoded_for_fee=True,
+            geocoded_address=best.get("display_name"),
         )
 
     return LocationCheckResult(

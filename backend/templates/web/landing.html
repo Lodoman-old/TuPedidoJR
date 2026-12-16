@@ -933,23 +933,44 @@
       const video = document.getElementById('landingVideo');
       const openBtn = document.getElementById('openLandingVideo');
       if (!modal || !video || !openBtn) return;
+      let autoCloseTimer = null;
       const open = () => {
+        if (autoCloseTimer) clearTimeout(autoCloseTimer);
+        autoCloseTimer = null;
         modal.classList.add('open');
         modal.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
-        video.play().catch(() => {});
+        video.muted = false;
+        const playPromise = video.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            // Si el navegador bloquea el autoplay con sonido, reproducimos silenciado.
+            video.muted = true;
+            video.play().catch(() => {});
+          });
+        }
       };
       const close = () => {
+        if (autoCloseTimer) clearTimeout(autoCloseTimer);
+        autoCloseTimer = null;
         modal.classList.remove('open');
         modal.setAttribute('aria-hidden', 'true');
         document.body.style.overflow = '';
         video.pause();
+        try { video.currentTime = 0; } catch (e) { /* ignorar */ }
       };
+      video.addEventListener('ended', () => {
+        if (!modal.classList.contains('open')) return;
+        if (autoCloseTimer) clearTimeout(autoCloseTimer);
+        autoCloseTimer = setTimeout(close, 2000);
+      });
       openBtn.addEventListener('click', open);
       modal.querySelectorAll('[data-video-close]').forEach(el => el.addEventListener('click', close));
       document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && modal.classList.contains('open')) close();
       });
+      // Se muestra solo al entrar a la landing page.
+      window.setTimeout(open, 400);
     })();
 
     // Si ya hay sesión, el botón principal lleva a la app.

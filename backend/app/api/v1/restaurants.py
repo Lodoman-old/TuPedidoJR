@@ -664,16 +664,22 @@ async def get_restaurant_qr(
     format: str = "svg",
     download: bool = False,
     scale: int = 16,
+    target: str = "menu",
     db: AsyncSession = Depends(get_db),
 ):
-    """QR listo para imprimir con el enlace público del negocio."""
+    """QR listo para imprimir con el enlace público del negocio o la APK."""
     result = await db.execute(select(Restaurant).where(Restaurant.id == restaurant_id))
     restaurant = result.scalar_one_or_none()
     if not restaurant:
         raise HTTPException(status_code=404, detail="Negocio no encontrado")
+    if target not in ("menu", "apk"):
+        raise HTTPException(status_code=400, detail="Tipo de QR no válido")
 
     slug = restaurant.slug or str(restaurant.id)
-    public_url = f"{settings.APP_URL.rstrip('/')}/r/{slug}"
+    if target == "apk":
+        public_url = f"{settings.APP_URL.rstrip('/')}/web/app/apk"
+    else:
+        public_url = f"{settings.APP_URL.rstrip('/')}/r/{slug}"
     kind = "png" if format.lower() == "png" else "svg"
     safe_scale = min(max(int(scale or 16), 4), 30)
     qr = segno.make(public_url, error="q")
@@ -689,7 +695,8 @@ async def get_restaurant_qr(
     )
     headers = {"Cache-Control": "public, max-age=3600"}
     if download:
-        filename = f"qr-{slug}.{kind}"
+        prefix = "qr-apk-" if target == "apk" else "qr-"
+        filename = f"{prefix}{slug}.{kind}"
         headers["Content-Disposition"] = f'attachment; filename="{filename}"'
     return Response(
         content=buffer.getvalue(),

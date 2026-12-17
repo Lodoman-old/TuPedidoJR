@@ -111,3 +111,24 @@ async def test_stranger_cannot_resend_qr(client: AsyncClient, business):
         headers=_headers(token),
     )
     assert denied.status_code == 403
+
+@pytest.mark.asyncio
+async def test_qr_apk_target_and_download(client: AsyncClient, business):
+    resp = await client.get(
+        f"/api/v1/restaurants/{business.id}/qr?format=png&download=1&target=apk"
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    assert "qr-apk-" in resp.headers["content-disposition"]
+    assert resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    svg = await client.get(
+        f"/api/v1/restaurants/{business.id}/qr?format=svg&target=apk"
+    )
+    assert svg.status_code == 200
+    assert "<svg" in svg.text
+
+    page = await client.get(f"/web/restaurants/{business.id}/qr")
+    assert page.status_code == 200
+    assert "Descarga la app" in page.text
+    assert "target=apk" in page.text

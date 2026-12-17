@@ -209,13 +209,17 @@
           <span class="badge bg-light text-dark">Listo para imprimir</span>
         </div>
         <p class="small text-muted mb-3">
-          Imprímelo y colócalo en tu mostrador, mesas o volantes. El QR grande lleva a tu página para pedir; el chico descarga la app en Android.
+          Imprímelo y colócalo en tu mostrador, mesas o volantes. El QR grande lleva a tu página para pedir; los chicos descargan la APK en Android y muestran cómo instalar la app en iPhone.
         </p>
         <div class="d-flex align-items-center gap-3 flex-wrap">
           <div id="qrPreview" class="border rounded p-1 bg-white" style="width:200px;height:200px"></div>
           <div class="text-center">
-            <div id="qrApkPreview" class="border rounded p-1 bg-white mx-auto" style="width:110px;height:110px"></div>
+            <div id="qrApkPreview" class="border rounded p-1 bg-white mx-auto" style="width:105px;height:105px"></div>
             <div class="small text-muted mt-1">QR descarga APK (Android)</div>
+          </div>
+          <div class="text-center">
+            <div id="qrIphonePreview" class="border rounded p-1 bg-white mx-auto" style="width:105px;height:105px"></div>
+            <div class="small text-muted mt-1">QR instalar en iPhone</div>
           </div>
           <div class="d-flex flex-column gap-2">
             <a class="btn btn-sm btn-primary" id="qrPrintLink" target="_blank" rel="noopener" href="#">
@@ -232,6 +236,12 @@
             </a>
             <a class="btn btn-sm btn-outline-secondary" id="qrApkSvgLink" href="#">
               <i class="bi bi-download"></i> Descargar SVG APK
+            </a>
+            <a class="btn btn-sm btn-outline-secondary" id="qrIphonePngLink" href="#">
+              <i class="bi bi-download"></i> Descargar PNG iPhone
+            </a>
+            <a class="btn btn-sm btn-outline-secondary" id="qrIphoneSvgLink" href="#">
+              <i class="bi bi-download"></i> Descargar SVG iPhone
             </a>
             <button class="btn btn-sm btn-outline-primary" id="qrEmailBtn" onclick="sendQrEmail()">
               <i class="bi bi-envelope"></i> Enviar a mi correo
@@ -446,6 +456,10 @@
     if (apkPreview) {
       apkPreview.innerHTML = `<img src="${base}?format=svg&target=apk&v=2" alt="QR para descargar la app TuPedidoJR" style="width:100%;height:100%;object-fit:contain">`;
     }
+    const iphonePreview = el('qrIphonePreview');
+    if (iphonePreview) {
+      iphonePreview.innerHTML = `<img src="${base}?format=svg&target=iphone&v=2" alt="QR para instalar TuPedidoJR en iPhone" style="width:100%;height:100%;object-fit:contain">`;
+    }
     const printLink = el('qrPrintLink');
     if (printLink) printLink.href = `/web/restaurants/${RID}/qr`;
     const pngLink = el('qrPngLink');
@@ -456,6 +470,10 @@
     if (apkPngLink) apkPngLink.href = `${base}?format=png&download=1&target=apk&v=2`;
     const apkSvgLink = el('qrApkSvgLink');
     if (apkSvgLink) apkSvgLink.href = `${base}?format=svg&download=1&target=apk&v=2`;
+    const iphonePngLink = el('qrIphonePngLink');
+    if (iphonePngLink) iphonePngLink.href = `${base}?format=png&download=1&target=iphone&v=2`;
+    const iphoneSvgLink = el('qrIphoneSvgLink');
+    if (iphoneSvgLink) iphoneSvgLink.href = `${base}?format=svg&download=1&target=iphone&v=2`;
     const urlBox = el('qrUrl');
     if (urlBox) {
       urlBox.innerHTML = `Enlace público: <a href="${publicUrl}" target="_blank" rel="noopener">${esc(publicUrl)}</a>`;

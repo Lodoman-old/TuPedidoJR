@@ -61,6 +61,7 @@ async def _send_affiliation_qr_email(
     base = settings.APP_URL.rstrip("/")
     public_url = restaurant_public_url(restaurant)
     apk_url = f"{base}/web/app/apk"
+    iphone_url = f"{base}/web/app#iphone"
     print_url = f"{base}/web/restaurants/{restaurant.id}/qr?print=1"
     panel_url = f"{base}/web/restaurants/{restaurant.id}/profile"
     logo_url = f"{base}/static/logo.png"
@@ -73,8 +74,8 @@ async def _send_affiliation_qr_email(
         f"Hola {owner.name or 'equipo'},\n\n"
         f"Tu pago de afiliación de {restaurant.name} quedó registrado. "
         f"Tu negocio está activo hasta el {expires}.\n\n"
-        f"Adjuntamos tu QR listo para imprimir y el QR para descargar la app. "
-        f"También puedes abrirlo en:\n"
+        f"Adjuntamos tu QR listo para imprimir, el QR para descargar la app en Android "
+        f"y el QR con las instrucciones para iPhone. También puedes abrirlo en:\n"
         f"{print_url}\n\n"
         f"Tu página pública es:\n{public_url}\n\n"
         "Imprímelo y colócalo en tu mostrador, mesas o volantes. "
@@ -134,6 +135,11 @@ async def _send_affiliation_qr_email(
             (
                 f"qr-apk-{restaurant.slug or restaurant.id}.png",
                 build_qr_png(apk_url, scale=12),
+                "image/png",
+            ),
+            (
+                f"qr-iphone-{restaurant.slug or restaurant.id}.png",
+                build_qr_png(iphone_url, scale=12),
                 "image/png",
             ),
         ],

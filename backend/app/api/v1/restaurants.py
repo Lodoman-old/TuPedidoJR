@@ -672,12 +672,14 @@ async def get_restaurant_qr(
     restaurant = result.scalar_one_or_none()
     if not restaurant:
         raise HTTPException(status_code=404, detail="Negocio no encontrado")
-    if target not in ("menu", "apk"):
+    if target not in ("menu", "apk", "iphone"):
         raise HTTPException(status_code=400, detail="Tipo de QR no válido")
 
     slug = restaurant.slug or str(restaurant.id)
     if target == "apk":
         public_url = f"{settings.APP_URL.rstrip('/')}/web/app/apk"
+    elif target == "iphone":
+        public_url = f"{settings.APP_URL.rstrip('/')}/web/app#iphone"
     else:
         public_url = f"{settings.APP_URL.rstrip('/')}/r/{slug}"
     kind = "png" if format.lower() == "png" else "svg"
@@ -695,7 +697,10 @@ async def get_restaurant_qr(
     )
     headers = {"Cache-Control": "public, max-age=3600"}
     if download:
-        prefix = "qr-apk-" if target == "apk" else "qr-"
+        prefix = {
+            "apk": "qr-apk-",
+            "iphone": "qr-iphone-",
+        }.get(target, "qr-")
         filename = f"{prefix}{slug}.{kind}"
         headers["Content-Disposition"] = f'attachment; filename="{filename}"'
     return Response(

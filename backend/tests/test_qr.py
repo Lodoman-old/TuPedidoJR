@@ -132,3 +132,19 @@ async def test_qr_apk_target_and_download(client: AsyncClient, business):
     assert page.status_code == 200
     assert "Descarga la app" in page.text
     assert "target=apk" in page.text
+
+@pytest.mark.asyncio
+async def test_qr_iphone_target_and_download(client: AsyncClient, business):
+    resp = await client.get(
+        f"/api/v1/restaurants/{business.id}/qr?format=png&download=1&target=iphone"
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    assert "qr-iphone-" in resp.headers["content-disposition"]
+    assert resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+    page = await client.get(f"/web/restaurants/{business.id}/qr")
+    assert page.status_code == 200
+    assert "Instalar en iPhone" in page.text
+    assert "target=iphone" in page.text
+    assert "Imprime al 100%" not in page.text

@@ -29,24 +29,28 @@
     .qr { width:75mm; height:75mm; margin:0 auto 4mm; }
     .qr svg { width:100%; height:100%; display:block; }
     .scan { font-size:20px; font-weight:700; margin:0 0 1mm; }
-    .url { font-size:12px; color:var(--muted); word-break:break-all; margin:0 0 1mm; }
-    .print-hint { font-size:11px; color:var(--muted); margin:0 0 4mm; }
-    .app-box {
-      display:flex; align-items:center; justify-content:center; gap:5mm;
-      max-width:120mm; margin:0 auto 5mm; padding:3.5mm 5mm;
-      background:#f7f9fc; border:1px solid var(--line); border-radius:14px;
+    .url { font-size:12px; color:var(--muted); word-break:break-all; margin:0 0 4mm; }
+    .app-grid {
+      display:grid; grid-template-columns:1fr 1fr; gap:4mm;
+      max-width:132mm; margin:0 auto 5mm;
+    }
+    .app-card {
+      display:flex; flex-direction:column; align-items:center; gap:1.5mm;
+      padding:3mm 2.5mm; background:#f7f9fc;
+      border:1px solid var(--line); border-radius:14px;
     }
     .app-qr {
-      width:32mm; height:32mm; flex:0 0 32mm; padding:1.5mm;
+      width:30mm; height:30mm; padding:1mm;
       background:#fff; border:1px solid var(--line); border-radius:8px;
     }
     .app-qr img { width:100%; height:100%; display:block; object-fit:contain; }
-    .app-copy { text-align:left; }
-    .app-copy strong {
-      display:block; font-size:15px; color:var(--blue); margin-bottom:1mm;
+    .app-title {
+      font-size:12.5px; font-weight:700; color:var(--blue);
+      text-align:center; line-height:1.2;
     }
-    .app-copy span {
-      display:block; font-size:11.5px; color:var(--muted); line-height:1.4;
+    .app-sub {
+      font-size:10px; color:var(--muted);
+      text-align:center; line-height:1.25;
     }
     .footer { border-top:1px solid var(--line); padding-top:4mm; font-size:12px; color:var(--muted); line-height:1.5; }
     .brand { font-weight:700; color:var(--blue); }
@@ -71,6 +75,8 @@
     <a class="btn-light" href="/api/v1/restaurants/{{ restaurant.id }}/qr?format=svg&download=1&v=2">Descargar SVG tienda</a>
     <a class="btn-light" href="/api/v1/restaurants/{{ restaurant.id }}/qr?format=png&download=1&target=apk&v=2">Descargar PNG APK</a>
     <a class="btn-light" href="/api/v1/restaurants/{{ restaurant.id }}/qr?format=svg&download=1&target=apk&v=2">Descargar SVG APK</a>
+    <a class="btn-light" href="/api/v1/restaurants/{{ restaurant.id }}/qr?format=png&download=1&target=iphone&v=2">Descargar PNG iPhone</a>
+    <a class="btn-light" href="/api/v1/restaurants/{{ restaurant.id }}/qr?format=svg&download=1&target=iphone&v=2">Descargar SVG iPhone</a>
     <a class="btn-light" href="/web/restaurants/{{ restaurant.id }}/profile">Volver al panel</a>
   </div>
 
@@ -82,14 +88,20 @@
       <div class="qr"><img src="/api/v1/restaurants/{{ restaurant.id }}/qr?format=png&scale=24" alt="QR de {{ restaurant.name }}" style="width:100%;height:100%;object-fit:contain"></div>
       <p class="scan">Escanea y pide aquí</p>
       <p class="url">{{ public_url }}</p>
-      <p class="print-hint">Imprime al 100% para conservar el tamaño del QR.</p>
-      <div class="app-box">
-        <div class="app-qr">
-          <img src="/api/v1/restaurants/{{ restaurant.id }}/qr?format=png&scale=16&target=apk" alt="QR para descargar la app TuPedidoJR">
+      <div class="app-grid">
+        <div class="app-card">
+          <div class="app-qr">
+            <img src="/api/v1/restaurants/{{ restaurant.id }}/qr?format=png&scale=16&target=apk" alt="QR para descargar la app TuPedidoJR en Android">
+          </div>
+          <strong class="app-title">Descarga la app</strong>
+          <span class="app-sub">Android · descarga la APK</span>
         </div>
-        <div class="app-copy">
-          <strong>Descarga la app</strong>
-          <span>Escanea con tu Android para descargar la APK de <strong>TuPedidoJR</strong></span>
+        <div class="app-card">
+          <div class="app-qr">
+            <img src="/api/v1/restaurants/{{ restaurant.id }}/qr?format=png&scale=16&target=iphone" alt="QR para instalar TuPedidoJR en iPhone">
+          </div>
+          <strong class="app-title">Instalar en iPhone</strong>
+          <span class="app-sub">Instrucciones con Safari</span>
         </div>
       </div>
       <div class="footer">

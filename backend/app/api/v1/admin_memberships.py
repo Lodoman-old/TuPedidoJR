@@ -28,6 +28,7 @@ class PlanIn(BaseModel):
     max_per_day: int = Field(default=1, ge=0, le=10)
     max_delivery_fee: Decimal = Field(default=Decimal("25"), ge=0)
     discount_percent: Decimal = Field(default=Decimal("0"), ge=0, le=100)
+    max_discount_per_period: Decimal = Field(default=Decimal("0"), ge=0)
     min_order_amount: Decimal = Field(default=Decimal("0"), ge=0)
     max_distance_km: Decimal = Field(default=Decimal("6"), ge=0)
     is_active: bool = True
@@ -43,6 +44,7 @@ class PlanPatch(BaseModel):
     max_per_day: int | None = Field(default=None, ge=0, le=10)
     max_delivery_fee: Decimal | None = Field(default=None, ge=0)
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    max_discount_per_period: Decimal | None = Field(default=None, ge=0)
     min_order_amount: Decimal | None = Field(default=None, ge=0)
     max_distance_km: Decimal | None = Field(default=None, ge=0)
     is_active: bool | None = None
@@ -60,6 +62,7 @@ def _plan_out(plan: MembershipPlan) -> dict:
         "max_per_day": plan.max_per_day,
         "max_delivery_fee": str(plan.max_delivery_fee),
         "discount_percent": str(plan.discount_percent),
+        "max_discount_per_period": str(plan.max_discount_per_period or 0),
         "min_order_amount": str(plan.min_order_amount),
         "max_distance_km": str(plan.max_distance_km),
         "is_active": plan.is_active,
@@ -93,6 +96,13 @@ async def create_plan(
     )
     if exists:
         raise HTTPException(status_code=409, detail="Ya existe un plan con ese nombre")
+    if Decimal(str(body.discount_percent or 0)) > 0 and Decimal(
+        str(body.max_discount_per_period or 0)
+    ) <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Define el tope de descuento por periodo del plan",
+        )
     plan = MembershipPlan(**body.model_dump())
     db.add(plan)
     await db.commit()
@@ -110,7 +120,17 @@ async def update_plan(
     plan = await db.get(MembershipPlan, plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail="Plan no encontrado")
-    for key, value in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    new_percent = updates.get("discount_percent", plan.discount_percent)
+    new_cap = updates.get(
+        "max_discount_per_period", plan.max_discount_per_period
+    )
+    if Decimal(str(new_percent or 0)) > 0 and Decimal(str(new_cap or 0)) <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Define el tope de descuento por periodo del plan",
+        )
+    for key, value in updates.items():
         setattr(plan, key, value)
     await db.commit()
     await db.refresh(plan)

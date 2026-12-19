@@ -29,6 +29,7 @@ async def plan(db_session):
         max_per_day=1,
         max_delivery_fee=Decimal("25.00"),
         discount_percent=Decimal("0"),
+        max_discount_per_period=Decimal("0"),
         min_order_amount=Decimal("150.00"),
         max_distance_km=Decimal("6.00"),
         is_active=True,
@@ -100,6 +101,13 @@ async def _active_membership(db_session, user_id, plan):
 
 
 class TestMembershipPurchase:
+    async def test_plans_expose_discount_cap(self, client, plan):
+        resp = await client.get("/api/v1/memberships/plans")
+        assert resp.status_code == 200
+        plans = resp.json()["plans"]
+        assert plans
+        assert "max_discount_per_period" in plans[0]
+
     async def test_purchase_activates_when_apicep_confirms(
         self, client, db_session, customer, plan, monkeypatch,
     ):
@@ -223,6 +231,89 @@ class TestMembershipDelivery:
         await db_session.refresh(membership)
         assert restored == Decimal("25.00")
         assert membership.deliveries_used == 0
+
+    async def test_percent_discount_respects_period_cap(
+        self, db_session, customer, shop,
+    ):
+        user = await db_session.get(
+            User, uuid.UUID(decode_access_token(customer)["sub"])
+        )
+        restaurant, _item = shop
+        capped_plan = MembershipPlan(
+            id=uuid.uuid4(),
+            name="Plan Tope Test",
+            description="Plan con tope de descuento",
+            price=Decimal("149.00"),
+            period_days=30,
+            free_deliveries=6,
+            max_per_day=10,
+            max_delivery_fee=Decimal("25.00"),
+            discount_percent=Decimal("5"),
+            max_discount_per_period=Decimal("15.00"),
+            min_order_amount=Decimal("150.00"),
+            max_distance_km=Decimal("6.00"),
+            is_active=True,
+        )
+        db_session.add(capped_plan)
+        await db_session.commit()
+        await db_session.refresh(capped_plan)
+        membership = await _active_membership(db_session, user.id, capped_plan)
+
+        found, covered = await membership_service.preview_delivery(
+            db_session, user, Decimal("500.00"), Decimal("25.00"), 3.0,
+            platform_delivery=True,
+        )
+        assert found is not None
+        assert covered == Decimal("40.00")
+
+        order = Order(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            restaurant_id=restaurant.id,
+            status="pending",
+            subtotal=Decimal("500.00"),
+            delivery_fee=Decimal("25.00"),
+            total=Decimal("490.00"),
+            delivery_address="Calle 1",
+            delivery_location="SRID=4326;POINT(-99.13 19.43)",
+            payment_method="cash",
+            payment_status="pending",
+            placed_at=datetime.now(timezone.utc),
+            referral_credit_amount=Decimal("0.00"),
+            membership_discount=Decimal("0.00"),
+        )
+        db_session.add(order)
+        await db_session.flush()
+        applied = await membership_service.apply_delivery(
+            db_session, user, order, Decimal("500.00"), Decimal("25.00"), 3.0,
+            platform_delivery=True,
+        )
+        assert applied == Decimal("40.00")
+        assert order.membership_discount == Decimal("40.00")
+        await db_session.commit()
+
+        summary = await membership_service.membership_summary(db_session, user)
+        assert summary["max_discount_per_period"] == "15.00"
+        assert summary["discount_used"] == "15.00"
+        assert summary["discount_remaining"] == "0.00"
+
+        found, covered = await membership_service.preview_delivery(
+            db_session, user, Decimal("200.00"), Decimal("25.00"), 3.0,
+            platform_delivery=True,
+        )
+        assert found is not None
+        assert covered == Decimal("25.00")
+
+        restored = await membership_service.restore_delivery(db_session, order)
+        assert restored == Decimal("25.00")
+        await db_session.commit()
+
+        found, covered = await membership_service.preview_delivery(
+            db_session, user, Decimal("200.00"), Decimal("25.00"), 3.0,
+            platform_delivery=True,
+        )
+        assert found is not None
+        assert covered == Decimal("35.00")
 
     async def test_limits_min_order_and_distance(self, db_session, customer, plan):
         user = await db_session.get(User, uuid.UUID(decode_access_token(customer)["sub"]))

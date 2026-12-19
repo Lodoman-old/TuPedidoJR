@@ -31,6 +31,7 @@ def _plan_out(plan: MembershipPlan) -> dict:
         "max_per_day": int(plan.max_per_day or 1),
         "max_delivery_fee": str(plan.max_delivery_fee or 0),
         "discount_percent": str(plan.discount_percent or 0),
+        "max_discount_per_period": str(plan.max_discount_per_period or 0),
         "min_order_amount": str(plan.min_order_amount or 0),
         "max_distance_km": str(plan.max_distance_km or 0),
     }

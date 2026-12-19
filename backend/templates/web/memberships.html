@@ -38,6 +38,7 @@
           <span class="badge bg-success">${data.deliveries_remaining} de ${data.deliveries_total} envíos disponibles</span>
         </div>
         <div class="small text-muted mt-2">Envíos usados: ${data.deliveries_used}. ${data.can_use_today ? 'Puedes usar uno hoy.' : 'Hoy ya usaste un envío.'}</div>
+        ${Number(data.discount_percent) > 0 && Number(data.max_discount_per_period) > 0 ? `<div class="small text-success mt-1"><i class="bi bi-tag"></i> ${data.discount_percent}% de descuento en tus pedidos: te quedan ${MEMBERSHIP_MONEY(data.discount_remaining)} de ${MEMBERSHIP_MONEY(data.max_discount_per_period)} en tu periodo actual.</div>` : ''}
       </div>`;
     }
     return `<div class="card p-3 border-warning">
@@ -60,7 +61,7 @@
           <li>Pedido mínimo ${MEMBERSHIP_MONEY(plan.min_order_amount)}</li>
           <li>Cobertura hasta ${plan.max_distance_km} km</li>
           <li>Envío cubierto hasta ${MEMBERSHIP_MONEY(plan.max_delivery_fee)}</li>
-          ${Number(plan.discount_percent) > 0 ? `<li>${plan.discount_percent}% de descuento adicional</li>` : ''}
+          ${Number(plan.discount_percent) > 0 ? `<li>${plan.discount_percent}% de descuento adicional en todos tus pedidos${Number(plan.max_discount_per_period) > 0 ? ` (hasta ${MEMBERSHIP_MONEY(plan.max_discount_per_period)} al mes)` : ''}</li>` : ''}
         </ul>
         <button class="btn btn-primary mt-auto" onclick="openMembershipPurchase('${plan.id}', '${MEMBERSHIP_ESC(plan.name)}', '${plan.price}')">
           <i class="bi bi-gem"></i> Contratar

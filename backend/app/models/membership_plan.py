@@ -16,6 +16,7 @@ class MembershipPlan(TimestampMixin, Base):
     max_per_day = Column(Integer, default=1, nullable=False)
     max_delivery_fee = Column(DECIMAL(10, 2), default=25, nullable=False)
     discount_percent = Column(DECIMAL(5, 2), default=0, nullable=False)
+    max_discount_per_period = Column(DECIMAL(10, 2), default=0, nullable=False)
     min_order_amount = Column(DECIMAL(10, 2), default=0, nullable=False)
     max_distance_km = Column(DECIMAL(5, 2), default=6, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)

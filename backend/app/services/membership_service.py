@@ -50,6 +50,27 @@ async def active_membership(db: AsyncSession, user_id) -> UserMembership | None:
     )
 
 
+async def percent_discount_used(
+    db: AsyncSession, membership: UserMembership
+) -> Decimal:
+    """Descuento porcentual ya aplicado en el periodo vigente de la membresía."""
+    conditions = [MembershipDeliveryUse.membership_id == membership.id]
+    if membership.starts_at is not None:
+        conditions.append(Order.placed_at >= membership.starts_at)
+    value = await db.scalar(
+        select(
+            func.coalesce(
+                func.sum(Order.membership_discount - MembershipDeliveryUse.amount),
+                Decimal("0.00"),
+            )
+        )
+        .select_from(MembershipDeliveryUse)
+        .join(Order, Order.id == MembershipDeliveryUse.order_id)
+        .where(*conditions)
+    )
+    return max(_money(value or 0), Decimal("0.00"))
+
+
 async def preview_delivery(
     db: AsyncSession,
     user: User,
@@ -89,8 +110,12 @@ async def preview_delivery(
     if covered <= 0:
         return None, Decimal("0.00")
     percent = Decimal(str(plan.discount_percent or 0))
-    if percent > 0:
-        covered += round_half_down(_money(subtotal) * percent / Decimal("100"))
+    cap = _money(plan.max_discount_per_period)
+    if percent > 0 and cap > 0:
+        extra = round_half_down(_money(subtotal) * percent / Decimal("100"))
+        used = await percent_discount_used(db, membership)
+        remaining = max(cap - used, Decimal("0.00"))
+        covered += min(extra, remaining)
     return membership, covered
 
 
@@ -284,6 +309,9 @@ async def membership_summary(db: AsyncSession, user: User) -> dict:
             0,
         )
     used_today = 0
+    discount_used = Decimal("0.00")
+    discount_max = Decimal("0.00")
+    discount_remaining = Decimal("0.00")
     if active:
         used_today = int(
             await db.scalar(
@@ -294,6 +322,12 @@ async def membership_summary(db: AsyncSession, user: User) -> dict:
             )
             or 0
         )
+        discount_used = await percent_discount_used(db, active)
+        if plan:
+            discount_max = _money(plan.max_discount_per_period)
+            discount_remaining = max(
+                discount_max - discount_used, Decimal("0.00")
+            )
     max_per_day = int(plan.max_per_day or 1) if active and plan else 1
     return {
         "has_active": bool(active),
@@ -304,6 +338,10 @@ async def membership_summary(db: AsyncSession, user: User) -> dict:
         "deliveries_used": int(active.deliveries_used or 0) if active else 0,
         "deliveries_total": int(plan.free_deliveries or 0) if active and plan else 0,
         "deliveries_remaining": remaining,
+        "discount_percent": str(plan.discount_percent or 0) if active and plan else "0",
+        "max_discount_per_period": f"{discount_max:.2f}",
+        "discount_used": f"{discount_used:.2f}",
+        "discount_remaining": f"{discount_remaining:.2f}",
         "receipt_status": latest.receipt_status if latest else None,
         "can_use_today": bool(active) and used_today < max_per_day,
     }

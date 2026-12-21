@@ -13,6 +13,12 @@ class Order(TimestampMixin, Base):
 
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     restaurant_id = Column(UUID(as_uuid=True), ForeignKey("restaurants.id"), nullable=False)
+    parent_order_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("order_groups.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     appointment_id = Column(UUID(as_uuid=True), ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True, index=True)
     delivery_person_id = Column(UUID(as_uuid=True), ForeignKey("delivery_persons.id"), nullable=True)
     status = Column(String(20), default="pending", nullable=False)
@@ -126,3 +132,8 @@ class Order(TimestampMixin, Base):
         return (self.total or 0) + self.recharge_total
 
     items = relationship("OrderItem", backref="order", lazy="selectin")
+    parent_group = relationship(
+        "OrderGroup",
+        back_populates="orders",
+        foreign_keys=[parent_order_id],
+    )

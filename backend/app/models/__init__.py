@@ -7,6 +7,7 @@ from app.models.menu_category import MenuCategory
 from app.models.menu_item import MenuItem
 from app.models.menu_item_stock_movement import MenuItemStockMovement
 from app.models.order import Order
+from app.models.order_group import OrderGroup
 from app.models.order_item import OrderItem
 from app.models.analytics_event import AnalyticsEvent
 from app.models.order_chat_message import OrderChatMessage
@@ -70,6 +71,7 @@ __all__ = [
     "MenuItem",
     "MenuItemStockMovement",
     "Order",
+    "OrderGroup",
     "OrderItem",
     "AnalyticsEvent",
     "OrderChatMessage",

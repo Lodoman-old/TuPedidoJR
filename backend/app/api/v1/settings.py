@@ -97,6 +97,21 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Costo de envío para distancias dentro del radio incluido.",
         "type": "money", "default": "25.0",
     },
+    "MULTI_BUSINESS_ORDERS_ENABLED": {
+        "group": "Multinegocio", "label": "Habilitar pedidos multinegocio",
+        "description": "Activa pedidos con varios negocios en una sola entrega agrupada.",
+        "type": "bool", "default": "false",
+    },
+    "MULTI_BUSINESS_MAX_BUSINESSES": {
+        "group": "Multinegocio", "label": "Máximo de negocios por pedido",
+        "description": "Cantidad máxima de negocios distintos permitidos en un pedido multinegocio.",
+        "type": "int", "default": "3",
+    },
+    "MULTI_BUSINESS_EXTRA_FEE": {
+        "group": "Multinegocio", "label": "Cargo por negocio adicional",
+        "description": "Monto extra de envío por cada negocio adicional visitado (además del envío base).",
+        "type": "money", "default": "10.0",
+    },
     "DELIVERY_FREE_RADIUS_KM": {
         "group": "Envíos", "label": "Radio incluido (km)",
         "description": "Kilómetros cubiertos por la tarifa base.",

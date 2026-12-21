@@ -112,9 +112,10 @@ del punto 1.
     adicional.
 - **Costo por servicio:** $5 una sola vez por pedido padre, no por negocio.
 - **Comisión del negocio:** $5 por cada negocio/subpedido, como hoy.
-- **Un solo pago** por el total del pedido padre. Inicialmente transferencia o
-  Mercado Pago; efectivo se podrá evaluar después (con un solo repartidor se
-  podría cobrar todo junto en la entrega).
+- **Un solo pago** por el total del pedido padre. Métodos permitidos:
+  **transferencia SPEI o efectivo al recibir** (con un solo repartidor se cobra
+  todo junto en la entrega). No se usará Mercado Pago para pedidos
+  multinegocio.
 - **Propina:** una propina general del pedido padre para el repartidor del
   grupo.
 - **Membresía:**
@@ -175,10 +176,11 @@ tres negocios ($15) + costo por servicio ($5).
      y una sola entrega.
    - Se marca la recolección por negocio y la entrega final del grupo.
 4. **Pago**
-   - Pago único en el pedido padre (transferencia SPEI con CEP/Banxico o
-     Mercado Pago).
-   - Al aprobarse el pago, todos los subpedidos pasan a pagados y se envían a
-     sus negocios.
+   - Pago único en el pedido padre: transferencia SPEI con CEP/Banxico o
+     efectivo al recibir.
+   - Al aprobarse la transferencia, todos los subpedidos pasan a pagados y se
+     envían a sus negocios. En efectivo, el repartidor cobra el total del padre
+     en la entrega.
 5. **Endpoints nuevos**
    - `POST /api/v1/multi-orders/preview`
    - `POST /api/v1/multi-orders`
@@ -202,10 +204,12 @@ tres negocios ($15) + costo por servicio ($5).
 
 ### Fases
 
-- **Fase 0:** migración de `order_groups` y `parent_order_id`, flag apagado, sin
-  cambios al flujo actual.
-- **Fase 1:** backend de preview/creación, pagos prepago, inventario, comisiones y
-  reparto con subpedidos.
+- **Fase 0 (completada):** migración 112 con `order_groups` y
+  `orders.parent_order_id`, modelos `OrderGroup`/`Order`, flags
+  `MULTI_BUSINESS_*` en ajustes y pruebas de regresión. Sin cambios al flujo
+  actual.
+- **Fase 1:** backend de preview/creación, pagos por transferencia o efectivo,
+  inventario, comisiones y reparto con subpedidos.
 - **Fase 2:** carrito multinegocio, checkout y pantalla de pedido padre.
 - **Fase 3:** panel de repartidor con recolecciones agrupadas y ajustes de
   cancelación.
@@ -224,7 +228,7 @@ tres negocios ($15) + costo por servicio ($5).
 3. Cada participante entra sin cuenta, agrega productos y ve el resumen; no puede
    cambiar productos de otros.
 4. El organizador revisa el total y elige el pago: efectivo al recibir o
-   transferencia (Mercado Pago si se habilita). Él paga todo el pedido.
+   transferencia. Él paga todo el pedido.
 5. Los productos se agrupan por `menu_item_id`/opciones para descontar
    inventario correctamente.
 6. Se reutilizan validaciones de cobertura, dirección, horario y pago actuales.
@@ -240,8 +244,8 @@ tres negocios ($15) + costo por servicio ($5).
 
 ### Fase 3 — Pago dividido (opcional)
 
-1. Cada participante paga su parte con transferencia o Mercado Pago; no se
-   recomienda efectivo dividido porque el repartidor cobra una sola vez.
+1. Cada participante paga su parte con transferencia; no se recomienda efectivo
+   dividido porque el repartidor cobra una sola vez.
 2. El pedido solo se confirma cuando todas las partes requeridas están pagadas.
 3. Requiere conciliación por participante y política de cancelación/reembolso
    propia.

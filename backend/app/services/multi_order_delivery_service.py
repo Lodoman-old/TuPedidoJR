@@ -128,6 +128,10 @@ def _serialize_group(
         "total": str(group.total or 0),
         "delivery_total": str(group.delivery_total or 0),
         "tip_amount": str(group.tip_amount or 0),
+        "surcharge_label": group.surcharge_label,
+        "surcharge_total": str(group.surcharge_total or 0),
+        "surcharge_courier": str(group.surcharge_courier or 0),
+        "surcharge_platform": str(group.surcharge_platform or 0),
         "delivery_earnings_total": str(
             sum((Decimal(o.delivery_earnings or 0) for o in active), Decimal("0"))
         ),

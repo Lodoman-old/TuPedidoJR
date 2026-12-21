@@ -434,13 +434,30 @@ async def estimate_price(
     )
     if not pickup:
         await ensure_coverage(db, lat, lng)
-    subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, _guest_service_fee = await calculate_order_totals(
+    (
+        subtotal,
+        delivery_fee,
+        discount,
+        total,
+        coupon,
+        platform_commission,
+        flat_usage_fee,
+        delivery_earnings,
+        distance_km,
+        coupon_error,
+        _guest_service_fee,
+        surcharge,
+        surcharge_total,
+        surcharge_courier,
+        surcharge_platform,
+    ) = await calculate_order_totals(
         db, restaurant, items_data, body.coupon_code,
         delivery_lat=lat, delivery_lng=lng,
         tip_amount=Decimal("0") if pickup else round_half_down(body.tip_amount),
         pickup=pickup,
         is_guest=bool(current_user.is_guest),
         user_id=current_user.id,
+        apply_surcharge=body.scheduled_for is None,
     )
     if coupon_error:
         raise HTTPException(status_code=400, detail=coupon_error)
@@ -546,6 +563,10 @@ async def estimate_price(
         "referral_credit": f"{referral_credit:.2f}",
         "membership_discount": f"{membership_discount:.2f}",
         "total": f"{total:.2f}",
+        "surcharge_label": surcharge.label if surcharge else None,
+        "surcharge_total": f"{surcharge_total:.2f}",
+        "surcharge_courier": f"{surcharge_courier:.2f}",
+        "surcharge_platform": f"{surcharge_platform:.2f}",
         "recharge_company": body.recharge_company,
         "recharge_phone": body.recharge_phone,
         "recharge_product_code": body.recharge_product_code,
@@ -777,13 +798,30 @@ async def create_order(
             ),
         )
 
-    subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, guest_service_fee = await calculate_order_totals(
+    (
+        subtotal,
+        delivery_fee,
+        discount,
+        total,
+        coupon,
+        platform_commission,
+        flat_usage_fee,
+        delivery_earnings,
+        distance_km,
+        coupon_error,
+        guest_service_fee,
+        surcharge,
+        surcharge_total,
+        surcharge_courier,
+        surcharge_platform,
+    ) = await calculate_order_totals(
         db, restaurant, items_data, body.coupon_code,
         delivery_lat=fee_lat, delivery_lng=fee_lng,
         tip_amount=tip_amount,
         pickup=pickup,
         is_guest=bool(current_user.is_guest),
         user_id=current_user.id,
+        apply_surcharge=body.scheduled_for is None,
     )
     if coupon_error:
         raise HTTPException(status_code=400, detail=coupon_error)
@@ -969,6 +1007,11 @@ async def create_order(
         recharge_amount=recharge_amount,
         recharge_fee=recharge_fee,
         recharge_status="pending" if recharge_amount > 0 else None,
+        surcharge_id=surcharge.id if surcharge else None,
+        surcharge_label=surcharge.label if surcharge else None,
+        surcharge_total=surcharge_total,
+        surcharge_courier=surcharge_courier,
+        surcharge_platform=surcharge_platform,
     )
     db.add(order)
     await db.flush()

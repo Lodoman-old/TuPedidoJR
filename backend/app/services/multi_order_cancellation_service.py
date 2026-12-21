@@ -85,8 +85,13 @@ async def _rebalance_active(
         tip_part = max(round_half_down(tip_part), Decimal("0.00"))
         allocated_tip += tip_part
         order.tip_amount = tip_part
+        surcharge_courier_part = (
+            Decimal(group.surcharge_courier or 0)
+            if index == 0
+            else Decimal("0.00")
+        )
         order.delivery_earnings = round_half_down(
-            Decimal(order.delivery_fee or 0) + tip_part
+            Decimal(order.delivery_fee or 0) + tip_part + surcharge_courier_part
         )
         order.flat_usage_fee = Decimal("0.00")
         order.guest_service_fee = Decimal("0.00")
@@ -95,6 +100,11 @@ async def _rebalance_active(
         order.referral_credit_amount = Decimal("0.00")
         order.membership_id = None
         order.membership_discount = Decimal("0.00")
+        order.surcharge_id = None
+        order.surcharge_label = None
+        order.surcharge_total = Decimal("0.00")
+        order.surcharge_courier = Decimal("0.00")
+        order.surcharge_platform = Decimal("0.00")
 
     primary = active[0]
     primary.flat_usage_fee = Decimal(group.service_fee or 0)
@@ -104,6 +114,11 @@ async def _rebalance_active(
     primary.referral_credit_amount = Decimal(group.referral_credit_amount or 0)
     primary.membership_id = group.membership_id
     primary.membership_discount = Decimal(group.membership_discount or 0)
+    primary.surcharge_id = group.surcharge_id
+    primary.surcharge_label = group.surcharge_label
+    primary.surcharge_total = Decimal(group.surcharge_total or 0)
+    primary.surcharge_courier = Decimal(group.surcharge_courier or 0)
+    primary.surcharge_platform = Decimal(group.surcharge_platform or 0)
 
     if group.membership_id and old_primary_ids:
         await db.execute(
@@ -132,6 +147,7 @@ async def _rebalance_active(
             base_total += (
                 Decimal(group.service_fee or 0)
                 + Decimal(group.guest_service_fee or 0)
+                + Decimal(group.surcharge_total or 0)
                 - Decimal(group.loyalty_discount or 0)
                 - Decimal(group.referral_credit_amount or 0)
                 - Decimal(group.membership_discount or 0)
@@ -282,6 +298,11 @@ async def cancel_suborder(
     order.referral_credit_amount = Decimal("0.00")
     order.membership_id = None
     order.membership_discount = Decimal("0.00")
+    order.surcharge_id = None
+    order.surcharge_label = None
+    order.surcharge_total = Decimal("0.00")
+    order.surcharge_courier = Decimal("0.00")
+    order.surcharge_platform = Decimal("0.00")
 
     new_total = Decimal(group.total or 0)
     diff = max(old_total - new_total, Decimal("0.00"))

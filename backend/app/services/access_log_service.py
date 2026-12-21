@@ -62,6 +62,7 @@ SCREEN_LABELS: dict[str, str] = {
     "/web/admin/delivery-cuts": "Admin · Cortes de reparto",
     "/web/admin/delivery-metrics": "Admin · Métricas de reparto",
     "/web/admin/settings": "Admin · Configuración",
+    "/web/admin/surcharge": "Admin · Recargos por clima",
     "/web/admin/push": "Admin · Notificaciones",
     "/web/admin/audit": "Admin · Auditoría",
     "/web/admin/security": "Admin · Seguridad",

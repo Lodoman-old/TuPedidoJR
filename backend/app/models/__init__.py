@@ -59,6 +59,7 @@ from app.models.user_membership import UserMembership, MembershipDeliveryUse
 from app.models.recarga_order import RecargaOrder
 from app.models.daily_visit import DailyVisit
 from app.models.courier_sos import CourierSOS
+from app.models.delivery_surcharge import DeliverySurcharge
 
 __all__ = [
     "User",
@@ -127,4 +128,5 @@ __all__ = [
     "UserMembership",
     "MembershipDeliveryUse",
     "RecargaOrder",
+    "DeliverySurcharge",
 ]

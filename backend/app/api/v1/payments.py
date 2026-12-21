@@ -105,6 +105,12 @@ async def _payment_flags(db: AsyncSession) -> dict:
         )
     except (InvalidOperation, TypeError, ValueError):
         multi_extra_fee = Decimal("10.00")
+    from app.services.delivery_surcharge_service import (
+        active_pricing_info,
+        get_active_surcharge,
+    )
+
+    active_surcharge = await get_active_surcharge(db)
     return {
         "cash_enabled": True,
         "recharges_enabled": recharges_enabled,
@@ -114,6 +120,7 @@ async def _payment_flags(db: AsyncSession) -> dict:
         "multi_business_enabled": multi_business_enabled,
         "multi_business_max_businesses": multi_max_businesses,
         "multi_business_extra_fee": f"{multi_extra_fee:.2f}",
+        "delivery_surcharge": active_pricing_info(active_surcharge),
         "cep_enabled": cep_enabled,
         "receipt_validation_provider": receipt_provider,
         "banxico_open": banxico_is_open,

@@ -342,6 +342,7 @@
               <li><hr class="dropdown-divider"></li>
               <li><h6 class="dropdown-header">Configuración</h6></li>
               <li><a class="dropdown-item" href="/web/admin/settings"><i class="bi bi-sliders"></i> Comisiones y ajustes</a></li>
+              <li><a class="dropdown-item" href="/web/admin/surcharge"><i class="bi bi-cloud-rain"></i> Recargos por clima</a></li>
               <li><a class="dropdown-item" href="/web/admin/push"><i class="bi bi-bell"></i> Notificaciones push</a></li>
               <li><a class="dropdown-item" href="/web/admin/audit"><i class="bi bi-journal-text"></i> Auditoría</a></li>
               <li><a class="dropdown-item" href="/web/admin/security"><i class="bi bi-shield-check"></i> Seguridad y bloqueos</a></li>
@@ -571,6 +572,11 @@ function money2(value) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+function surchargeLabelText(label) {
+  const text = String(label || 'Recargo').trim();
+  if (/^recargo/i.test(text)) return text;
+  return `Recargo por ${text.toLowerCase()}`;
 }
 const PAYMENT_METHOD_LABELS = {
   cash: 'Efectivo',

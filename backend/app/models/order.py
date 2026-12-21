@@ -123,6 +123,17 @@ class Order(TimestampMixin, Base):
     recharge_fee = Column(DECIMAL(10, 2), default=0, nullable=False)
     recharge_status = Column(String(20), nullable=True)
 
+    surcharge_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("delivery_surcharges.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    surcharge_label = Column(String(80), nullable=True)
+    surcharge_total = Column(DECIMAL(10, 2), default=0, nullable=False)
+    surcharge_courier = Column(DECIMAL(10, 2), default=0, nullable=False)
+    surcharge_platform = Column(DECIMAL(10, 2), default=0, nullable=False)
+
     @property
     def recharge_total(self):
         return (self.recharge_amount or 0) + (self.recharge_fee or 0)

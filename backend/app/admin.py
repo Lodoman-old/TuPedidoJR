@@ -300,6 +300,10 @@ class OrderAdmin(ModelView, model=Order):
         Order.platform_commission: "Comisión plataforma",
         Order.flat_usage_fee: "Cargo por uso",
         Order.delivery_earnings: "Ganancia repartidor",
+        Order.surcharge_label: "Recargo",
+        Order.surcharge_total: "Recargo cliente",
+        Order.surcharge_courier: "Recargo repartidor",
+        Order.surcharge_platform: "Recargo plataforma",
         Order.delivery_distance_km: "Distancia (km)",
         Order.placed_at: "Fecha del pedido",
         Order.confirmed_at: "Confirmado",
@@ -320,6 +324,8 @@ class OrderAdmin(ModelView, model=Order):
         Order.cancelled_at, Order.cancelled_by,
         Order.delivery_location, Order.preference_id, Order.payment_id,
         Order.platform_commission, Order.flat_usage_fee, Order.delivery_earnings,
+        Order.surcharge_id, Order.surcharge_label, Order.surcharge_total,
+        Order.surcharge_courier, Order.surcharge_platform,
         Order.delivery_distance_km,
     ]
     column_formatters = {

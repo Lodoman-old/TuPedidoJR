@@ -106,6 +106,9 @@
     const delivery = parseFloat(o.delivery_fee || 0);
     const tip = parseFloat(o.tip_amount || 0);
     const courierEarn = parseFloat(o.delivery_earnings || 0);
+    const surchargeTotal = parseFloat(o.surcharge_total || 0);
+    const surchargeCourier = parseFloat(o.surcharge_courier || 0);
+    const surchargePlatform = parseFloat(o.surcharge_platform || 0);
     const owes = parseFloat(o.restaurant_owes_platform || 0);
     const recharge = parseFloat(o.recharge_total || 0);
     const isCash = o.payment_method === 'cash';
@@ -113,7 +116,7 @@
     const isPlatform = o.delivery_mode === 'platform' && o.fulfillment_type !== 'pickup' && !adminDelivery;
     const isOwn = o.delivery_mode === 'own';
     const businessNet = subtotal - commission - discount + (isOwn ? delivery + tip : 0);
-    const platformFee = commission + flat;
+    const platformFee = commission + flat + surchargePlatform;
     const courierDebt = isCash && isPlatform ? Math.max(paid - courierEarn, 0) : 0;
     const businessCash = isCash && !isPlatform && !adminDelivery ? Math.max(paid - recharge, 0) : 0;
     const businessDebt = isCash && !isPlatform && !adminDelivery ? owes : 0;
@@ -130,6 +133,7 @@
           <div class="modal-body">
             <div class="alert alert-light border small">
               <strong>Cliente pagó:</strong> ${money(paid)}
+              ${surchargeTotal > 0 ? `<br><span class="text-muted">Incluye ${esc(surchargeLabelText(o.surcharge_label))}: ${money(surchargeTotal)}</span>` : ''}
               ${recharge > 0 ? `<br><span class="text-muted">Incluye recarga de tiempo aire: ${money(recharge)}</span>` : ''}
               <br><span class="text-muted">${isCash ? 'Pago en efectivo' : 'Pago en línea/transferencia'} · ${deliveryLabel(o)}</span>
             </div>
@@ -150,6 +154,7 @@
                   <div class="small text-muted">Repartidor</div>
                   ${adminDelivery ? `<div class="small mt-1 text-muted">Sin repartidor asignado. La entrega la hizo administración, por eso no hay ganancia de reparto.</div>` : `
                   <div class="small">Ganancia por entrega: <strong>${money(courierEarn)}</strong></div>
+                  ${surchargeCourier > 0 ? `<div class="small">Incluye recargo para ti: <strong>${money(surchargeCourier)}</strong></div>` : ''}
                   ${isCash && isPlatform ? `<div class="small mt-1 text-muted">Cobró al cliente: ${money(paid)}<br>Debe entregar a plataforma: <strong class="text-danger">${money(courierDebt)}</strong></div>` : `<div class="small mt-1 text-muted">La plataforma le paga su ganancia.</div>`}`}
                 </div>
               </div>
@@ -157,6 +162,7 @@
                 <div class="border rounded p-2 h-100">
                   <div class="small text-muted">Plataforma</div>
                   <div class="small">Comisión + cuota cliente: <strong>${money(platformFee)}</strong></div>
+                  ${surchargePlatform > 0 ? `<div class="small">Incluye parte de recargo: <strong>${money(surchargePlatform)}</strong></div>` : ''}
                   ${adminDelivery ? `<div class="small mt-1 text-muted">Entrega administrativa: cobró ${money(paid)}, paga al negocio ${money(businessNet)} y se queda <strong>${money(adminKeeps)}</strong> (incluye envío y cuotas).</div>` : ''}
                   ${!adminDelivery && isCash && !isPlatform ? `<div class="small mt-1 text-muted">Recibe del negocio: <strong>${money(businessDebt)}</strong></div>` : ''}
                   ${!adminDelivery && isCash && isPlatform ? `<div class="small mt-1 text-muted">Recibe del repartidor: <strong>${money(courierDebt)}</strong></div>` : ''}
@@ -257,7 +263,8 @@
           <li><strong>Cobrado al cliente:</strong> producto + envío + cuota de servicio. No todo es del negocio.</li>
           <li><strong>Comisión negocio:</strong> lo que retiene la plataforma del negocio.</li>
           <li><strong>Cuota cliente:</strong> cargo de servicio que paga el cliente.</li>
-          <li><strong>Ganancia repartidor:</strong> el envío; no es ingreso del negocio.</li>
+          <li><strong>Ganancia repartidor:</strong> el envío, propina y su parte del recargo; no es ingreso del negocio.</li>
+          <li><strong>Recargos:</strong> monto temporal por lluvia/frío/operativo. 70% repartidor y 30% plataforma.</li>
           <li><strong>Alcance:</strong> este reporte suma pedidos de productos. Los envíos de negocio y el alojamiento se revisan en sus paneles de liquidación.</li>
         </ul>
       </div>
@@ -272,9 +279,12 @@
         ${summaryCard('Cobrado al cliente (total)', money(t.total_collected || 0), 'border-success')}
         ${summaryCard('Comisión que paga el negocio', money(t.commissions), 'border-primary')}
         ${summaryCard('Cuota que paga el cliente', money(t.flat_fees))}
-        ${summaryCard('Ingreso plataforma (comisiones)', money(t.platform_revenue), 'border-success')}
+        ${summaryCard('Ingreso plataforma (comisiones, cuota y recargos)', money(t.platform_revenue), 'border-success')}
         ${summaryCard('Envíos cobrados al cliente', money(t.delivery_fees))}
-        ${summaryCard('Ganancia del repartidor (envío)', money(t.delivery_earnings))}
+        ${summaryCard('Ganancia del repartidor (envío, propina y recargo)', money(t.delivery_earnings))}
+        ${summaryCard('Recargos cobrados al cliente', money(t.surcharges_total || 0))}
+        ${summaryCard('Parte repartidor de recargos', money(t.surcharges_courier || 0))}
+        ${summaryCard('Parte plataforma de recargos', money(t.surcharges_platform || 0), 'border-success')}
         ${summaryCard('Efectivo recibido por repartidor', money(t.cash_collected))}
         ${summaryCard('Propinas', money(t.tips))}
         ${summaryCard('Reembolsos', money(t.refunds), 'border-danger')}

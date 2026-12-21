@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="m-0"><i class="bi bi-cloud-rain"></i> Recargos por clima y operación</h4>
+    <div class="small text-muted mt-1">Recargo temporal manual para lluvia, frío extremo o incidencias operativas.</div>
+  </div>
+  <button class="btn btn-outline-secondary btn-sm" onclick="loadSurcharges()">
+    <i class="bi bi-arrow-clockwise"></i> Actualizar
+  </button>
+</div>
+
+<div id="surchargeError" class="alert alert-danger d-none"></div>
+<div id="surchargeDenied" class="alert alert-warning d-none">
+  Solo el superusuario puede administrar los recargos de reparto.
+</div>
+<div id="surchargeLoading" class="text-center py-4"><div class="spinner-border text-primary"></div></div>
+
+<div id="surchargeContent" class="d-none">
+  <div id="activeSurchargeBox" class="mb-3"></div>
+
+  <div class="row g-3">
+    <div class="col-12 col-lg-5">
+      <div class="card p-3 h-100">
+        <h6 class="mb-2">Activar recargo</h6>
+        <div class="small text-muted mb-3">
+          Monto fijo en pesos enteros, sin centavos. Se reparte 70% para el repartidor y 30% para TuPedidoJR,
+          redondeando siempre a pesos enteros (el .5 se queda abajo para el repartidor).
+        </div>
+        <label class="form-label small fw-semibold mb-1">Motivo rápido</label>
+        <div class="d-flex gap-2 flex-wrap mb-3" id="presetButtons"></div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold mb-1" for="surchargeReason">Motivo</label>
+          <select id="surchargeReason" class="form-select form-select-sm" onchange="applyReasonDefaults()">
+            <option value="rain">Lluvia</option>
+            <option value="cold">Frío extremo</option>
+            <option value="operational">Operativo</option>
+            <option value="other">Otro</option>
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold mb-1" for="surchargeLabel">Etiqueta visible al cliente</label>
+          <input id="surchargeLabel" class="form-control form-control-sm" maxlength="80" placeholder="Ej. Lluvia">
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small fw-semibold mb-1" for="surchargeAmount">Monto al cliente</label>
+            <div class="input-group input-group-sm">
+              <span class="input-group-text">$</span>
+              <input id="surchargeAmount" type="number" min="1" max="500" step="1" class="form-control" value="15" oninput="updateSplitPreview()">
+            </div>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold mb-1" for="surchargeDuration">Duración</label>
+            <div class="input-group input-group-sm">
+              <input id="surchargeDuration" type="number" min="5" max="1440" step="5" class="form-control" value="120">
+              <span class="input-group-text">min</span>
+            </div>
+          </div>
+        </div>
+        <div class="alert alert-light border small py-2 mb-2" id="splitPreview"></div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold mb-1" for="surchargeNotes">Notas internas (opcional)</label>
+          <textarea id="surchargeNotes" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="Ej. Pronóstico de lluvia fuerte por la tarde"></textarea>
+        </div>
+        <button class="btn btn-primary w-100" id="activateSurchargeBtn" onclick="activateSurcharge()">
+          <i class="bi bi-lightning-charge"></i> Activar recargo
+        </button>
+        <div class="form-text mt-2">
+          Al activar uno nuevo se desactiva el recargo vigente anterior. Se apaga solo al terminar la duración.
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-lg-7">
+      <div class="card p-3 h-100">
+        <h6 class="mb-2">Reglas del recargo</h6>
+        <ul class="small mb-3">
+          <li>Se cobra una sola vez por pedido, aunque sea multinegocio con 2 o 3 negocios.</li>
+          <li>Solo aplica a pedidos nuevos con reparto de TuPedidoJR.</li>
+          <li>No aplica a pick-up, entrega propia del negocio, pedidos programados ni pedidos ya creados.</li>
+          <li>La membresía no cubre este recargo.</li>
+          <li>Si el pedido se cancela antes de entregar, se reembolsa completo junto con el pedido.</li>
+          <li>En efectivo, el repartidor cobra el total y entrega a la plataforma su parte del recargo.</li>
+        </ul>
+        <h6 class="mb-2">Historial reciente</h6>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Fecha</th><th>Motivo</th><th class="text-end">Cliente</th>
+                <th class="text-end">Repartidor</th><th class="text-end">Plataforma</th>
+                <th>Termina</th><th>Estado</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="surchargeHistoryBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  let surchargeData = { active: null, history: [], presets: [] };
+  let surchargePresetsLoaded = false;
+
+  function surchargeEsc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  function surchargeMoney(v) {
+    return '$' + Number(v || 0).toFixed(0);
+  }
+
+  function splitSurcharge(amount) {
+    const total = Math.max(0, Math.round(Number(amount) || 0));
+    // 70% con redondeo .5 hacia abajo usando enteros: floor((total*70 + 49)/100)
+    const courier = Math.floor((total * 70 + 49) / 100);
+    return { total, courier, platform: total - courier };
+  }
+
+  function updateSplitPreview() {
+    const amount = Number(document.getElementById('surchargeAmount')?.value || 0);
+    const box = document.getElementById('splitPreview');
+    if (!box) return;
+    const split = splitSurcharge(amount);
+    const whole = Number.isInteger(amount) && amount >= 1 && amount <= 500;
+    box.innerHTML = whole
+      ? `Repartidor recibe: <strong>${surchargeMoney(split.courier)}</strong> · TuPedidoJR recibe: <strong>${surchargeMoney(split.platform)}</strong>`
+      : '<span class="text-danger">Escribe un monto entero entre $1 y $500.</span>';
+  }
+
+  function setSurchargeForm(reason, label, amount, duration) {
+    const reasonEl = document.getElementById('surchargeReason');
+    if (reasonEl) reasonEl.value = reason;
+    const labelEl = document.getElementById('surchargeLabel');
+    if (labelEl) labelEl.value = label || '';
+    const amountEl = document.getElementById('surchargeAmount');
+    if (amountEl) amountEl.value = amount ?? 10;
+    const durationEl = document.getElementById('surchargeDuration');
+    if (durationEl) durationEl.value = duration ?? 60;
+    updateSplitPreview();
+  }
+
+  function applyReasonDefaults() {
+    const reason = document.getElementById('surchargeReason')?.value || 'other';
+    const preset = (surchargeData.presets || []).find(p => p.reason === reason);
+    if (!preset) return;
+    const labelEl = document.getElementById('surchargeLabel');
+    if (labelEl) labelEl.value = preset.label;
+    const amountEl = document.getElementById('surchargeAmount');
+    if (amountEl) amountEl.value = preset.amount;
+    const durationEl = document.getElementById('surchargeDuration');
+    if (durationEl) durationEl.value = preset.duration_minutes;
+    updateSplitPreview();
+  }
+
+  function renderPresetButtons() {
+    const wrap = document.getElementById('presetButtons');
+    if (!wrap) return;
+    const presets = surchargeData.presets || [];
+    wrap.innerHTML = presets.map(p => {
+      const split = splitSurcharge(p.amount);
+      return `<button type="button" class="btn btn-sm btn-outline-primary" onclick="setSurchargeForm('${surchargeEsc(p.reason)}', '${surchargeEsc(p.label)}', ${Number(p.amount)}, ${Number(p.duration_minutes)})">
+        ${surchargeEsc(p.label)} +$${Number(p.amount)} <span class="small text-muted">(rep. $${split.courier})</span>
+      </button>`;
+    }).join('');
+  }
+
+  function remainingText(endsAt) {
+    if (!endsAt) return 'Sin límite';
+    const ms = new Date(endsAt).getTime() - Date.now();
+    if (ms <= 0) return 'Terminó';
+    const totalMin = Math.ceil(ms / 60000);
+    const hours = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    return hours > 0 ? `${hours} h ${mins} min restantes` : `${mins} min restantes`;
+  }
+
+  function renderActiveSurcharge() {
+    const box = document.getElementById('activeSurchargeBox');
+    if (!box) return;
+    const active = surchargeData.active;
+    if (!active) {
+      box.innerHTML = `<div class="alert alert-secondary mb-0">
+        <i class="bi bi-info-circle"></i> No hay ningún recargo activo. Los clientes pagan solo su envío normal.
+      </div>`;
+      return;
+    }
+    box.innerHTML = `<div class="alert alert-warning border-warning mb-0">
+      <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+        <div>
+          <div class="fw-bold fs-5"><i class="bi bi-cloud-rain-fill"></i> ${surchargeEsc(active.label)} activo: +${surchargeMoney(active.amount)}</div>
+          <div class="small">
+            Repartidor: <strong>${surchargeMoney(active.courier_amount)}</strong> ·
+            TuPedidoJR: <strong>${surchargeMoney(active.platform_amount)}</strong>
+          </div>
+          <div class="small text-muted mt-1" id="surchargeCountdown">${surchargeEsc(remainingText(active.ends_at))} ·
+            termina ${active.ends_at ? new Date(active.ends_at).toLocaleString('es-MX') : 'al desactivarlo'}</div>
+        </div>
+        <button class="btn btn-sm btn-outline-danger" onclick="deactivateSurcharge('${surchargeEsc(active.id)}')">
+          <i class="bi bi-x-circle"></i> Quitar recargo
+        </button>
+      </div>
+    </div>`;
+  }
+
+  function surchargeStatusLabel(row) {
+    if (row.status === 'active') return '<span class="badge bg-success">Activo</span>';
+    if (row.status === 'expired') return '<span class="badge bg-secondary">Terminado</span>';
+    return '<span class="badge bg-light text-dark border">Desactivado</span>';
+  }
+
+  function renderHistory() {
+    const body = document.getElementById('surchargeHistoryBody');
+    if (!body) return;
+    const rows = surchargeData.history || [];
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="8" class="text-center text-muted small py-3">Todavía no se ha activado ningún recargo.</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(row => `<tr>
+      <td class="small">${row.starts_at ? new Date(row.starts_at).toLocaleString('es-MX') : '—'}</td>
+      <td><strong>${surchargeEsc(row.label)}</strong>${row.notes ? `<div class="small text-muted">${surchargeEsc(row.notes)}</div>` : ''}</td>
+      <td class="text-end">${surchargeMoney(row.amount)}</td>
+      <td class="text-end">${surchargeMoney(row.courier_amount)}</td>
+      <td class="text-end">${surchargeMoney(row.platform_amount)}</td>
+      <td class="small">${row.ends_at ? new Date(row.ends_at).toLocaleString('es-MX') : '—'}</td>
+      <td>${surchargeStatusLabel(row)}</td>
+      <td class="text-end">${row.status === 'active' ? `<button class="btn btn-sm btn-outline-danger" onclick="deactivateSurcharge('${surchargeEsc(row.id)}')">Quitar</button>` : ''}</td>
+    </tr>`).join('');
+  }
+
+  function renderSurchargePage() {
+    renderPresetButtons();
+    renderActiveSurcharge();
+    renderHistory();
+    if (!surchargePresetsLoaded) {
+      surchargePresetsLoaded = true;
+      const rain = (surchargeData.presets || []).find(p => p.reason === 'rain');
+      if (rain) setSurchargeForm('rain', rain.label, rain.amount, rain.duration_minutes);
+      else updateSplitPreview();
+    }
+  }
+
+  async function loadSurcharges() {
+    const loading = document.getElementById('surchargeLoading');
+    const content = document.getElementById('surchargeContent');
+    const error = document.getElementById('surchargeError');
+    error.classList.add('d-none');
+    try {
+      if (sessionStorage.getItem('is_superuser') !== 'true') {
+        loading.classList.add('d-none');
+        document.getElementById('surchargeDenied').classList.remove('d-none');
+        return;
+      }
+      const data = await apiRequest('GET', '/admin/delivery-surcharges');
+      surchargeData = data || { active: null, history: [], presets: [] };
+      loading.classList.add('d-none');
+      content.classList.remove('d-none');
+      renderSurchargePage();
+    } catch (ex) {
+      loading.classList.add('d-none');
+      error.textContent = ex.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  async function activateSurcharge() {
+    const btn = document.getElementById('activateSurchargeBtn');
+    const error = document.getElementById('surchargeError');
+    error.classList.add('d-none');
+    const reason = document.getElementById('surchargeReason')?.value || 'other';
+    const label = (document.getElementById('surchargeLabel')?.value || '').trim();
+    const amount = Number(document.getElementById('surchargeAmount')?.value || 0);
+    const duration = Number(document.getElementById('surchargeDuration')?.value || 0);
+    const notes = (document.getElementById('surchargeNotes')?.value || '').trim();
+    if (!label) { showToast('Escribe la etiqueta del recargo', 'warning'); return; }
+    if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
+      showToast('El monto debe ser un entero entre $1 y $500', 'warning');
+      return;
+    }
+    if (!Number.isInteger(duration) || duration < 5 || duration > 1440) {
+      showToast('La duración debe estar entre 5 y 1440 minutos', 'warning');
+      return;
+    }
+    const split = splitSurcharge(amount);
+    const ok = window.confirm(
+      `¿Activar "${label}" por ${surchargeMoney(amount)}?\n\n` +
+      `Cliente paga: ${surchargeMoney(split.total)}\n` +
+      `Repartidor recibe: ${surchargeMoney(split.courier)}\n` +
+      `TuPedidoJR recibe: ${surchargeMoney(split.platform)}\n\n` +
+      `Duración: ${duration} minutos.`
+    );
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await apiRequest('POST', '/admin/delivery-surcharges', {
+        reason,
+        label,
+        amount,
+        duration_minutes: duration,
+        notes: notes || null,
+      });
+      showToast('Recargo activado');
+      await loadSurcharges();
+    } catch (ex) {
+      error.textContent = ex.message;
+      error.classList.remove('d-none');
+      showToast(ex.message, 'danger');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function deactivateSurcharge(id) {
+    if (!window.confirm('¿Quitar este recargo? Los pedidos nuevos ya no lo cobrarán.')) return;
+    const error = document.getElementById('surchargeError');
+    error.classList.add('d-none');
+    try {
+      await apiRequest('POST', `/admin/delivery-surcharges/${id}/deactivate`);
+      showToast('Recargo desactivado');
+      await loadSurcharges();
+    } catch (ex) {
+      error.textContent = ex.message;
+      error.classList.remove('d-none');
+    }
+  }
+
+  setInterval(() => {
+    if (surchargeData.active) renderActiveSurcharge();
+  }, 30000);
+
+  document.addEventListener('DOMContentLoaded', loadSurcharges);
+</script>
+{% endblock %}

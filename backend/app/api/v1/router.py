@@ -32,6 +32,7 @@ from app.api.v1.admin_payouts import router as admin_payouts_router
 from app.api.v1.admin_mandados import router as admin_mandados_router
 from app.api.v1.admin_dashboard import router as admin_dashboard_router
 from app.api.v1.admin_delivery import router as admin_delivery_router
+from app.api.v1.admin_surcharges import router as admin_surcharges_router
 from app.api.v1.admin_chat import router as admin_chat_router
 from app.api.v1.admin_orders import router as admin_orders_router
 from app.api.v1.admin_audit import router as admin_audit_router
@@ -98,6 +99,7 @@ router.include_router(admin_payouts_router, prefix="/admin", tags=["Administraci
 router.include_router(admin_mandados_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_dashboard_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_delivery_router, prefix="/admin", tags=["Administración"])
+router.include_router(admin_surcharges_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_chat_router, prefix="/admin/chat", tags=["Administración"])
 router.include_router(admin_orders_router, prefix="/admin", tags=["Administración"])
 router.include_router(admin_audit_router, prefix="/admin", tags=["Administración"])

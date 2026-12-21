@@ -298,6 +298,10 @@ async def _build_business_rows(
             distance_km,
             coupon_error,
             _guest_extra_unused,
+            _surcharge_unused,
+            _surcharge_total_unused,
+            _surcharge_courier_unused,
+            _surcharge_platform_unused,
         ) = await calculate_order_totals(
             db,
             restaurant,
@@ -309,6 +313,7 @@ async def _build_business_rows(
             pickup=False,
             is_guest=bool(user.is_guest),
             user_id=user.id,
+            apply_surcharge=False,
         )
         if coupon_error:
             raise HTTPException(status_code=400, detail=coupon_error)
@@ -398,6 +403,17 @@ async def _price(
     if tip_total < 0:
         tip_total = Decimal("0.00")
 
+    from app.services.delivery_surcharge_service import get_active_surcharge
+
+    surcharge = await get_active_surcharge(db)
+    surcharge_total = _money(surcharge.amount) if surcharge else Decimal("0.00")
+    surcharge_courier = (
+        _money(surcharge.courier_amount) if surcharge else Decimal("0.00")
+    )
+    surcharge_platform = (
+        _money(surcharge.platform_amount) if surcharge else Decimal("0.00")
+    )
+
     subtotal_total = _money(sum(row["subtotal"] for row in rows))
     discount_total = _money(sum(row["discount"] for row in rows))
     allocated_tip = Decimal("0.00")
@@ -414,7 +430,9 @@ async def _price(
             row["tip_amount"] = _money(portion)
             allocated_tip += row["tip_amount"]
         row["delivery_earnings"] = _money(
-            row["delivery_fee"] + row["tip_amount"]
+            row["delivery_fee"]
+            + row["tip_amount"]
+            + (surcharge_courier if index == 0 else Decimal("0.00"))
         )
         row["total"] = _money(
             max(
@@ -431,6 +449,7 @@ async def _price(
         + service_fee
         + guest_service_fee
         + tip_total
+        + surcharge_total
     )
     points_base = max(subtotal_total - discount_total, Decimal("0.00"))
     if apply_points:
@@ -486,6 +505,10 @@ async def _price(
         "membership": membership,
         "membership_discount": membership_discount,
         "max_distance": max_distance,
+        "surcharge": surcharge,
+        "surcharge_total": surcharge_total,
+        "surcharge_courier": surcharge_courier,
+        "surcharge_platform": surcharge_platform,
         "total": _money(total),
     }
 
@@ -506,6 +529,12 @@ def _preview_payload(priced: dict, payment_method: str) -> dict:
             priced["referral_credit_preview"]
         ),
         "membership_discount": _money_str(priced["membership_discount"]),
+        "surcharge_label": (
+            priced["surcharge"].label if priced.get("surcharge") else None
+        ),
+        "surcharge_total": _money_str(priced["surcharge_total"]),
+        "surcharge_courier": _money_str(priced["surcharge_courier"]),
+        "surcharge_platform": _money_str(priced["surcharge_platform"]),
         "total": _money_str(priced["total"]),
         "total_to_pay": _money_str(priced["total"]),
         "max_businesses": priced["config"]["max_businesses"],
@@ -555,6 +584,11 @@ def _group_payload(group: OrderGroup, orders: list[Order], restaurants: dict) ->
             group.referral_credit_amount
         ),
         "membership_discount": _money_str(group.membership_discount),
+        "surcharge_id": str(group.surcharge_id) if group.surcharge_id else None,
+        "surcharge_label": group.surcharge_label,
+        "surcharge_total": _money_str(group.surcharge_total),
+        "surcharge_courier": _money_str(group.surcharge_courier),
+        "surcharge_platform": _money_str(group.surcharge_platform),
         "total": _money_str(group.total),
         "total_to_pay": _money_str(group.total_to_pay),
         "delivery_address": group.delivery_address,
@@ -733,6 +767,7 @@ async def create_multi_order(
                 + primary_row["tip_amount"]
                 + priced["service_fee"]
                 + priced["guest_service_fee"]
+                + priced["surcharge_total"]
                 - priced["loyalty_discount"]
                 - priced["referral_credit_preview"]
                 - priced["membership_discount"],
@@ -756,6 +791,15 @@ async def create_multi_order(
                 priced["membership"].id if priced["membership"] else None
             ),
             membership_discount=priced["membership_discount"],
+            surcharge_id=(
+                priced["surcharge"].id if priced.get("surcharge") else None
+            ),
+            surcharge_label=(
+                priced["surcharge"].label if priced.get("surcharge") else None
+            ),
+            surcharge_total=priced["surcharge_total"],
+            surcharge_courier=priced["surcharge_courier"],
+            surcharge_platform=priced["surcharge_platform"],
             total=priced["total"],
             payment_method=body.payment_method,
             payment_status="pending",
@@ -825,6 +869,31 @@ async def create_multi_order(
                 ),
                 referral_credit_amount=Decimal("0.00"),
                 restaurant_owes_platform=Decimal("0.00"),
+                surcharge_id=(
+                    priced["surcharge"].id
+                    if is_primary and priced.get("surcharge")
+                    else None
+                ),
+                surcharge_label=(
+                    priced["surcharge"].label
+                    if is_primary and priced.get("surcharge")
+                    else None
+                ),
+                surcharge_total=(
+                    priced["surcharge_total"]
+                    if is_primary
+                    else Decimal("0.00")
+                ),
+                surcharge_courier=(
+                    priced["surcharge_courier"]
+                    if is_primary
+                    else Decimal("0.00")
+                ),
+                surcharge_platform=(
+                    priced["surcharge_platform"]
+                    if is_primary
+                    else Decimal("0.00")
+                ),
                 placed_at=now,
             )
             db.add(order)
@@ -904,6 +973,7 @@ async def create_multi_order(
             + _money(priced["service_fee"])
             + _money(priced["guest_service_fee"])
             + _money(priced["tip_total"])
+            + _money(priced["surcharge_total"])
             - _money(priced["loyalty_discount"])
             - actual_referral
             - actual_membership,
@@ -918,6 +988,7 @@ async def create_multi_order(
                 + priced["rows"][0]["tip_amount"]
                 + priced["service_fee"]
                 + priced["guest_service_fee"]
+                + priced["surcharge_total"]
                 - priced["loyalty_discount"]
                 - actual_referral
                 - actual_membership,

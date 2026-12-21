@@ -50,6 +50,8 @@ async def switch_order_to_pickup(
         return Decimal("0")
 
     old_fee = Decimal(order.delivery_fee or 0)
+    old_surcharge = Decimal(order.surcharge_total or 0)
+    old_surcharge_courier = Decimal(order.surcharge_courier or 0)
     was_paid = (
         order.payment_method == "transfer"
         and order.payment_status in ("approved", "paid")
@@ -60,7 +62,19 @@ async def switch_order_to_pickup(
     if restaurant is not None:
         order.delivery_address = f"{restaurant.name} — {restaurant.address}"
     order.delivery_fee = Decimal("0")
-    order.total = max(Decimal(order.total or 0) - old_fee, Decimal("0"))
+    order.surcharge_id = None
+    order.surcharge_label = None
+    order.surcharge_total = Decimal("0.00")
+    order.surcharge_courier = Decimal("0.00")
+    order.surcharge_platform = Decimal("0.00")
+    if old_surcharge_courier > 0:
+        order.delivery_earnings = max(
+            Decimal(order.delivery_earnings or 0) - old_surcharge_courier,
+            Decimal("0.00"),
+        )
+    order.total = max(
+        Decimal(order.total or 0) - old_fee - old_surcharge, Decimal("0")
+    )
     order.requires_courier_approval = False
     order.no_courier_hold = False
     order.no_courier_decision_deadline = None
@@ -71,8 +85,9 @@ async def switch_order_to_pickup(
     order.admin_delivery_by = None
     if order.status in ("awaiting_courier", "pending"):
         order.status = "pending"
-    if was_paid and old_fee > 0:
-        order.refund_amount = old_fee
+    refundable = old_fee + old_surcharge
+    if was_paid and refundable > 0:
+        order.refund_amount = refundable
         order.refund_status = "pending"
     return old_fee
 

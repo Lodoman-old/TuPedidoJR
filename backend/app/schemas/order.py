@@ -137,6 +137,11 @@ class OrderOut(BaseModel):
     platform_commission: Decimal
     flat_usage_fee: Decimal
     delivery_earnings: Decimal
+    surcharge_id: UUID | None = None
+    surcharge_label: str | None = None
+    surcharge_total: Decimal = Decimal("0")
+    surcharge_courier: Decimal = Decimal("0")
+    surcharge_platform: Decimal = Decimal("0")
     tip_amount: Decimal = Decimal("0")
     scheduled_for: datetime | None = None
     scheduled_outside_hours: bool = False

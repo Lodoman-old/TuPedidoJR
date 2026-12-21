@@ -152,6 +152,7 @@
       <div class="card p-3 mb-3">
         <div class="d-flex justify-content-between"><span>Subtotal</span><span>${multiMoney(g.subtotal)}</span></div>
         <div class="d-flex justify-content-between"><span>Envío total</span><span>${multiMoney(g.delivery_total)}</span></div>
+        ${Number(g.surcharge_total || 0) > 0 ? `<div class="d-flex justify-content-between text-warning fw-semibold"><span>${multiEsc(surchargeLabelText(g.surcharge_label))}</span><span>${multiMoney(g.surcharge_total)}</span></div>` : ''}
         <div class="d-flex justify-content-between"><span>Costo por servicio</span><span>${multiMoney(g.service_fee)}</span></div>
         ${Number(g.guest_service_fee || 0) > 0 ? `<div class="d-flex justify-content-between"><span>Cargo invitado</span><span>${multiMoney(g.guest_service_fee)}</span></div>` : ''}
         ${Number(g.tip_amount || 0) > 0 ? `<div class="d-flex justify-content-between"><span>Propina</span><span>${multiMoney(g.tip_amount)}</span></div>` : ''}

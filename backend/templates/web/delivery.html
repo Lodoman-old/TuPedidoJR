@@ -467,6 +467,7 @@ async function loadAvailable(silent = false) {
         </div>
         <small class="text-muted">${names}</small><br>
         <small><i class="bi bi-geo-alt"></i> ${distance} al negocio más cercano · <i class="bi bi-clock"></i> ${eta}</small><br>
+        ${Number(g.surcharge_total || 0) > 0 ? `<small class="text-warning fw-bold d-block">Incluye ${esc(surchargeLabelText(g.surcharge_label))}: +${money0(g.surcharge_total)} (para ti +${money0(g.surcharge_courier)})</small>` : ''}
         <small>Ganancia de reparto del grupo: <strong>${money0(g.delivery_earnings_total)}</strong></small>
         <div class="small text-muted mt-1">Recoge en cada negocio y entrega todo junto en una sola dirección.</div>
         <button class="btn btn-sm btn-success mt-2" onclick="acceptGroupOrder('${g.group_id}')">Aceptar pedido múltiple</button>
@@ -484,6 +485,7 @@ async function loadAvailable(silent = false) {
         <small class="text-muted">${o.restaurant_name || 'Negocio'}</small><br>
         <small><i class="bi bi-geo-alt"></i> ${distance} al negocio · <i class="bi bi-clock"></i> ${eta}</small><br>
         <small>Artículos: ${(o.items || []).length}</small>
+        ${Number(o.surcharge_total || 0) > 0 ? `<div class="small text-warning fw-bold mt-1">Incluye ${esc(surchargeLabelText(o.surcharge_label))}: +${money0(o.surcharge_total)} (para ti +${money0(o.surcharge_courier)})</div>` : ''}
         ${o.requires_courier_approval && ['pending', 'awaiting_courier'].includes(o.status) ? `<div class="small text-warning fw-bold mt-1">${o.status === 'pending' ? 'Pedido lejano: acéptalo para reservarlo. El negocio todavía debe confirmarlo.' : 'Pedido lejano: si lo aceptas, el negocio empezará a prepararlo y tú te comprometes a entregarlo.'}</div>` : ''}
         <button class="btn btn-sm btn-success mt-2" onclick="acceptOrder('${o.id}')">Aceptar pedido</button>
       </div>`;
@@ -539,6 +541,7 @@ function renderDeliveryGroupCard(groupOrders) {
     ? (first.payment_status === 'approved' ? 'Transferencia validada' : 'Transferencia pendiente de validar')
     : (first.payment_method === 'cash' ? 'Pago en efectivo' : 'Pago en línea');
   const groupStatus = allDelivered ? 'Entregado' : (allPicked ? 'Listo para entregar' : 'En preparación / recolección');
+  const groupSurcharge = active.find(o => Number(o.surcharge_total || 0) > 0);
   let html = `<div class="dp-card border-primary">
     <div class="d-flex justify-content-between">
       <h6><i class="bi bi-shop"></i> Pedido múltiple #${groupId.slice(0, 8)} <span class="badge bg-primary">${active.length} negocios</span></h6>
@@ -551,7 +554,8 @@ function renderDeliveryGroupCard(groupOrders) {
       ${first.customer_phone ? `<a class="btn btn-sm btn-outline-secondary" href="tel:${waPhone(first.customer_phone)}"><i class="bi bi-telephone"></i> Llamar</a>
       <a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="https://wa.me/${waPhone(first.customer_phone)}"><i class="bi bi-whatsapp"></i> WhatsApp</a>` : ''}
     </div>
-    <div class="mt-1"><small class="text-muted"><i class="bi bi-credit-card"></i> ${payLabel} · Ganancia del grupo: <strong>${money0(earnings)}</strong></small></div>`;
+    <div class="mt-1"><small class="text-muted"><i class="bi bi-credit-card"></i> ${payLabel} · Ganancia del grupo: <strong>${money0(earnings)}</strong></small></div>
+    ${groupSurcharge ? `<div class="small text-warning fw-bold">Incluye ${esc(surchargeLabelText(groupSurcharge.surcharge_label))}: +${money0(groupSurcharge.surcharge_total)} (para ti +${money0(groupSurcharge.surcharge_courier)})</div>` : ''}`;
   for (const o of active) {
     const color = statusColors[o.status] || 'secondary';
     html += `<div class="border rounded p-2 mt-2 bg-white">
@@ -586,7 +590,11 @@ async function deliverGroupOrder(groupId) {
   const cashNote = isCash
     ? `\n\nCobra ${money0(total)} en efectivo al cliente.`
     : '\n\nPago por transferencia validado: NO cobres en efectivo.';
-  if (!window.confirm(`¿Confirmar entrega de todo el pedido múltiple?\nTotal del grupo: ${money0(total)}\nTu ganancia de reparto: ${money0(earnings)}${cashNote}`)) return;
+  const groupSurcharge = groupOrders.find(o => Number(o.surcharge_total || 0) > 0);
+  const surchargeNote = groupSurcharge
+    ? `\nIncluye ${surchargeLabelText(groupSurcharge.surcharge_label)}: +${money0(groupSurcharge.surcharge_total)} (tu parte +${money0(groupSurcharge.surcharge_courier)})`
+    : '';
+  if (!window.confirm(`¿Confirmar entrega de todo el pedido múltiple?\nTotal del grupo: ${money0(total)}${surchargeNote}\nTu ganancia de reparto: ${money0(earnings)}${cashNote}`)) return;
   try {
     await deliverDeliveryGroup(groupId);
     showToast('Pedido múltiple entregado');
@@ -639,7 +647,8 @@ async function loadMyOrders() {
         <div class="mt-1">
           <small class="text-muted">${o.restaurant_name || ''}</small>
         </div>
-        <div class="mt-1"><small class="text-muted"><i class="bi bi-credit-card"></i> ${payLabel}</small></div>`;
+        <div class="mt-1"><small class="text-muted"><i class="bi bi-credit-card"></i> ${payLabel}</small></div>
+        ${Number(o.surcharge_total || 0) > 0 ? `<div class="small text-warning fw-bold">Incluye ${esc(surchargeLabelText(o.surcharge_label))}: +${money0(o.surcharge_total)} (para ti +${money0(o.surcharge_courier)})</div>` : ''}`;
       if (['ready', 'in_delivery'].includes(o.status)) {
         html += `<div class="mt-2 d-flex gap-2 flex-wrap">
           <button class="btn btn-sm btn-primary" onclick="pickupOrder('${o.id}')">Recoger pedido</button>
@@ -707,6 +716,7 @@ function deliverOrder(oid) {
           <p class="mb-2">Pedido <strong>#${order.id.slice(0, 8)}</strong></p>
           <div class="d-flex justify-content-between fs-5 mb-1"><span>Total</span><strong>${money0(total)}</strong></div>
           ${tip > 0 ? `<div class="d-flex justify-content-between small text-muted mb-1"><span>Propina incluida</span><span>${money0(tip)}</span></div>` : ''}
+          ${Number(order.surcharge_total || 0) > 0 ? `<div class="d-flex justify-content-between small text-warning fw-bold mb-1"><span>${esc(surchargeLabelText(order.surcharge_label))}</span><span>+${money0(order.surcharge_total)} (para ti +${money0(order.surcharge_courier)})</span></div>` : ''}
           <div class="d-flex justify-content-between small text-muted mb-2"><span>Tu ganancia de reparto</span><span>${money0(earnings)}</span></div>
           ${payMessage}
           ${isCash ? `

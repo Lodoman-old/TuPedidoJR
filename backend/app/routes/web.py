@@ -510,6 +510,11 @@ async def web_admin_settings(request: Request):
     return templates.TemplateResponse(request, "settings_admin.html")
 
 
+@router.get("/admin/surcharge")
+async def web_admin_surcharge(request: Request):
+    return templates.TemplateResponse(request, "admin_surcharge.html")
+
+
 @router.get("/admin/reports")
 async def web_admin_reports(request: Request):
     return templates.TemplateResponse(request, "reports_admin.html")

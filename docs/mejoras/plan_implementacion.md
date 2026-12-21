@@ -292,11 +292,38 @@ tres negocios ($15) + costo por servicio ($5).
 5. Agregar campos/consulta de ahorro acumulado por `membership_id` sin duplicar
    datos: se calcula desde pedidos y usos existentes.
 
+## 7. Recargos temporales de reparto (implementado)
+
+1. Migración 113: tabla `delivery_surcharges` y campos congelados en pedidos y
+   pedidos padre (`surcharge_id`, `surcharge_label`, `surcharge_total`,
+   `surcharge_courier`, `surcharge_platform`).
+2. Activación manual desde **Admin → Configuración → Recargos por clima**:
+   - Presets: Lluvia +$15 (2 h), Frío extremo +$10 (3 h), Operativo +$10 (1 h)
+     y monto/duración personalizados.
+   - Monto fijo en pesos enteros, sin centavos.
+   - Un solo recargo vigente a la vez; se apaga solo al terminar su duración y
+     se puede quitar manualmente.
+   - Reparto **70% repartidor / 30% plataforma**, redondeado a pesos enteros
+     con el .5 hacia abajo para el repartidor.
+3. Reglas de cobro:
+   - Solo pedidos nuevos con reparto de TuPedidoJR (no pick-up, no entrega
+     propia, no pedidos programados, no retroactivo).
+   - Se cobra una vez por pedido; en multinegocio queda en el pedido padre y en
+     el subpedido primario.
+   - La membresía no lo cubre.
+   - Cancelación: se reembolsa junto con el pedido.
+   - En efectivo el repartidor cobra el total y su deuda incluye la parte de la
+     plataforma; en transferencia se le acredita su parte junto con su ganancia.
+4. UI: línea visible en carrito/checkout, detalle de pedido y pedido padre;
+   tarjetas del repartidor con su parte y desglose; reportes y CSV con recargos
+   cobrados, parte repartidor y parte plataforma.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.
-2. Carrito abandonado Fase 2 (recordatorios automáticos).
-3. Reseñas automáticas post-entrega.
-4. Volver a pedir + favoritos.
-5. Renovación de membresía y ahorro visible.
-6. Pedido grupal Fase 1, Fase 2 y Fase 3 (solo si hay demanda).
+2. Recargos temporales de reparto (implementado).
+3. Carrito abandonado Fase 2 (recordatorios automáticos).
+4. Reseñas automáticas post-entrega.
+5. Volver a pedir + favoritos.
+6. Renovación de membresía y ahorro visible.
+7. Pedido grupal Fase 1, Fase 2 y Fase 3 (solo si hay demanda).

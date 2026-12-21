@@ -164,6 +164,7 @@ async def calculate_order_totals(
     pickup: bool = False,
     is_guest: bool = False,
     user_id=None,
+    apply_surcharge: bool = True,
 ) -> tuple:
     rate = Decimal("0")
     base_subtotal = Decimal("0.00")
@@ -224,6 +225,25 @@ async def calculate_order_totals(
 
     delivery_fee = round_half_down(delivery_fee)
 
+    surcharge = None
+    surcharge_total = Decimal("0.00")
+    surcharge_courier = Decimal("0.00")
+    surcharge_platform = Decimal("0.00")
+    if apply_surcharge and not pickup and not own_delivery:
+        from app.services.delivery_surcharge_service import get_active_surcharge
+
+        surcharge = await get_active_surcharge(db)
+        if surcharge:
+            surcharge_total = round_half_down(
+                Decimal(str(surcharge.amount or 0))
+            )
+            surcharge_courier = round_half_down(
+                Decimal(str(surcharge.courier_amount or 0))
+            )
+            surcharge_platform = round_half_down(
+                Decimal(str(surcharge.platform_amount or 0))
+            )
+
     fee_raw = restaurant.fixed_fee
     if fee_raw is None:
         fee_raw = await get_setting_value(db, "APP_FIXED_RESTAURANT_FEE", "5.0")
@@ -266,12 +286,34 @@ async def calculate_order_totals(
     loyalty = round_half_down(Decimal(loyalty_discount or 0))
     delivery_earnings = (
         Decimal("0") if own_delivery or pickup
-        else round_half_down(delivery_fee + tip)
+        else round_half_down(delivery_fee + tip + surcharge_courier)
     )
     total = round_half_down(
-        subtotal + delivery_fee + flat_usage_fee - discount - loyalty + tip
+        subtotal
+        + delivery_fee
+        + flat_usage_fee
+        - discount
+        - loyalty
+        + tip
+        + surcharge_total
     )
     if total < 0:
         total = Decimal("0.00")
 
-    return subtotal, delivery_fee, discount, total, coupon, platform_commission, flat_usage_fee, delivery_earnings, distance_km, coupon_error, guest_extra
+    return (
+        subtotal,
+        delivery_fee,
+        discount,
+        total,
+        coupon,
+        platform_commission,
+        flat_usage_fee,
+        delivery_earnings,
+        distance_km,
+        coupon_error,
+        guest_extra,
+        surcharge,
+        surcharge_total,
+        surcharge_courier,
+        surcharge_platform,
+    )

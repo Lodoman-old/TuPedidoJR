@@ -35,6 +35,16 @@ class OrderGroup(TimestampMixin, Base):
         index=True,
     )
     membership_discount = Column(DECIMAL(10, 2), default=0, nullable=False)
+    surcharge_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("delivery_surcharges.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    surcharge_label = Column(String(80), nullable=True)
+    surcharge_total = Column(DECIMAL(10, 2), default=0, nullable=False)
+    surcharge_courier = Column(DECIMAL(10, 2), default=0, nullable=False)
+    surcharge_platform = Column(DECIMAL(10, 2), default=0, nullable=False)
     total = Column(DECIMAL(10, 2), default=0, nullable=False)
 
     payment_method = Column(String(10), default="transfer", nullable=False)

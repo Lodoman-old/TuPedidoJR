@@ -495,6 +495,9 @@ def _summary(orders: list[Order]) -> dict:
         "flat_fees": Decimal("0.00"),
         "delivery_fees": Decimal("0.00"),
         "delivery_earnings": Decimal("0.00"),
+        "surcharges_total": Decimal("0.00"),
+        "surcharges_courier": Decimal("0.00"),
+        "surcharges_platform": Decimal("0.00"),
         "discounts": Decimal("0.00"),
         "tips": Decimal("0.00"),
         "refunds": Decimal("0.00"),
@@ -518,13 +521,18 @@ def _summary(orders: list[Order]) -> dict:
         totals["flat_fees"] += _money(order.flat_usage_fee)
         totals["delivery_fees"] += _money(order.delivery_fee)
         totals["delivery_earnings"] += _money(order.delivery_earnings)
+        totals["surcharges_total"] += _money(getattr(order, "surcharge_total", 0))
+        totals["surcharges_courier"] += _money(getattr(order, "surcharge_courier", 0))
+        totals["surcharges_platform"] += _money(getattr(order, "surcharge_platform", 0))
         totals["discounts"] += _money(order.discount_amount)
         totals["tips"] += _money(order.tip_amount)
         totals["total_collected"] += _money(order.total)
         if order.payment_method == "cash":
             totals["cash_collected"] += _money(order.total)
 
-    totals["platform_revenue"] = totals["commissions"] + totals["flat_fees"]
+    totals["platform_revenue"] = (
+        totals["commissions"] + totals["flat_fees"] + totals["surcharges_platform"]
+    )
     totals["net_restaurant"] = (
         totals["gross_subtotal"]
         - totals["commissions"]
@@ -578,6 +586,9 @@ async def report_summary(
             "flat_fees": Decimal("0.00"),
             "discounts": Decimal("0.00"),
             "delivery_earnings": Decimal("0.00"),
+            "surcharges_total": Decimal("0.00"),
+            "surcharges_courier": Decimal("0.00"),
+            "surcharges_platform": Decimal("0.00"),
             "total": Decimal("0.00"),
             "order_items": [],
         }
@@ -591,6 +602,9 @@ async def report_summary(
             "subtotal": Decimal("0.00"), "commissions": Decimal("0.00"),
             "flat_fees": Decimal("0.00"), "discounts": Decimal("0.00"),
             "delivery_earnings": Decimal("0.00"),
+            "surcharges_total": Decimal("0.00"),
+            "surcharges_courier": Decimal("0.00"),
+            "surcharges_platform": Decimal("0.00"),
             "total": Decimal("0.00"),
         })
         day["orders"] += 1
@@ -606,6 +620,9 @@ async def report_summary(
             day["flat_fees"] += _money(order.flat_usage_fee)
             day["discounts"] += _money(order.discount_amount)
             day["delivery_earnings"] += _money(order.delivery_earnings)
+            day["surcharges_total"] += _money(getattr(order, "surcharge_total", 0))
+            day["surcharges_courier"] += _money(getattr(order, "surcharge_courier", 0))
+            day["surcharges_platform"] += _money(getattr(order, "surcharge_platform", 0))
             day["total"] += _money(order.total)
 
         rid = str(order.restaurant_id)
@@ -620,6 +637,9 @@ async def report_summary(
             "flat_fees": Decimal("0.00"),
             "discounts": Decimal("0.00"),
             "delivery_earnings": Decimal("0.00"),
+            "surcharges_total": Decimal("0.00"),
+            "surcharges_courier": Decimal("0.00"),
+            "surcharges_platform": Decimal("0.00"),
             "total": Decimal("0.00"),
             "order_items": [],
         })
@@ -630,6 +650,9 @@ async def report_summary(
             bucket["flat_fees"] += _money(order.flat_usage_fee)
             bucket["discounts"] += _money(order.discount_amount)
             bucket["delivery_earnings"] += _money(order.delivery_earnings)
+            bucket["surcharges_total"] += _money(getattr(order, "surcharge_total", 0))
+            bucket["surcharges_courier"] += _money(getattr(order, "surcharge_courier", 0))
+            bucket["surcharges_platform"] += _money(getattr(order, "surcharge_platform", 0))
             bucket["total"] += _money(order.total)
             bucket["order_items"].append({
                 "id": str(order.id),
@@ -641,6 +664,10 @@ async def report_summary(
                 "discount": _money(order.discount_amount),
                 "delivery_earnings": _money(order.delivery_earnings),
                 "delivery_fee": _money(order.delivery_fee),
+                "surcharge_label": order.surcharge_label,
+                "surcharge_total": _money(getattr(order, "surcharge_total", 0)),
+                "surcharge_courier": _money(getattr(order, "surcharge_courier", 0)),
+                "surcharge_platform": _money(getattr(order, "surcharge_platform", 0)),
                 "tip_amount": _money(order.tip_amount),
                 "flat_fee": _money(order.flat_usage_fee),
                 "recharge_total": _money(order.recharge_total),
@@ -794,6 +821,9 @@ async def export_orders_csv(
             f"{_money(order.tip_amount):.2f}",
             f"{_money(order.total):.2f}",
             f"{_money(order.delivery_earnings):.2f}",
+            f"{_money(getattr(order, 'surcharge_total', 0)):.2f}",
+            f"{_money(getattr(order, 'surcharge_courier', 0)):.2f}",
+            f"{_money(getattr(order, 'surcharge_platform', 0)):.2f}",
             f"{_money(order.delivery_distance_km):.2f}" if order.delivery_distance_km is not None else "",
             order.cancellation_reason or "",
             f"{_money(order.refund_amount):.2f}",
@@ -808,7 +838,8 @@ async def export_orders_csv(
         [
             "Folio", "Fecha", "Negocio", "Cliente", "Estado", "Método de pago",
             "Estado del pago", "Subtotal", "Envío", "Cuota fija", "Comisión",
-            "Descuento", "Propina", "Total", "Ganancia repartidor", "Distancia km",
+            "Descuento", "Propina", "Total", "Ganancia repartidor",
+            "Recargo cliente", "Recargo repartidor", "Recargo plataforma", "Distancia km",
             "Motivo de cancelación", "Reembolso", "Estado del reembolso",
             "Titular reembolso", "Banco reembolso", "CLABE reembolso",
         ],

@@ -284,6 +284,10 @@ async def confirm_store_request(
         distance_km,
         _coupon_error,
         guest_service_fee,
+        surcharge,
+        surcharge_total,
+        surcharge_courier,
+        surcharge_platform,
     ) = await calculate_order_totals(
         db,
         store,
@@ -318,6 +322,11 @@ async def confirm_store_request(
         delivery_earnings=delivery_earnings,
         delivery_distance_km=distance_km,
         estimated_delivery_min=30,
+        surcharge_id=surcharge.id if surcharge else None,
+        surcharge_label=surcharge.label if surcharge else None,
+        surcharge_total=surcharge_total,
+        surcharge_courier=surcharge_courier,
+        surcharge_platform=surcharge_platform,
     )
     db.add(order)
     await db.flush()

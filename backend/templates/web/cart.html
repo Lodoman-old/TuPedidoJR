@@ -221,6 +221,25 @@ let scheduleState = { enabled: false, value: '' };
 
   const money = n => money0(n);
 
+  function updateSurchargeRow(res) {
+    const row = document.getElementById('surchargeRow');
+    if (!row) return;
+    const total = parseFloat(res?.surcharge_total || 0) || 0;
+    if (total > 0) {
+      row.classList.remove('d-none');
+      const labelEl = document.getElementById('surchargeLabel');
+      const amountEl = document.getElementById('surchargeAmount');
+      if (labelEl) labelEl.textContent = surchargeLabelText(res?.surcharge_label);
+      if (amountEl) amountEl.textContent = money(total);
+    } else {
+      row.classList.add('d-none');
+    }
+  }
+
+  function hideSurchargeRow() {
+    document.getElementById('surchargeRow')?.classList.add('d-none');
+  }
+
   function switchCartToCash() {
     const cash = document.querySelector('input[name="paymentMethod"][value="cash"]');
     if (cash) {
@@ -512,6 +531,7 @@ let scheduleState = { enabled: false, value: '' };
     html += `<div class="card p-3 mb-3">
       <div class="d-flex justify-content-between"><span>Subtotal</span><span id="summarySubtotal">${money(subtotal)}</span></div>
       <div class="d-flex justify-content-between"><span>Envío</span><span id="deliveryFee">—</span></div>
+      <div id="surchargeRow" class="d-none d-flex justify-content-between text-warning fw-semibold"><span id="surchargeLabel">Recargo</span><span id="surchargeAmount">$0</span></div>
       <div class="d-flex justify-content-between"><span>Costo por servicio</span><span id="flatFee">—</span></div>
       <div class="d-flex justify-content-between"><span>Propina</span><span id="tipRow">$0.00</span></div>
       <div id="loyaltyRow" class="d-none d-flex justify-content-between text-primary"><span>Puntos canjeados</span><span id="loyaltyAmount">-$0.00</span></div>
@@ -721,6 +741,7 @@ let scheduleState = { enabled: false, value: '' };
     html += `<div class="card p-3 mb-3">
       <div class="d-flex justify-content-between"><span>Subtotal</span><span id="summarySubtotal">${money(subtotal)}</span></div>
       <div class="d-flex justify-content-between"><span>Envío</span><span id="deliveryFee">—</span></div>
+      <div id="surchargeRow" class="d-none d-flex justify-content-between text-warning fw-semibold"><span id="surchargeLabel">Recargo</span><span id="surchargeAmount">$0</span></div>
       <div class="d-flex justify-content-between"><span>Costo por servicio</span><span id="flatFee">—</span></div>
       <div class="d-flex justify-content-between"><span>Propina</span><span id="tipRow">$0.00</span></div>
       <div id="loyaltyRow" class="d-none d-flex justify-content-between text-primary"><span>Puntos canjeados</span><span id="loyaltyAmount">-$0.00</span></div>
@@ -848,6 +869,7 @@ let scheduleState = { enabled: false, value: '' };
     if (addressState.lat == null || addressState.lng == null) {
       feeEl.textContent = '—';
       flatEl.textContent = '—';
+      hideSurchargeRow();
       totalEl.textContent = money(subtotal + tipAmount);
       if (estimateMsg) estimateMsg.textContent = 'Ingresa tu dirección y pulsa “Buscar dirección” para calcular el envío.';
       return;
@@ -855,6 +877,7 @@ let scheduleState = { enabled: false, value: '' };
     if (coverageInside === false) {
       feeEl.textContent = '—';
       flatEl.textContent = '—';
+      hideSurchargeRow();
       totalEl.textContent = money(subtotal + tipAmount);
       if (estimateMsg) estimateMsg.textContent = 'La dirección está fuera de la zona de entrega.';
       updateCoverageUi();
@@ -878,6 +901,7 @@ let scheduleState = { enabled: false, value: '' };
       multiPreview = res;
       estimateError?.classList.add('d-none');
       feeEl.textContent = money(res.delivery_total);
+      updateSurchargeRow(res);
       flatEl.textContent = money(Number(res.service_fee || 0) + Number(res.guest_service_fee || 0));
       const discountRow = document.getElementById('discountRow');
       const discountEl = document.getElementById('discountAmount');
@@ -933,6 +957,7 @@ let scheduleState = { enabled: false, value: '' };
       }
     } catch (e) {
       multiPreview = null;
+      hideSurchargeRow();
       if (estimateMsg) estimateMsg.textContent = 'No se pudo calcular el envío: ' + e.message;
       if (estimateError) {
         estimateError.textContent = 'No pudimos calcular el envío multinegocio: ' + e.message;
@@ -1928,6 +1953,7 @@ async function refreshEstimate() {
       );
       totalEl.textContent = money(subtotal + tipAmount + rechargeTotalClient());
       if (loyaltyRow) loyaltyRow.classList.add('d-none');
+      hideSurchargeRow();
       updateTipButtons();
       if (estimateMsg) estimateMsg.textContent = 'Ingresa tu dirección y pulsa “Buscar dirección” para calcular el envío.';
       return;
@@ -1941,6 +1967,7 @@ async function refreshEstimate() {
       );
       totalEl.textContent = money(subtotal + tipAmount + rechargeTotalClient());
       if (loyaltyRow) loyaltyRow.classList.add('d-none');
+      hideSurchargeRow();
       updateCoverageUi();
       if (estimateMsg) {
         estimateMsg.textContent = 'La dirección está fuera de Juventino Rosas: no podemos entregar ahí. Si quieres, puedes recoger tu pedido en el negocio.';
@@ -1958,6 +1985,7 @@ async function refreshEstimate() {
       );
       document.getElementById('estimateError')?.classList.add('d-none');
       feeEl.textContent = money(res.delivery_fee);
+      updateSurchargeRow(res);
       flatEl.textContent = money(res.flat_usage_fee);
       estimateState = {
         requires_courier_approval: Boolean(res.requires_courier_approval),
@@ -2032,6 +2060,7 @@ async function refreshEstimate() {
         }
       }
     } catch (e) {
+      hideSurchargeRow();
       if (estimateMsg) estimateMsg.textContent = 'No se pudo calcular el envío: ' + e.message;
       const box = document.getElementById('estimateError');
       if (box) {

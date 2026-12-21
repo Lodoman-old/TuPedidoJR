@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import math
 import os
@@ -124,3 +125,87 @@ async def route_distance_km(
 ) -> tuple[float, str]:
     distance, _duration, source = await route_info(db, lat1, lng1, lat2, lng2)
     return distance, source
+
+
+async def route_distances_bulk(
+    db: AsyncSession,
+    pairs: list[tuple[float, float, float, float] | None],
+    average_speed_kmh: float = 25.0,
+) -> list[tuple[float, str] | None]:
+    """Return route distances for several origin/destination pairs.
+
+    Uses the same OSRM lookup, cache keys and linear fallback as
+    ``route_info`` so list estimates match order checkout calculations.
+    """
+    results: list[tuple[float, str] | None] = [None] * len(pairs)
+    missing: list[tuple[int, float, float, float, float, tuple]] = []
+    for index, pair in enumerate(pairs):
+        if pair is None:
+            continue
+        lat1, lng1, lat2, lng2 = pair
+        cache_key = (
+            round(lat1, 3),
+            round(lng1, 3),
+            round(lat2, 3),
+            round(lng2, 3),
+            round(average_speed_kmh, 1),
+        )
+        cached = _route_cache_get(cache_key)
+        if cached is not None:
+            results[index] = (cached[0], cached[2])
+        else:
+            missing.append((index, lat1, lng1, lat2, lng2, cache_key))
+
+    unresolved: list[tuple[int, float, float, float, float, tuple]] = []
+    if missing:
+        osrm_url = (await get_setting(db, "OSRM_URL", "") or "").strip()
+        if osrm_url:
+            async with httpx.AsyncClient(timeout=4) as client:
+                async def fetch(entry):
+                    index, lat1, lng1, lat2, lng2, cache_key = entry
+                    url = (
+                        f"{osrm_url.rstrip('/')}/route/v1/driving/"
+                        f"{lng1},{lat1};{lng2},{lat2}"
+                    )
+                    try:
+                        response = await client.get(
+                            url,
+                            params={"overview": "false", "alternatives": "false"},
+                        )
+                        if response.status_code == 200:
+                            data = response.json()
+                            routes = data.get("routes") or []
+                            if routes:
+                                distance = float(routes[0]["distance"]) / 1000.0
+                                duration = float(routes[0]["duration"]) / 60.0
+                                _route_cache_set(cache_key, (distance, duration, "osrm"))
+                                return index, (distance, "osrm")
+                        logger.warning("OSRM no devolvió ruta: %s", response.text[:200])
+                    except Exception as exc:
+                        logger.warning("OSRM no disponible, usando distancia lineal: %s", exc)
+                    return index, None
+
+                fetched = await asyncio.gather(*(fetch(entry) for entry in missing))
+            unresolved_by_index = {
+                entry[0]: entry for entry in missing
+            }
+            for index, outcome in fetched:
+                if outcome is not None:
+                    results[index] = outcome
+                else:
+                    unresolved.append(unresolved_by_index[index])
+        else:
+            unresolved = list(missing)
+
+    if unresolved:
+        try:
+            factor = float(await get_setting(db, "ROUTE_DISTANCE_FACTOR", "1.0") or "1.0")
+        except (TypeError, ValueError):
+            factor = 1.0
+        factor = max(factor, 0.1)
+        for index, lat1, lng1, lat2, lng2, cache_key in unresolved:
+            distance = haversine_km(lat1, lng1, lat2, lng2) * factor
+            duration = (distance / max(average_speed_kmh, 5.0)) * 60.0
+            _route_cache_set(cache_key, (distance, duration, "lineal"))
+            results[index] = (distance, "lineal")
+    return results

@@ -11,7 +11,7 @@ import segno
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_, select, text, update, delete, func
+from sqlalchemy import and_, bindparam, or_, select, text, update, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -59,6 +59,7 @@ from app.services.cancellation_service import apply_cancellation
 from app.services.affiliation_qr_service import send_affiliation_qr_email
 from app.services.file_service import delete_upload, save_upload
 from app.services.geo_service import get_nearby_restaurants
+from app.services.route_service import route_distances_bulk
 from app.services import public_cache
 from app.services.loyalty_service import award_on_delivery
 from app.services.menu_import_service import (
@@ -138,10 +139,55 @@ def _estimate_delivery_fee(item: RestaurantListItem, base: Decimal, free: float,
     if item.delivery_mode == "own":
         return Decimal(str(item.delivery_fee or 0))
     if item.distance_m is None:
-        return base
+        return round_half_down(base)
     km = Decimal(str(item.distance_m)) / Decimal("1000")
     extra_km = max(Decimal("0"), km - Decimal(str(free)))
-    return (base + extra_km * extra).quantize(Decimal("0.01"))
+    # Mismo redondeo a pesos enteros que calculate_order_totals.
+    return round_half_down(base + extra_km * extra)
+
+
+async def _apply_delivery_estimates(
+    db: AsyncSession,
+    items: list[RestaurantListItem],
+    lat: float | None,
+    lng: float | None,
+    base: Decimal,
+    free: float,
+    extra: Decimal,
+) -> None:
+    """Usa la misma distancia de ruta (OSRM) que el checkout para estimar envíos."""
+    if lat is not None and lng is not None and items:
+        ids = [str(item.id) for item in items]
+        stmt = text(
+            "SELECT id::text AS id, "
+            "ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng "
+            "FROM restaurants WHERE id::text IN :ids"
+        ).bindparams(bindparam("ids", expanding=True))
+        try:
+            rows = (await db.execute(stmt, {"ids": ids})).mappings().all()
+            coords = {
+                row["id"]: (float(row["lat"]), float(row["lng"]))
+                for row in rows
+                if row["lat"] is not None and row["lng"] is not None
+            }
+        except Exception:
+            coords = {}
+        pairs = []
+        for item in items:
+            coord = coords.get(str(item.id))
+            if coord is None:
+                pairs.append(None)
+            else:
+                pairs.append((coord[0], coord[1], float(lat), float(lng)))
+        try:
+            distances = await route_distances_bulk(db, pairs)
+        except Exception:
+            distances = [None] * len(items)
+        for item, distance in zip(items, distances):
+            if distance is not None:
+                item.distance_m = float(distance[0]) * 1000.0
+    for item in items:
+        item.estimated_delivery_fee = _estimate_delivery_fee(item, base, free, extra)
 
 
 @router.get("/counts")
@@ -238,8 +284,7 @@ async def list_restaurants(
                     else "Cerrado"
                 )
         base, free, extra = await _delivery_pricing(db)
-        for item in items:
-            item.estimated_delivery_fee = _estimate_delivery_fee(item, base, free, extra)
+        await _apply_delivery_estimates(db, items, lat, lng, base, free, extra)
         result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
         public_cache.put(cache_key, [row.model_dump() for row in result])
         return result
@@ -300,8 +345,7 @@ async def list_restaurants(
             )
     items = [RestaurantListItem.model_validate(r) for r in restaurants]
     base, free, extra = await _delivery_pricing(db)
-    for item in items:
-        item.estimated_delivery_fee = _estimate_delivery_fee(item, base, free, extra)
+    await _apply_delivery_estimates(db, items, lat, lng, base, free, extra)
     result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
     public_cache.put(cache_key, [row.model_dump() for row in result])
     return result

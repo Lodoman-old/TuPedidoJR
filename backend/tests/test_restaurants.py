@@ -459,6 +459,63 @@ async def test_platform_delivery_fee_is_estimated_not_zero(
     assert float(row["estimated_delivery_fee"]) == 25.0
 
 
+async def test_platform_delivery_fee_uses_route_distance_and_integer_rounding(
+    client: AsyncClient, db_session, owner_token, monkeypatch
+):
+    from app.core.security import decode_access_token
+    from app.services import route_service, settings_cache
+    from app.services.setting_service import set_setting
+
+    payload = decode_access_token(owner_token)
+    rid = uuid.uuid4()
+    db_session.add(Restaurant(
+        id=rid, name="Envío Ruta Real", owner_id=payload["sub"],
+        location="SRID=4326;POINT(-99.13 19.43)",
+        address="Calle 1", is_open=True, rating=4.0,
+        delivery_mode="platform", delivery_fee=0,
+        delivery_radius_m=5000,
+        affiliation_expires_at=date.today() + timedelta(days=365),
+    ))
+    await db_session.commit()
+    settings_cache.clear()
+    await set_setting(db_session, "DELIVERY_BASE_FEE", "25")
+    await set_setting(db_session, "DELIVERY_FREE_RADIUS_KM", "1.5")
+    await set_setting(db_session, "DELIVERY_EXTRA_FEE_PER_KM", "5")
+    await set_setting(db_session, "OSRM_URL", "http://osrm.test")
+
+    class FakeResponse:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"routes": [{"distance": 1900.0, "duration": 300.0}]}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(route_service.httpx, "AsyncClient", FakeClient)
+    route_service.clear_route_cache()
+
+    resp = await client.get(
+        "/api/v1/restaurants", params={"lat": 19.45, "lng": -99.13}
+    )
+    assert resp.status_code == 200
+    row = next(r for r in resp.json() if r["id"] == str(rid))
+    assert round(float(row["distance_m"])) == 1900
+    # 1.9 km con radio 1.5 km: 25 + 0.4 * 5 = 27, igual que el checkout.
+    assert float(row["estimated_delivery_fee"]) == 27.0
+
+
 def _menu_csv(rows: list[list[str]], delimiter: str = ",") -> bytes:
     lines = [delimiter.join(row) for row in rows]
     return ("\n".join(lines) + "\n").encode("utf-8")

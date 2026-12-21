@@ -14,6 +14,7 @@ from app.api.v1.chat_ops import router as chat_ops_router
 from app.api.v1.chat_ws import router as chat_ws_router
 from app.api.v1.payments import router as payments_router
 from app.api.v1.profile import router as profile_router
+from app.api.v1.multi_orders import router as multi_orders_router
 from app.api.v1.coupons import router as coupons_router
 from app.api.v1.geocode import router as geocode_router
 from app.api.v1.mandados import router as mandados_router
@@ -69,6 +70,7 @@ router.include_router(restaurant_reservations_router, prefix="/restaurants", tag
 router.include_router(store_requests_router, prefix="/store-requests", tags=["Solicitudes de tienda"])
 router.include_router(store_requests_store_router, prefix="/restaurants", tags=["Solicitudes de tienda"])
 router.include_router(orders_router, prefix="/orders", tags=["Pedidos"])
+router.include_router(multi_orders_router, prefix="/multi-orders", tags=["Pedidos multinegocio"])
 router.include_router(delivery_router, prefix="/delivery", tags=["Repartidores"])
 router.include_router(reviews_router, prefix="/reviews", tags=["Reseñas"])
 router.include_router(chat_router, prefix="/chat", tags=["Chat"])

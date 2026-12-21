@@ -208,9 +208,17 @@ tres negocios ($15) + costo por servicio ($5).
   `orders.parent_order_id`, modelos `OrderGroup`/`Order`, flags
   `MULTI_BUSINESS_*` en ajustes y pruebas de regresión. Sin cambios al flujo
   actual.
-- **Fase 1:** backend de preview/creación, pagos por transferencia o efectivo,
-  inventario, comisiones y reparto con subpedidos.
-- **Fase 2:** carrito multinegocio, checkout y pantalla de pedido padre.
+- **Fase 1 (núcleo completado):** backend con
+  `POST /api/v1/multi-orders/preview`, `POST /api/v1/multi-orders`,
+  `GET /api/v1/multi-orders`, `GET /api/v1/multi-orders/{id}` y
+  `POST /api/v1/multi-orders/{id}/switch-to-cash`. Incluye cálculo de envío
+  base + extras, servicio único, comisiones por subpedido, cupones por negocio,
+  membresía (envío base + 5% global), inventario atómico y pagos únicamente por
+  transferencia o efectivo. Pendiente de esta fase: validación de transferencia
+  (CEP/comprobante) a nivel pedido padre y notificaciones específicas de pago
+  aprobado.
+- **Fase 2:** validación de transferencia del padre, carrito multinegocio,
+  checkout y pantalla de pedido padre.
 - **Fase 3:** panel de repartidor con recolecciones agrupadas y ajustes de
   cancelación.
 - **Fase 4:** reutilizar el pedido padre en pedidos grupales y evaluar efectivo.

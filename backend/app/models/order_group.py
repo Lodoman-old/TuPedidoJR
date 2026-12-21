@@ -68,3 +68,7 @@ class OrderGroup(TimestampMixin, Base):
         lazy="selectin",
         foreign_keys="Order.parent_order_id",
     )
+
+    @property
+    def total_to_pay(self):
+        return self.total or 0

@@ -9,6 +9,7 @@ from app.api.deps import require_superuser
 from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.order import Order
+from app.models.order_group import OrderGroup
 from app.models.rental_booking import RentalBooking
 from app.models.user_membership import UserMembership
 from app.models.membership_plan import MembershipPlan
@@ -16,6 +17,10 @@ from app.models.receipt_validation import ReceiptValidation
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.services import recarga_service
+from app.services.multi_order_payment_service import (
+    apply_preapproved_group_transfer,
+    settle_group_transfer,
+)
 from app.services.order_transfer_service import (
     apply_preapproved_transfer,
     settle_order_transfer,
@@ -35,6 +40,7 @@ ENTITY_LABELS = {
     "rental_payment": "Pago de renta o alojamiento",
     "affiliation_payment": "Afiliación anual",
     "order_transfer": "Transferencia de pedido",
+    "multi_order_transfer": "Transferencia de pedido multinegocio",
     "recarga_transfer": "Transferencia de recarga",
     "balance_payment": "Pago de saldo pendiente",
     "membership_payment": "Membresía de envíos",
@@ -168,10 +174,23 @@ async def receipt_contact(
     record = await db.get(ReceiptValidation, _uuid(receipt_id))
     if not record:
         raise HTTPException(status_code=404, detail="Comprobante no encontrado")
-    if record.entity_type != "order_transfer":
+    if record.entity_type not in ("order_transfer", "multi_order_transfer"):
         raise HTTPException(
             status_code=400, detail="Este comprobante no es de un pedido"
         )
+    if record.entity_type == "multi_order_transfer":
+        group = await db.get(OrderGroup, record.entity_id)
+        if not group:
+            raise HTTPException(status_code=404, detail="Pedido no encontrado")
+        customer = await db.get(User, group.user_id) if group.user_id else None
+        return {
+            "name": customer.name if customer else "cliente",
+            "phone": _whatsapp_number(customer.phone if customer else None),
+            "order_id": str(group.id),
+            "order_short": str(group.id)[:8].upper(),
+            "amount": str(group.total_to_pay or 0),
+            "status": record.status,
+        }
     order = await db.get(Order, record.entity_id)
     if not order:
         raise HTTPException(status_code=404, detail="Pedido no encontrado")
@@ -206,6 +225,16 @@ async def revalidate(
                 db, record, actor_id=current_user.id
             )
         await db.commit()
+    elif record.entity_type == "multi_order_transfer":
+        if record.status == "high":
+            await settle_group_transfer(
+                db, record, True, actor_id=current_user.id
+            )
+        elif record.status == "preapproved":
+            await apply_preapproved_group_transfer(
+                db, record, actor_id=current_user.id
+            )
+        await db.commit()
     elif record.entity_type == "balance_payment" and record.status == "high":
         await settle_balance_payment_record(db, record, True)
         await db.commit()
@@ -237,6 +266,8 @@ async def _settle_entity(db: AsyncSession, record: ReceiptValidation, approved: 
         return await _settle_affiliation(db, record, approved)
     elif record.entity_type == "order_transfer":
         await settle_order_transfer(db, record, approved)
+    elif record.entity_type == "multi_order_transfer":
+        await settle_group_transfer(db, record, approved)
     elif record.entity_type == "balance_payment":
         await settle_balance_payment_record(db, record, approved)
     elif record.entity_type == "recarga_transfer":

@@ -2,6 +2,7 @@
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 from sqlalchemy import func, select
 
@@ -9,9 +10,11 @@ from app.core.security import decode_access_token
 from app.models.membership_plan import MembershipPlan
 from app.models.order import Order
 from app.models.order_group import OrderGroup
+from app.models.receipt_validation import ReceiptValidation
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.models.user_membership import MembershipDeliveryUse, UserMembership
+from app.services import multi_order_payment_service
 from app.services.setting_service import set_setting
 
 
@@ -333,3 +336,145 @@ async def test_multi_order_membership_covers_base_delivery_and_5_percent(
     )
     assert use is not None
     assert Decimal(use.amount) == Decimal("25.00")
+
+
+async def _fake_accounts(db):
+    return [{
+        "clabe": "012345678901234567",
+        "bank_code": "012",
+        "bank_name": "Banco Prueba",
+        "holder": "TuPedidoJR",
+    }]
+
+
+async def test_multi_order_transfer_validated_with_cep_key(
+    client, db_session, monkeypatch,
+):
+    token, _customer_id, restaurants = await _setup(client, db_session)
+    await set_setting(db_session, "TRANSFER_ENABLED", "true")
+    await set_setting(db_session, "CEP_ENABLED", "true")
+    created = await client.post(
+        "/api/v1/multi-orders",
+        json=_body(restaurants[:2], payment_method="transfer"),
+        headers=_headers(token),
+    )
+    assert created.status_code == 201, created.text
+    group_id = created.json()["id"]
+
+    monkeypatch.setattr(
+        multi_order_payment_service.bank_service,
+        "receiver_accounts",
+        _fake_accounts,
+    )
+
+    async def fake_validate_transfer(**kwargs):
+        return {"ok": True, "clave": kwargs.get("clave_rastreo")}
+
+    monkeypatch.setattr(
+        multi_order_payment_service, "validate_transfer", fake_validate_transfer
+    )
+    resp = await client.post(
+        f"/api/v1/multi-orders/{group_id}/validate-transfer",
+        json={"clave_rastreo": "1234567890", "sender_bank": "01400"},
+        headers=_headers(token),
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["payment_status"] == "approved"
+    assert resp.json()["cep_status"] == "valid"
+    group = await db_session.get(OrderGroup, uuid.UUID(group_id))
+    await db_session.refresh(group)
+    assert group.payment_status == "approved"
+    assert group.cep_status == "valid"
+    assert group.transfer_tracking_key == "1234567890"
+    children = list(
+        (
+            await db_session.execute(
+                select(Order).where(Order.parent_order_id == group.id)
+            )
+        ).scalars().all()
+    )
+    assert children and all(child.payment_status == "approved" for child in children)
+
+
+async def test_multi_order_transfer_receipt_preapproved_and_admin_settle(
+    client, db_session, monkeypatch,
+):
+    token, _customer_id, restaurants = await _setup(client, db_session)
+    await set_setting(db_session, "TRANSFER_ENABLED", "true")
+    await set_setting(db_session, "CEP_ENABLED", "true")
+    await set_setting(db_session, "RECEIPT_VALIDATION_PROVIDER", "apicep")
+    await set_setting(db_session, "RECEIPT_VALIDATION_ENABLED", "true")
+    await set_setting(db_session, "APICEP_API_KEY", "test-key")
+    created = await client.post(
+        "/api/v1/multi-orders",
+        json=_body(restaurants[:2], payment_method="transfer"),
+        headers=_headers(token),
+    )
+    assert created.status_code == 201, created.text
+    group_id = created.json()["id"]
+
+    monkeypatch.setattr(
+        multi_order_payment_service.bank_service,
+        "receiver_accounts",
+        _fake_accounts,
+    )
+
+    async def fake_save_document(file):
+        return "/tmp/multi-receipt.pdf"
+
+    async def fake_validate_receipt(*args, **kwargs):
+        assert args[1] == "multi_order_transfer"
+        return SimpleNamespace(
+            status="high",
+            extracted={
+                "trackingKey": "9988776655",
+                "senderBank": "014",
+            },
+            issues=[],
+            summary=None,
+            error=None,
+        )
+
+    monkeypatch.setattr(
+        multi_order_payment_service, "save_document", fake_save_document
+    )
+    monkeypatch.setattr(
+        multi_order_payment_service,
+        "create_and_validate",
+        fake_validate_receipt,
+    )
+    resp = await client.post(
+        f"/api/v1/multi-orders/{group_id}/validate-transfer-receipt",
+        files={"file": ("receipt.pdf", b"%PDF-1.4", "application/pdf")},
+        headers=_headers(token),
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["payment_status"] == "approved"
+
+    # Rechazo/confirmación manual de un comprobante en revisión.
+    await set_setting(db_session, "TRANSFER_ENABLED", "true")
+    second = await client.post(
+        "/api/v1/multi-orders",
+        json=_body(restaurants[:2], payment_method="transfer"),
+        headers=_headers(token),
+    )
+    assert second.status_code == 201, second.text
+    second_id = uuid.UUID(second.json()["id"])
+    record = ReceiptValidation(
+        entity_type="multi_order_transfer",
+        entity_id=second_id,
+        file_url="/tmp/receipt.pdf",
+        expected_amount=Decimal(second.json()["total"]),
+        expected_kind="transfer_receipt",
+        status="review",
+        extracted={"trackingKey": "1122334455", "senderBank": "014"},
+    )
+    db_session.add(record)
+    await db_session.commit()
+    await multi_order_payment_service.settle_group_transfer(
+        db_session, record, True
+    )
+    group = await db_session.get(OrderGroup, second_id)
+    await db_session.refresh(group)
+    assert group.payment_status == "approved"
+    assert group.cep_status == "valid"

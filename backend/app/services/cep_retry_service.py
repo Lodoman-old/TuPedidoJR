@@ -9,10 +9,15 @@ from sqlalchemy import select
 
 from app.db.session import async_session
 from app.models.order import Order
+from app.models.order_group import OrderGroup
 from app.models.receipt_validation import ReceiptValidation
 from app.models.user import User
 from app.services import recarga_service
 from app.services.cep_validation_service import banxico_open
+from app.services.multi_order_payment_service import (
+    charge_failed_group_transfer,
+    settle_group_transfer,
+)
 from app.services.order_service import get_setting_value
 from app.services.order_transfer_service import (
     charge_failed_transfer,
@@ -30,6 +35,14 @@ async def _order_info(db, record: ReceiptValidation):
         return None, None, "Cliente"
     customer = await db.get(User, order.user_id) if order.user_id else None
     return order, customer, customer.name if customer else "Cliente"
+
+
+async def _group_info(db, record: ReceiptValidation):
+    group = await db.get(OrderGroup, record.entity_id)
+    if not group:
+        return None, None, "Cliente"
+    customer = await db.get(User, group.user_id) if group.user_id else None
+    return group, customer, customer.name if customer else "Cliente"
 
 
 async def _max_attempts(db) -> int:
@@ -55,7 +68,7 @@ async def retry_pending_cep(limit: int = 20) -> int:
             select(ReceiptValidation)
             .where(
                 ReceiptValidation.entity_type.in_(
-                    ("order_transfer", "recarga_transfer")
+                    ("order_transfer", "multi_order_transfer", "recarga_transfer")
                 ),
                 ReceiptValidation.status.in_(("pending_cep", "preapproved")),
                 ReceiptValidation.created_at >= cutoff,
@@ -112,6 +125,123 @@ async def retry_pending_cep(limit: int = 20) -> int:
                     if attempts >= max_attempts:
                         record.status = "review"
                         record.summary = "Se agotaron los reintentos con Banxico."
+                        await db.commit()
+                    continue
+                await db.commit()
+                continue
+
+            if record.entity_type == "multi_order_transfer":
+                group, _, customer_name = await _group_info(db, record)
+                if not group:
+                    record.status = "review"
+                    record.summary = "El pedido ya no existe."
+                    await db.commit()
+                    continue
+                if attempts >= max_attempts:
+                    if was_preapproved:
+                        await charge_failed_group_transfer(
+                            db,
+                            record,
+                            "Banxico no confirmó la transferencia después del margen.",
+                        )
+                        await db.commit()
+                    else:
+                        record.status = "review"
+                        record.summary = "Se agotaron los reintentos con Banxico."
+                        record.extracted = extracted
+                        await db.commit()
+                        await notify_admin_transfer_review(
+                            str(group.id),
+                            group.total_to_pay,
+                            customer_name,
+                            "Se agotaron los reintentos con Banxico.",
+                        )
+                    continue
+                try:
+                    record = await revalidate_receipt(db, record)
+                except Exception:
+                    logger.exception(
+                        "Falló el reintento CEP del pedido multinegocio %s",
+                        record.id,
+                    )
+                    continue
+                processed += 1
+                extracted = dict(record.extracted or {})
+                if record.status == "high":
+                    await settle_group_transfer(db, record, True)
+                    await db.commit()
+                    continue
+                if (record.extracted or {}).get("_same_bank"):
+                    extracted["_retry_disabled"] = True
+                    record.extracted = extracted
+                    if was_preapproved:
+                        record.status = "preapproved"
+                    else:
+                        record.status = "review"
+                        record.summary = (
+                            "Mismo banco: Banxico no emite CEP. Verifica el ingreso."
+                        )
+                    await db.commit()
+                    if not was_preapproved:
+                        await notify_admin_transfer_review(
+                            str(group.id),
+                            group.total_to_pay,
+                            customer_name,
+                            "Mismo banco: verifica el ingreso manualmente.",
+                        )
+                    continue
+                if record.status == "pending_cep":
+                    attempts += 1
+                    extracted["cep_retry_count"] = attempts
+                    record.status = (
+                        "preapproved" if was_preapproved else "pending_cep"
+                    )
+                    record.extracted = extracted
+                    record.summary = (
+                        "Banxico todavía no confirma el pago. Se reintentará."
+                    )
+                    await db.commit()
+                    if attempts >= max_attempts:
+                        if was_preapproved:
+                            await charge_failed_group_transfer(
+                                db,
+                                record,
+                                "Banxico no confirmó la transferencia.",
+                            )
+                            await db.commit()
+                        else:
+                            record.status = "review"
+                            record.summary = "Se agotaron los reintentos con Banxico."
+                            await db.commit()
+                            await notify_admin_transfer_review(
+                                str(group.id),
+                                group.total_to_pay,
+                                customer_name,
+                                "Se agotaron los reintentos con Banxico.",
+                            )
+                    continue
+                if was_preapproved:
+                    if record.status == "preapproved":
+                        attempts += 1
+                        extracted["cep_retry_count"] = attempts
+                        record.extracted = extracted
+                        await db.commit()
+                        continue
+                    attempts += 1
+                    extracted["cep_retry_count"] = attempts
+                    record.extracted = extracted
+                    if attempts >= max_attempts:
+                        await charge_failed_group_transfer(
+                            db,
+                            record,
+                            record.error
+                            or record.summary
+                            or "Banxico no confirmó la transferencia.",
+                        )
+                        await db.commit()
+                    else:
+                        record.status = "preapproved"
+                        record.summary = "Banxico aún no confirma. Se reintentará."
                         await db.commit()
                     continue
                 await db.commit()

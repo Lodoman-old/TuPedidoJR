@@ -12,12 +12,14 @@ from app.api.deps import require_superuser
 from app.db.session import get_db
 from app.models.balance_payment import BalancePayment
 from app.models.order import Order
+from app.models.order_group import OrderGroup
 from app.models.recarga_order import RecargaOrder
 from app.models.receipt_validation import ReceiptValidation
 from app.models.user import User
 from app.services import recarga_service
 from app.services.balance_payment_service import settle_balance_payment_record
 from app.services.cep_validation_service import banxico_open
+from app.services.multi_order_payment_service import settle_group_transfer
 from app.services.order_transfer_service import settle_order_transfer
 from app.services.phone_service import normalize_phone
 from app.services.receipt_validation_service import revalidate_receipt
@@ -38,6 +40,7 @@ STATUS_LABELS = {
 }
 ENTITY_LABELS = {
     "order_transfer": "Transferencia de pedido",
+    "multi_order_transfer": "Transferencia de pedido multinegocio",
     "recarga_transfer": "Transferencia de recarga",
     "balance_payment": "Pago de saldo pendiente",
 }
@@ -54,6 +57,7 @@ async def _record_row(
     db: AsyncSession, record: ReceiptValidation
 ) -> dict:
     order = None
+    group = None
     payment = None
     recarga = None
     customer = None
@@ -64,6 +68,10 @@ async def _record_row(
         if order:
             customer = await db.get(User, order.user_id)
             order_link = f"/web/orders/{order.id}"
+    elif record.entity_type == "multi_order_transfer":
+        group = await db.get(OrderGroup, record.entity_id)
+        if group:
+            customer = await db.get(User, group.user_id)
     elif record.entity_type == "balance_payment":
         payment = await db.get(BalancePayment, record.entity_id)
         if payment:
@@ -80,6 +88,8 @@ async def _record_row(
     amount = record.expected_amount
     if order is not None and order.total is not None:
         amount = order.total_to_pay
+    elif group is not None and group.total is not None:
+        amount = group.total_to_pay
     elif payment is not None and payment.amount is not None:
         amount = payment.amount
     elif recarga is not None and recarga.total is not None:
@@ -98,6 +108,8 @@ async def _record_row(
     short = ""
     if order is not None:
         short = str(order.id)[:8].upper()
+    elif group is not None:
+        short = str(group.id)[:8].upper()
     elif payment is not None:
         short = str(payment.id)[:8].upper()
     elif recarga is not None:
@@ -138,7 +150,12 @@ async def transfers_summary(
         select(ReceiptValidation)
         .where(
             ReceiptValidation.entity_type.in_(
-                ("order_transfer", "balance_payment", "recarga_transfer")
+                (
+                    "order_transfer",
+                    "multi_order_transfer",
+                    "balance_payment",
+                    "recarga_transfer",
+                )
             ),
             ReceiptValidation.status.in_(RELEVANT),
         )
@@ -200,7 +217,12 @@ async def revalidate_pending_transfers(
         select(ReceiptValidation)
         .where(
             ReceiptValidation.entity_type.in_(
-                ("order_transfer", "balance_payment", "recarga_transfer")
+                (
+                    "order_transfer",
+                    "multi_order_transfer",
+                    "balance_payment",
+                    "recarga_transfer",
+                )
             ),
             ReceiptValidation.status.in_(UNRESOLVED),
         )
@@ -216,6 +238,8 @@ async def revalidate_pending_transfers(
         if record.status == "high":
             if record.entity_type == "order_transfer":
                 await settle_order_transfer(db, record, True)
+            elif record.entity_type == "multi_order_transfer":
+                await settle_group_transfer(db, record, True)
             elif record.entity_type == "balance_payment":
                 await settle_balance_payment_record(db, record, True)
             elif record.entity_type == "recarga_transfer":

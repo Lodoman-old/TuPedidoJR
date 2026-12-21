@@ -9,7 +9,12 @@ from sqlalchemy import or_, select
 
 from app.db.session import async_session
 from app.models.order import Order
+from app.models.order_group import OrderGroup
 from app.models.receipt_validation import ReceiptValidation
+from app.services.multi_order_payment_service import (
+    cancel_unpaid_group_transfer,
+    charge_failed_group_transfer,
+)
 from app.services.order_service import get_setting_value
 from app.services.order_transfer_service import (
     cancel_unpaid_transfer,
@@ -34,6 +39,7 @@ async def expire_unpaid_transfer_orders(limit: int = 20) -> int:
         result = await db.execute(
             select(Order)
             .where(
+                Order.parent_order_id.is_(None),
                 Order.payment_method == "transfer",
                 Order.payment_status != "approved",
                 Order.status == "pending",
@@ -69,6 +75,46 @@ async def expire_unpaid_transfer_orders(limit: int = 20) -> int:
                 await cancel_unpaid_transfer(
                     db,
                     order,
+                    "No se confirmó el pago por transferencia a tiempo.",
+                )
+            processed += 1
+
+        groups_result = await db.execute(
+            select(OrderGroup)
+            .where(
+                OrderGroup.payment_method == "transfer",
+                OrderGroup.payment_status != "approved",
+                OrderGroup.status == "pending",
+                OrderGroup.created_at <= cutoff,
+                or_(
+                    OrderGroup.cep_status.is_(None),
+                    OrderGroup.cep_status != "pending_cep",
+                ),
+            )
+            .order_by(OrderGroup.created_at)
+            .limit(limit)
+        )
+        for group in groups_result.scalars().all():
+            record = await db.scalar(
+                select(ReceiptValidation)
+                .where(
+                    ReceiptValidation.entity_type == "multi_order_transfer",
+                    ReceiptValidation.entity_id == group.id,
+                )
+                .order_by(ReceiptValidation.created_at.desc())
+                .limit(1)
+            )
+            if record and record.status not in ("approved", "high", "preapproved"):
+                await charge_failed_group_transfer(
+                    db,
+                    record,
+                    "No se confirmó el pago dentro del tiempo de revisión.",
+                )
+                await db.commit()
+            else:
+                await cancel_unpaid_group_transfer(
+                    db,
+                    group,
                     "No se confirmó el pago por transferencia a tiempo.",
                 )
             processed += 1

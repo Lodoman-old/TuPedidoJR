@@ -992,7 +992,7 @@ async def _fallback_with_gemini(
         ):
             same_bank = False
 
-    if record.entity_type != "order_transfer":
+    if record.entity_type not in ("order_transfer", "multi_order_transfer"):
         gemini.extracted = {
             **(gemini.extracted or {}),
             "_same_bank": same_bank,

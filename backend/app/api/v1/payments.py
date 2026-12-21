@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal, InvalidOperation
 
 import clabe
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -82,11 +83,37 @@ async def _payment_flags(db: AsyncSession) -> dict:
     recharges_enabled = (
         await get_setting(db, "RECHARGES_ENABLED", "false")
     ).lower() == "true"
+    try:
+        delivery_base_fee = Decimal(
+            await get_setting(db, "DELIVERY_BASE_FEE", "25.0") or "25.0"
+        )
+    except (InvalidOperation, TypeError, ValueError):
+        delivery_base_fee = Decimal("25.00")
+    multi_business_enabled = (
+        await get_setting(db, "MULTI_BUSINESS_ORDERS_ENABLED", "false")
+    ).lower() == "true"
+    try:
+        multi_max_businesses = int(
+            await get_setting(db, "MULTI_BUSINESS_MAX_BUSINESSES", "3") or 3
+        )
+    except (TypeError, ValueError):
+        multi_max_businesses = 3
+    multi_max_businesses = max(2, multi_max_businesses)
+    try:
+        multi_extra_fee = Decimal(
+            await get_setting(db, "MULTI_BUSINESS_EXTRA_FEE", "10.0") or "10.0"
+        )
+    except (InvalidOperation, TypeError, ValueError):
+        multi_extra_fee = Decimal("10.00")
     return {
         "cash_enabled": True,
         "recharges_enabled": recharges_enabled,
         "mp_enabled": mp_enabled,
         "transfer_enabled": transfer_enabled,
+        "delivery_base_fee": f"{delivery_base_fee:.2f}",
+        "multi_business_enabled": multi_business_enabled,
+        "multi_business_max_businesses": multi_max_businesses,
+        "multi_business_extra_fee": f"{multi_extra_fee:.2f}",
         "cep_enabled": cep_enabled,
         "receipt_validation_provider": receipt_provider,
         "banxico_open": banxico_is_open,

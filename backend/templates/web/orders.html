@@ -76,16 +76,48 @@
         restoSection.classList.add('d-none');
       }
 
-      // Load customer orders
-      const orders = await listOrders();
-      if (orders.length === 0 && myRestaurants.length === 0) {
+      // Load customer orders (single-business and multi-business groups)
+      const [allOrders, multiData] = await Promise.all([
+        listOrders(),
+        listMultiOrders().catch(() => ({ groups: [] })),
+      ]);
+      const orders = (allOrders || []).filter(o => !o.parent_order_id);
+      const multiGroups = multiData.groups || [];
+      if (orders.length === 0 && multiGroups.length === 0 && myRestaurants.length === 0) {
         container.innerHTML = '';
         empty.classList.remove('d-none');
         return;
       }
       empty.classList.add('d-none');
-      if (orders.length > 0) {
-        container.innerHTML = (myRestaurants.length > 0 ? '<h5 class="mb-2 mt-3">Mis pedidos</h5>' : '<h5 class="mb-2">Mis pedidos</h5>') + orders.map(o => `
+      const oesc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]));
+      const cards = [];
+      multiGroups.forEach(g => {
+        const dateLabel = g.placed_at ? new Date(g.placed_at).toLocaleDateString('es-MX', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : '';
+        const names = (g.businesses || []).map(b => b.restaurant_name || 'Negocio').join(' · ');
+        cards.push({
+          placed_at: g.placed_at || '',
+          html: `
+          <div class="card p-3 mb-2 order-card" onclick="window.location='/web/multi-orders/${g.id}'">
+            <div class="d-flex justify-content-between align-items-center">
+              <div>
+                <strong><i class="bi bi-shop"></i> Pedido múltiple #${g.id.slice(0, 8)}</strong>
+                <div class="small text-muted">${oesc(names)}</div>
+                <div class="small text-muted">${dateLabel} · ${(g.businesses || []).length} negocios</div>
+              </div>
+              <div class="text-end">
+                <span class="status-pill ${STATUS_COLORS[g.status] || 'bg-secondary'}">${STATUS_LABELS[g.status] || g.status}</span>
+                <div class="fw-bold mt-1">$${parseFloat(g.total_to_pay ?? g.total).toFixed(2)}</div>
+              </div>
+            </div>
+          </div>`,
+        });
+      });
+      orders.forEach(o => {
+        cards.push({
+          placed_at: o.placed_at || '',
+          html: `
           <div class="card p-3 mb-2 order-card" onclick="window.location='/web/orders/${o.id}'">
             <div class="d-flex justify-content-between align-items-center">
               <div>
@@ -98,7 +130,12 @@
                 ${o.status === 'delivered' ? '<div class="small mt-1 text-warning fw-bold"><i class="bi bi-star-fill"></i> Califica tu pedido</div>' : ''}
               </div>
             </div>
-          </div>`).join('');
+          </div>`,
+        });
+      });
+      cards.sort((a, b) => new Date(b.placed_at || 0) - new Date(a.placed_at || 0));
+      if (cards.length) {
+        container.innerHTML = (myRestaurants.length > 0 ? '<h5 class="mb-2 mt-3">Mis pedidos</h5>' : '<h5 class="mb-2">Mis pedidos</h5>') + cards.map(c => c.html).join('');
       } else {
         container.innerHTML = '';
       }

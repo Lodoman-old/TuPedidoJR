@@ -433,6 +433,33 @@
   <script>
 const API_BASE = '/api/v1';
 const APP_TZ = 'America/Mexico_City';
+let publicAppConfig = {
+  multi_business_enabled: false,
+  multi_business_max_businesses: 3,
+  multi_business_extra_fee: '10.00',
+  transfer_enabled: false,
+};
+async function loadPublicAppConfig() {
+  try {
+    const r = await fetch(`${API_BASE}/payments/config`);
+    if (r.ok) {
+      const data = await r.json();
+      publicAppConfig = { ...publicAppConfig, ...data };
+    }
+  } catch (e) { /* configuración opcional */ }
+  return publicAppConfig;
+}
+function syncCartRestaurantId(cart) {
+  try {
+    if (!cart || !cart.length) {
+      sessionStorage.removeItem('cartRestaurantId');
+      return;
+    }
+    const first = cart.find(i => i.restaurant_id);
+    if (first) sessionStorage.setItem('cartRestaurantId', first.restaurant_id);
+    else sessionStorage.removeItem('cartRestaurantId');
+  } catch (e) { /* almacenamiento no disponible */ }
+}
 (function forceMexicoTime() {
   const wrap = (original) => function (locales, options) {
     return original.call(this, locales || 'es-MX', Object.assign({ timeZone: APP_TZ }, options || {}));
@@ -944,6 +971,38 @@ async function updateRefundAccount(orderId, holder, bank, clabe) {
 }
 async function listOrders() { return await apiRequest('GET', '/orders'); }
 async function getOrder(id) { return await apiRequest('GET', `/orders/${id}`); }
+async function previewMultiOrder(payload) {
+  return await apiRequest('POST', '/multi-orders/preview', payload);
+}
+async function createMultiOrder(payload) {
+  return await apiRequest('POST', '/multi-orders', payload);
+}
+async function listMultiOrders() { return await apiRequest('GET', '/multi-orders'); }
+async function getMultiOrder(id) { return await apiRequest('GET', `/multi-orders/${id}`); }
+async function switchMultiOrderToCash(id) {
+  return await apiRequest('POST', `/multi-orders/${id}/switch-to-cash`, {});
+}
+async function validateMultiOrderTransfer(id, payload) {
+  return await apiRequest('POST', `/multi-orders/${id}/validate-transfer`, payload);
+}
+async function validateMultiOrderTransferReceipt(id, file) {
+  const token = sessionStorage.getItem('token');
+  const formData = new FormData();
+  formData.append('file', file);
+  const headers = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const r = await fetch(`${API_BASE}/multi-orders/${id}/validate-transfer-receipt`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const detail = typeof data.detail === 'string' ? data.detail : `Error ${r.status}`;
+    throw new Error(detail);
+  }
+  return data;
+}
 async function cancelOrder(id, reason) {
   return await apiRequest('POST', `/orders/${id}/cancel`, { reason: reason || null });
 }
@@ -1807,6 +1866,7 @@ function clearServerCart() {
 }
 function saveCart(cart) {
   sessionStorage.setItem('cart', JSON.stringify(cart));
+  syncCartRestaurantId(cart);
   updateCartBadge();
   if (!cart.length) {
     clearTimeout(cartSyncTimer);
@@ -1938,23 +1998,32 @@ function addToCart(item) {
   item.option_names = item.option_names || [];
   item.line_key = cartLineKey(item);
   let cart = getCart();
-  const currentRid = sessionStorage.getItem('cartRestaurantId')
-    || (cart.find(i => i.restaurant_id) || {}).restaurant_id;
-  if (cart.length && item.restaurant_id && currentRid && currentRid !== item.restaurant_id) {
-    const ok = window.confirm(
-      `Tu carrito tiene productos de otro negocio. Cada pedido va a un solo negocio.
+  const cartRids = [...new Set(cart.map(i => i.restaurant_id).filter(Boolean))];
+  const targetRid = item.restaurant_id ? String(item.restaurant_id) : null;
+  if (cart.length && targetRid && cartRids.length && !cartRids.includes(targetRid)) {
+    const maxBusinesses = Math.max(2, Number(publicAppConfig.multi_business_max_businesses || 3) || 3);
+    if (publicAppConfig.multi_business_enabled) {
+      if (cartRids.length >= maxBusinesses) {
+        const msg = `Puedes combinar hasta ${maxBusinesses} negocios en un mismo pedido.`;
+        if (typeof showToast === 'function') showToast(msg, 'warning');
+        else window.alert(msg);
+        return false;
+      }
+    } else {
+      const ok = window.confirm(
+        `Tu carrito tiene productos de otro negocio. Cada pedido va a un solo negocio.
 
 ¿Quieres vaciar el carrito y empezar uno nuevo con este negocio?`
-    );
-    if (!ok) return false;
-    cart = [];
-    sessionStorage.removeItem('cartRestaurantId');
+      );
+      if (!ok) return false;
+      cart = [];
+      sessionStorage.removeItem('cartRestaurantId');
+    }
   }
   const existing = cart.find(i => (i.line_key || cartLineKey(i)) === item.line_key);
   if (existing) existing.quantity += item.quantity;
   else cart.push(item);
   saveCart(cart);
-  if (item.restaurant_id) sessionStorage.setItem('cartRestaurantId', item.restaurant_id);
   if (item.restaurant_id) {
     trackBusinessEvent('add_to_cart', item.restaurant_id, {
       menu_item_id: item.menu_item_id,
@@ -1980,21 +2049,31 @@ function setCartQuantity(menuItemId, qty, meta) {
   const quantity = Math.max(0, Math.min(99, parseInt(qty, 10) || 0));
   const key = meta ? cartLineKey({ menu_item_id: menuItemId, option_ids: meta.option_ids || [] }) : menuItemId;
   let existing = findCartLine(cart, key);
-  const currentRid = sessionStorage.getItem('cartRestaurantId')
-    || (cart.find(i => i.restaurant_id) || {}).restaurant_id;
+  const cartRids = [...new Set(cart.map(i => i.restaurant_id).filter(Boolean))];
+  const targetRid = meta && meta.restaurant_id ? String(meta.restaurant_id) : null;
   if (
-    quantity > 0 && !existing && meta && meta.restaurant_id
-    && currentRid && currentRid !== meta.restaurant_id
+    quantity > 0 && !existing && targetRid
+    && cartRids.length && !cartRids.includes(targetRid)
   ) {
-    const ok = window.confirm(
-      `Tu carrito tiene productos de otro negocio. Cada pedido va a un solo negocio.
+    const maxBusinesses = Math.max(2, Number(publicAppConfig.multi_business_max_businesses || 3) || 3);
+    if (publicAppConfig.multi_business_enabled) {
+      if (cartRids.length >= maxBusinesses) {
+        const msg = `Puedes combinar hasta ${maxBusinesses} negocios en un mismo pedido.`;
+        if (typeof showToast === 'function') showToast(msg, 'warning');
+        else window.alert(msg);
+        return 0;
+      }
+    } else {
+      const ok = window.confirm(
+        `Tu carrito tiene productos de otro negocio. Cada pedido va a un solo negocio.
 
 ¿Quieres vaciar el carrito y empezar uno nuevo con este negocio?`
-    );
-    if (!ok) return 0;
-    cart = [];
-    existing = null;
-    sessionStorage.removeItem('cartRestaurantId');
+      );
+      if (!ok) return 0;
+      cart = [];
+      existing = null;
+      sessionStorage.removeItem('cartRestaurantId');
+    }
   }
   if (quantity === 0) {
     cart = cart.filter(i => (i.line_key || cartLineKey(i)) !== key && i.menu_item_id !== menuItemId);
@@ -2802,6 +2881,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       if (token) startHeartbeat();
       if (token && sessionStorage.getItem('is_delivery') === 'true' && enforceDeliveryGuard(true)) return;
       if (token) initCapacitorPush();
+      loadPublicAppConfig();
       if (token) {
         ensureAuthCartSynced().then(() => hydrateCartFromServer());
       } else {

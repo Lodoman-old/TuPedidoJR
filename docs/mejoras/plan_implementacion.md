@@ -219,7 +219,13 @@ tres negocios ($15) + costo por servicio ($5).
   únicamente por transferencia o efectivo, validación CEP/comprobante del padre,
   aprobación/rechazo en administración, reintentos CEP, expiración de
   transferencias y liberación de recursos al cancelar.
-- **Fase 2:** carrito multinegocio, checkout y pantalla de pedido padre.
+- **Fase 2 (completada):** carrito multinegocio con secciones por negocio y
+  cupón por negocio, hasta 3 negocios, desglose de envío base + extras, costo
+  por servicio único, checkout con dirección/notas/propina/puntos y pago único
+  por transferencia o efectivo, pantalla de pedido padre con seguimiento por
+  negocio y validación de transferencia, e historial de “Mis pedidos” mostrando
+  el pedido múltiple como una sola tarjeta. La configuración pública de
+  multinegocio se expone en `/api/v1/payments/config`.
 - **Fase 3:** panel de repartidor con recolecciones agrupadas y ajustes de
   cancelación.
 - **Fase 4:** reutilizar el pedido padre en pedidos grupales y evaluar efectivo.

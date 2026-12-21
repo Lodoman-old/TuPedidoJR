@@ -112,6 +112,9 @@ let scheduleState = { enabled: false, value: '' };
   let rechargeCatalog = null;
   let rechargeCatalogError = '';
   let rechargeProviderAvailable = true;
+  let multiRestaurantInfo = {};
+  let multiPreview = null;
+  let multiCoupons = {};
 
   function sanitizeCartWithMenu(info) {
     const menu = info?.menu || [];
@@ -266,10 +269,18 @@ let scheduleState = { enabled: false, value: '' };
     empty.classList.add('d-none');
     const restaurantIds = [...new Set(cart.map(i => i.restaurant_id).filter(Boolean))];
     if (restaurantIds.length > 1) {
+      const maxMulti = Math.max(2, Number(paymentConfig.multi_business_max_businesses || 3) || 3);
+      if (paymentConfig.multi_business_enabled && restaurantIds.length <= maxMulti) {
+        renderMultiCart(cart, restaurantIds);
+        return;
+      }
+      const reason = paymentConfig.multi_business_enabled
+        ? `Puedes combinar hasta ${maxMulti} negocios por pedido.`
+        : 'Los pedidos multinegocio no están disponibles por el momento.';
       container.innerHTML = `<div class="card p-4 text-center">
         <i class="bi bi-shop" style="font-size:2.5rem;color:#F58220"></i>
         <h5 class="mt-2">Tu carrito tiene productos de varios negocios</h5>
-        <p class="text-muted mb-3">Cada pedido se envía a un solo negocio y el envío se calcula desde ese negocio. Vuelve a armar el carrito con productos de un solo negocio.</p>
+        <p class="text-muted mb-3">${esc(reason)} Vuelve a armar el carrito con productos de un solo negocio o quita los productos de los negocios extra.</p>
         <button class="btn btn-primary" onclick="clearMixedCart()">Vaciar carrito y empezar de nuevo</button>
       </div>`;
       return;
@@ -547,6 +558,519 @@ let scheduleState = { enabled: false, value: '' };
     loadDebtInfo();
   }
 
+  function loadMultiRestaurantInfo(rids) {
+    rids.forEach(rid => {
+      if (multiRestaurantInfo[rid] || multiRestaurantInfo[`loading_${rid}`]) return;
+      multiRestaurantInfo[`loading_${rid}`] = true;
+      apiRequest('GET', `/restaurants/${rid}`).then(info => {
+        multiRestaurantInfo[rid] = info;
+        delete multiRestaurantInfo[`loading_${rid}`];
+        const activeRids = [...new Set(getCart().map(i => i.restaurant_id).filter(Boolean))];
+        if (activeRids.length > 1) renderCart();
+      }).catch(() => {
+        delete multiRestaurantInfo[`loading_${rid}`];
+      });
+    });
+  }
+
+  function renderMultiCart(cart, rids) {
+    const container = document.getElementById('cartContent');
+    const empty = document.getElementById('cartEmpty');
+    empty.classList.add('d-none');
+    loadMultiRestaurantInfo(rids);
+    const maxBusinesses = Math.max(2, Number(paymentConfig.multi_business_max_businesses || 3) || 3);
+    const extraFee = Number(paymentConfig.multi_business_extra_fee || 10);
+    let subtotal = 0;
+    const multiHasOpenPrice = cart.some(item => item.open_price);
+    cartHasOpenPrice = multiHasOpenPrice;
+    let html = '';
+    if (cartNotice) {
+      html += `<div class="alert alert-warning py-2">${esc(cartNotice)}</div>`;
+      cartNotice = '';
+    }
+    html += `<div class="alert alert-info py-2 small mb-3">
+      <strong><i class="bi bi-shop"></i> Pedido multinegocio</strong><br>
+      Puedes combinar hasta <strong>${maxBusinesses} negocios</strong>. Un repartidor recogerá en cada negocio y entregará todo en tu dirección. El envío es de <strong>${money0(paymentConfig.delivery_base_fee || 25)}</strong> por el primer negocio + <strong>${money0(extraFee)}</strong> por cada negocio adicional. Los pedidos pueden llegar en tiempos distintos.
+    </div>`;
+
+    html += `<div class="card p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <strong>Productos por negocio</strong>
+        <span class="badge bg-primary">${rids.length}/${maxBusinesses} negocios</span>
+      </div>`;
+    rids.forEach(rid => {
+      const info = multiRestaurantInfo[rid];
+      const entries = cart.map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => String(item.restaurant_id) === String(rid));
+      html += `<div class="border rounded p-2 mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+          <strong><i class="bi bi-shop"></i> <span class="multi-business-name" data-rid="${esc(rid)}">${esc(info?.name || 'Negocio')}</span></strong>
+          <span class="small text-muted multi-business-delivery" data-rid="${esc(rid)}">Envío por calcular</span>
+        </div>`;
+      entries.forEach(({ item, idx }) => {
+        const st = item.open_price ? 0 : item.price * item.quantity;
+        subtotal += st;
+        const optionText = formatOptionNames(item.option_names);
+        const options = optionText ? `<div class="cart-item-options">${esc(optionText)}</div>` : '';
+        html += `<div class="cart-item">
+          <div class="cart-item-main">
+            <strong>${esc(item.name)}</strong>
+            ${options}
+            <small class="text-muted">${item.open_price ? esc(item.price_note || 'Precio por definir') : `${money0(item.price)} c/u`}</small>
+          </div>
+          <div class="cart-item-side">
+            <button class="btn btn-sm btn-outline-secondary qty-minus" data-idx="${idx}">−</button>
+            <span class="fw-bold">${item.quantity}</span>
+            <button class="btn btn-sm btn-outline-secondary qty-plus" data-idx="${idx}">+</button>
+            <span class="cart-item-total">${item.open_price ? '—' : money0(st)}</span>
+            <button class="btn btn-sm btn-outline-danger remove-btn" data-idx="${idx}"><i class="bi bi-trash"></i></button>
+          </div>
+        </div>`;
+      });
+      html += `<div class="input-group input-group-sm mt-2">
+          <span class="input-group-text">Cupón</span>
+          <input class="form-control multi-coupon-input" data-rid="${esc(rid)}" value="${esc(multiCoupons[rid] || '')}" placeholder="Cupón de este negocio (opcional)">
+        </div>
+      </div>`;
+    });
+    html += '</div>';
+
+    if (multiHasOpenPrice) {
+      html += `<div class="alert alert-warning py-2 small mb-3">
+        <i class="bi bi-cash-coin"></i> El pedido incluye productos con <strong>precio abierto</strong>; debe pagarse en efectivo.
+      </div>`;
+    }
+
+    html += `<div class="card p-3 mb-3" id="deliveryAddressCard">
+      <div class="mb-2"><strong>Dirección de entrega</strong></div>
+      <div id="savedAddressBlock" class="mb-2 d-none">
+        <label class="form-label small mb-1" for="savedAddressSelect">Dirección guardada</label>
+        <select class="form-select mb-1" id="savedAddressSelect"></select>
+        <div class="small text-muted" id="savedAddressDetail"></div>
+        <a href="/web/profile" class="small">Administrar mis direcciones</a>
+      </div>
+      <div id="manualAddressBlock">
+        <div class="row g-2 mb-2">
+          <div class="col-5">
+            <input class="form-control" id="postalCode" maxlength="5" inputmode="numeric" placeholder="C.P. (opcional)" value="${esc(addressState.cp)}">
+          </div>
+          <div class="col-7">
+            <select class="form-select" id="coloniaSelect">
+              <option value="">Colonia (opcional)...</option>
+              ${colonias.map(c => `<option value="${esc(c.nombre)}" ${addressState.colonia === c.nombre ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+              ${addressState.colonia && !colonias.some(c => c.nombre === addressState.colonia) ? `<option value="${esc(addressState.colonia)}" selected>${esc(addressState.colonia)}</option>` : ''}
+            </select>
+          </div>
+        </div>
+        <textarea class="form-control mb-2" id="deliveryAddress" rows="2" placeholder="Calle y número">${esc(addressState.street)}</textarea>
+        <div class="d-flex gap-2 flex-wrap">
+          <button class="btn btn-outline-primary btn-sm" id="geocodeBtn" type="button"><i class="bi bi-search"></i> Buscar dirección</button>
+          <button class="btn btn-outline-secondary btn-sm" id="gpsBtn" type="button"><i class="bi bi-geo-alt"></i> Usar mi ubicación</button>
+          <button class="btn btn-outline-secondary btn-sm" id="mapPickerBtn" type="button"><i class="bi bi-pin-map"></i> Ajustar en el mapa</button>
+        </div>
+        <div id="geocodeMsg" class="small mt-2 text-muted">Escribe la calle o usa tu GPS/mapa para ubicar la entrega.</div>
+        <div id="geocodeResults" class="small mt-2"></div>
+      </div>
+      <div id="coverageStatus" class="alert alert-secondary py-2 mt-2 mb-2 small">
+        <i class="bi bi-geo-alt"></i> Escribe tu dirección y usa <strong>Buscar dirección</strong> para verificar la cobertura.
+      </div>
+      <div class="mb-2 mt-2"><strong>Notas (opcional)</strong></div>
+      <textarea class="form-control" id="orderNotes" rows="1" placeholder="Ej: Sin cebolla"></textarea>
+    </div>`;
+
+    html += `<div class="card p-3 mb-3">
+      <div class="mb-2"><strong>Método de pago</strong></div>`;
+    if (paymentConfig.transfer_enabled && !multiHasOpenPrice) {
+      html += `<div class="form-check mb-1">
+        <input class="form-check-input" type="radio" name="paymentMethod" id="payTransfer" value="transfer">
+        <label class="form-check-label" for="payTransfer"><i class="bi bi-bank"></i> Transferencia</label>
+      </div>`;
+    }
+    html += `<div class="form-check">
+        <input class="form-check-input" type="radio" name="paymentMethod" id="payCash" value="cash" checked>
+        <label class="form-check-label" for="payCash"><i class="bi bi-cash"></i> Efectivo (pago al recibir)</label>
+      </div>
+      <div class="form-text">Se hace un solo pago por todo el pedido multinegocio.</div>
+      ${multiHasOpenPrice ? '<div class="form-text text-warning">Los productos con precio abierto solo se pagan en efectivo.</div>' : ''}
+    </div>`;
+
+    html += `<div class="card p-3 mb-3" id="tipCard">
+      <div class="mb-2"><strong>Propina para el repartidor</strong></div>
+      <div class="d-flex gap-2 flex-wrap align-items-center" id="tipOptions">
+        <button type="button" class="btn btn-sm btn-outline-secondary tip-btn" data-tip="0">Sin propina</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary tip-btn" data-tip="10">$10</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary tip-btn" data-tip="20">$20</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary tip-btn" data-tip="30">$30</button>
+        <input type="number" min="0" max="1000" step="1" class="form-control form-control-sm" id="tipCustom" placeholder="Otra" style="width:90px">
+      </div>
+      <div class="form-text">La propina es 100 % para el repartidor del grupo.</div>
+    </div>`;
+
+    html += `<div class="card p-3 mb-3 d-none" id="loyaltyCard">
+      <div class="d-flex justify-content-between align-items-center">
+        <strong><i class="bi bi-stars"></i> Puntos de lealtad</strong>
+        <span class="badge bg-primary" id="loyaltyBalance">0 pts</span>
+      </div>
+      <div class="d-flex gap-2 mt-2">
+        <input type="number" min="0" step="1" class="form-control form-control-sm" id="pointsInput" placeholder="Puntos a canjear">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="useAllPoints">Usar todos</button>
+      </div>
+      <div class="form-text" id="pointsHint">Cada punto descuenta $1.00 del total.</div>
+    </div>`;
+
+    html += `<div class="card p-3 mb-3">
+      <div class="d-flex justify-content-between"><span>Subtotal</span><span id="summarySubtotal">${money(subtotal)}</span></div>
+      <div class="d-flex justify-content-between"><span>Envío</span><span id="deliveryFee">—</span></div>
+      <div class="d-flex justify-content-between"><span>Costo por servicio</span><span id="flatFee">—</span></div>
+      <div class="d-flex justify-content-between"><span>Propina</span><span id="tipRow">$0.00</span></div>
+      <div id="loyaltyRow" class="d-none d-flex justify-content-between text-primary"><span>Puntos canjeados</span><span id="loyaltyAmount">-$0.00</span></div>
+      <div id="referralRow" class="d-none d-flex justify-content-between text-success"><span>Crédito por referidos</span><span id="referralAmount">-$0.00</span></div>
+      <div id="membershipRow" class="d-none d-flex justify-content-between text-success"><span>Beneficio de membresía</span><span id="membershipAmount">-$0.00</span></div>
+      <div id="discountRow" class="d-none d-flex justify-content-between text-success"><span>Descuento por cupones</span><span id="discountAmount">-$0.00</span></div>
+      <hr>
+      <div class="d-flex justify-content-between fw-bold fs-5"><span>Total</span><span id="totalAmount">${money(subtotal)}</span></div>
+      <div id="estimateMsg" class="small text-muted mt-1"></div>
+      <div id="estimateError" class="alert alert-warning small mt-2 mb-0 d-none"></div>
+    </div>`;
+
+    html += `<div id="cartError" class="alert alert-danger d-none"></div>`;
+    html += `<button class="btn btn-primary w-100" id="placeOrderBtn">Confirmar pedido multinegocio</button>`;
+    container.innerHTML = html;
+
+    attachMultiCartEvents();
+    updateTipButtons();
+    renderAddressSection();
+    document.getElementById('savedAddressSelect')?.addEventListener('change', onSavedAddressChange);
+    updateLoyaltyUi();
+    updateCoverageUi();
+    if (!savedAddresses.length && !addressState.street && !addressState.cp && !addressState.lat) {
+      setTimeout(useMyLocation, 500);
+    }
+    refreshMultiEstimate();
+  }
+
+  function attachMultiCartEvents() {
+    document.querySelectorAll('.tip-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        tipAmount = Number(btn.dataset.tip || 0);
+        const custom = document.getElementById('tipCustom');
+        if (custom) custom.value = tipAmount || '';
+        updateTipButtons();
+        refreshMultiEstimate();
+      });
+    });
+    const customTip = document.getElementById('tipCustom');
+    if (customTip) {
+      customTip.addEventListener('input', () => {
+        tipAmount = Math.max(0, Math.min(1000, parseFloat(customTip.value) || 0));
+        updateTipButtons();
+        refreshMultiEstimate();
+      });
+    }
+    const pointsInput = document.getElementById('pointsInput');
+    if (pointsInput) {
+      pointsInput.addEventListener('input', () => setPointsToRedeem(pointsInput.value));
+    }
+    const useAllPoints = document.getElementById('useAllPoints');
+    if (useAllPoints) {
+      useAllPoints.addEventListener('click', () => setPointsToRedeem(loyaltyPoints));
+    }
+    document.querySelectorAll('.qty-minus').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cart = getCart();
+        const idx = parseInt(btn.dataset.idx);
+        if (cart[idx].quantity > 1) cart[idx].quantity -= 1;
+        else cart.splice(idx, 1);
+        saveCart(cart);
+        renderCart();
+      });
+    });
+    document.querySelectorAll('.qty-plus').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cart = getCart();
+        const idx = parseInt(btn.dataset.idx);
+        cart[idx].quantity += 1;
+        saveCart(cart);
+        renderCart();
+      });
+    });
+    document.querySelectorAll('.remove-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cart = getCart();
+        cart.splice(parseInt(btn.dataset.idx), 1);
+        saveCart(cart);
+        renderCart();
+      });
+    });
+    document.querySelectorAll('.multi-coupon-input').forEach(input => {
+      input.addEventListener('input', () => {
+        multiCoupons[input.dataset.rid] = input.value;
+      });
+      input.addEventListener('change', () => {
+        multiCoupons[input.dataset.rid] = input.value;
+        refreshMultiEstimate();
+      });
+    });
+    document.querySelectorAll('input[name="paymentMethod"]').forEach(radio => {
+      radio.addEventListener('change', () => refreshMultiEstimate());
+    });
+    document.getElementById('postalCode')?.addEventListener('input', async (e) => {
+      addressState.cp = e.target.value.replace(/\D/g, '').slice(0, 5);
+      invalidateLocation();
+      if (addressState.cp.length === 5) await loadColonias(addressState.cp);
+    });
+    document.getElementById('coloniaSelect')?.addEventListener('change', (e) => {
+      addressState.colonia = e.target.value;
+      invalidateLocation();
+    });
+    document.getElementById('deliveryAddress')?.addEventListener('input', (e) => {
+      addressState.street = e.target.value;
+      invalidateLocation();
+    });
+    document.getElementById('geocodeBtn')?.addEventListener('click', geocodeAddress);
+    document.getElementById('gpsBtn')?.addEventListener('click', useMyLocation);
+    document.getElementById('mapPickerBtn')?.addEventListener('click', openMapPicker);
+    document.getElementById('placeOrderBtn')?.addEventListener('click', submitMultiOrder);
+  }
+
+  async function refreshMultiEstimate() {
+    const cart = getCart();
+    const rids = [...new Set(cart.map(i => i.restaurant_id).filter(Boolean))];
+    const feeEl = document.getElementById('deliveryFee');
+    const flatEl = document.getElementById('flatFee');
+    const totalEl = document.getElementById('totalAmount');
+    const estimateMsg = document.getElementById('estimateMsg');
+    const estimateError = document.getElementById('estimateError');
+    if (!feeEl || cart.length === 0 || rids.length < 2) return;
+    const subtotal = cart.reduce((s, i) => s + (i.open_price ? 0 : i.price * i.quantity), 0);
+    const summarySubtotal = document.getElementById('summarySubtotal');
+    if (summarySubtotal) summarySubtotal.textContent = money(subtotal);
+    if (addressState.lat == null || addressState.lng == null) {
+      feeEl.textContent = '—';
+      flatEl.textContent = '—';
+      totalEl.textContent = money(subtotal + tipAmount);
+      if (estimateMsg) estimateMsg.textContent = 'Ingresa tu dirección y pulsa “Buscar dirección” para calcular el envío.';
+      return;
+    }
+    if (coverageInside === false) {
+      feeEl.textContent = '—';
+      flatEl.textContent = '—';
+      totalEl.textContent = money(subtotal + tipAmount);
+      if (estimateMsg) estimateMsg.textContent = 'La dirección está fuera de la zona de entrega.';
+      updateCoverageUi();
+      return;
+    }
+    const payload = {
+      businesses: rids.map(rid => ({
+        restaurant_id: rid,
+        items: cart.filter(i => String(i.restaurant_id) === String(rid))
+          .map(i => ({ menu_item_id: i.menu_item_id, quantity: i.quantity, option_ids: i.option_ids || [] })),
+        coupon_code: ((multiCoupons[rid] || '').trim().toUpperCase()) || null,
+      })),
+      delivery_address: (addressState.street || 'Dirección de entrega').slice(0, 600),
+      delivery_location: { lat: addressState.lat, lng: addressState.lng },
+      payment_method: selectedPaymentMethod(),
+      tip_amount: tipAmount || 0,
+      points_to_redeem: pointsToRedeem || 0,
+    };
+    try {
+      const res = await previewMultiOrder(payload);
+      multiPreview = res;
+      estimateError?.classList.add('d-none');
+      feeEl.textContent = money(res.delivery_total);
+      flatEl.textContent = money(Number(res.service_fee || 0) + Number(res.guest_service_fee || 0));
+      const discountRow = document.getElementById('discountRow');
+      const discountEl = document.getElementById('discountAmount');
+      const couponDiscount = (res.businesses || []).reduce((s, b) => s + (parseFloat(b.discount_amount || 0) || 0), 0);
+      if (couponDiscount > 0 && discountRow) {
+        discountRow.classList.remove('d-none');
+        if (discountEl) discountEl.textContent = '-' + money(couponDiscount);
+      } else {
+        discountRow?.classList.add('d-none');
+      }
+      const pointsUsed = Number(res.points_redeemed || 0);
+      const loyaltyDiscount = parseFloat(res.loyalty_discount || 0);
+      pointsToRedeem = pointsUsed;
+      const loyaltyRow = document.getElementById('loyaltyRow');
+      const loyaltyEl = document.getElementById('loyaltyAmount');
+      if (loyaltyDiscount > 0 && loyaltyRow) {
+        loyaltyRow.classList.remove('d-none');
+        if (loyaltyEl) loyaltyEl.textContent = '-' + money(loyaltyDiscount) + ` (${pointsUsed} pts)`;
+      } else {
+        loyaltyRow?.classList.add('d-none');
+      }
+      const referralCredit = parseFloat(res.referral_credit_amount || 0);
+      const referralRow = document.getElementById('referralRow');
+      const referralEl = document.getElementById('referralAmount');
+      if (referralCredit > 0 && referralRow) {
+        referralRow.classList.remove('d-none');
+        if (referralEl) referralEl.textContent = '-' + money(referralCredit);
+      } else {
+        referralRow?.classList.add('d-none');
+      }
+      const membershipDiscount = parseFloat(res.membership_discount || 0);
+      const membershipRow = document.getElementById('membershipRow');
+      const membershipEl = document.getElementById('membershipAmount');
+      if (membershipDiscount > 0 && membershipRow) {
+        membershipRow.classList.remove('d-none');
+        if (membershipEl) membershipEl.textContent = '-' + money(membershipDiscount);
+      } else {
+        membershipRow?.classList.add('d-none');
+      }
+      updateLoyaltyUi();
+      const appliedTip = parseFloat(res.tip_amount != null ? res.tip_amount : tipAmount) || 0;
+      const tipRow = document.getElementById('tipRow');
+      if (tipRow) tipRow.textContent = money(appliedTip);
+      totalEl.textContent = money(res.total_to_pay ?? res.total);
+      (res.businesses || []).forEach(b => {
+        const deliveryLabel = document.querySelector(`.multi-business-delivery[data-rid="${b.restaurant_id}"]`);
+        if (deliveryLabel) deliveryLabel.textContent = `Envío: ${money(b.delivery_fee)}`;
+        const nameLabel = document.querySelector(`.multi-business-name[data-rid="${b.restaurant_id}"]`);
+        if (nameLabel && b.restaurant_name) nameLabel.textContent = b.restaurant_name;
+      });
+      if (estimateMsg) {
+        estimateMsg.textContent = `Envío base + ${money(res.extra_fee)} por cada negocio adicional. Total de envío: ${money(res.delivery_total)}.`;
+      }
+    } catch (e) {
+      multiPreview = null;
+      if (estimateMsg) estimateMsg.textContent = 'No se pudo calcular el envío: ' + e.message;
+      if (estimateError) {
+        estimateError.textContent = 'No pudimos calcular el envío multinegocio: ' + e.message;
+        estimateError.classList.remove('d-none');
+      }
+    }
+  }
+
+  async function submitMultiOrder() {
+    const errEl = document.getElementById('cartError');
+    errEl?.classList.add('d-none');
+    const cart = getCart();
+    const rids = [...new Set(cart.map(i => i.restaurant_id).filter(Boolean))];
+    if (rids.length < 2) { showToast('El carrito ya no tiene varios negocios', 'warning'); renderCart(); return; }
+
+    let fullAddress = '';
+    let lat = addressState.lat;
+    let lng = addressState.lng;
+    let locationMeta = null;
+    if (selectedAddressId) {
+      const saved = savedAddresses.find(a => a.id === selectedAddressId);
+      if (!saved) { showToast('Selecciona una dirección válida', 'danger'); return; }
+      fullAddress = saved.address;
+      lat = saved.location?.lat ?? null;
+      lng = saved.location?.lng ?? null;
+      locationMeta = { street: fullAddress, neighborhood: null, postal_code: null, pin_confirmed: true };
+      if (lat == null || lng == null) {
+        addressState.street = fullAddress;
+        const ok = await geocodeAddress();
+        if (!ok) return;
+        lat = addressState.lat;
+        lng = addressState.lng;
+      }
+    } else {
+      const addr = (addressState.street || '').trim();
+      if (addr.length < 5) { showToast('Escribe calle y número', 'danger'); return; }
+      if (lat == null || lng == null) {
+        const ok = await geocodeAddress();
+        if (!ok) return;
+        lat = addressState.lat;
+        lng = addressState.lng;
+      }
+      const parts = [addr];
+      if (addressState.colonia) parts.push(addressState.colonia);
+      parts.push('Santa Cruz de Juventino Rosas', 'Guanajuato');
+      if (addressState.cp.length === 5) parts.push(`C.P. ${addressState.cp}`);
+      fullAddress = parts.join(', ');
+      locationMeta = {
+        street: addr,
+        neighborhood: addressState.colonia || null,
+        postal_code: addressState.cp.length === 5 ? addressState.cp : null,
+        pin_confirmed: false,
+      };
+    }
+    if (lat == null || lng == null) {
+      showToast('No pudimos ubicar la dirección. Usa tu ubicación o ajusta el pin en el mapa.', 'danger');
+      return;
+    }
+    const inside = await checkCoverage(lat, lng);
+    if (inside === false) {
+      if (errEl) {
+        errEl.textContent = 'Esa dirección está fuera de nuestra zona de entrega. Por ahora solo entregamos dentro de Juventino Rosas.';
+        errEl.classList.remove('d-none');
+      }
+      return;
+    }
+    if (!(await ensureGuestVerified(fullAddress))) return;
+    if (locationMeta) {
+      try {
+        const check = await checkOrderAddress({
+          street: locationMeta.street,
+          neighborhood: locationMeta.neighborhood,
+          postal_code: locationMeta.postal_code,
+          full_address: fullAddress,
+          lat,
+          lng,
+          pin_confirmed: locationMeta.pin_confirmed,
+        });
+        if (check.status === 'mismatch') {
+          if (errEl) {
+            errEl.textContent = check.message || 'El pin no coincide con la dirección.';
+            errEl.classList.remove('d-none');
+          }
+          showToast(check.message || 'El pin no coincide con la dirección', 'danger');
+          return;
+        }
+        if (check.status === 'confirm') {
+          const message = check.message || 'No pudimos verificar la dirección en el mapa. Confirma que la entrega será en el pin indicado.';
+          if (!window.confirm(message)) return;
+          locationMeta.pin_confirmed = true;
+        }
+      } catch (ex) {
+        if (!window.confirm('No pudimos validar la dirección en este momento. ¿Continuar usando el pin del mapa?')) return;
+        locationMeta.pin_confirmed = true;
+      }
+    }
+    const notes = (document.getElementById('orderNotes')?.value || '').trim();
+    const paymentMethod = selectedPaymentMethod();
+    const payload = {
+      businesses: rids.map(rid => ({
+        restaurant_id: rid,
+        items: cart.filter(i => String(i.restaurant_id) === String(rid))
+          .map(i => ({ menu_item_id: i.menu_item_id, quantity: i.quantity, option_ids: i.option_ids || [] })),
+        coupon_code: ((multiCoupons[rid] || '').trim().toUpperCase()) || null,
+      })),
+      delivery_address: fullAddress,
+      delivery_location: { lat, lng },
+      notes: notes || null,
+      payment_method: paymentMethod,
+      tip_amount: tipAmount || 0,
+      points_to_redeem: pointsToRedeem || 0,
+      delivery_street: locationMeta?.street || null,
+      delivery_neighborhood: locationMeta?.neighborhood || null,
+      delivery_postal_code: locationMeta?.postal_code || null,
+      pin_confirmed: Boolean(locationMeta?.pin_confirmed),
+    };
+    const btn = document.getElementById('placeOrderBtn');
+    if (btn) btn.disabled = true;
+    try {
+      rids.forEach(rid => trackBusinessEvent('checkout_start', rid));
+      const group = await createMultiOrder(payload);
+      await clearCartNow();
+      multiCoupons = {};
+      sessionStorage.removeItem('multi_coupons');
+      showToast(paymentMethod === 'cash'
+        ? 'Pedido multinegocio creado — pagarás en efectivo al recibir'
+        : 'Pedido multinegocio creado — completa tu transferencia');
+      window.location.href = `/web/multi-orders/${group.id}`;
+    } catch (ex) {
+      if (btn) btn.disabled = false;
+      if (errEl) {
+        errEl.textContent = ex.message;
+        errEl.classList.remove('d-none');
+      }
+      errEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
   function renderAddressSection() {
     const block = document.getElementById('savedAddressBlock');
     const select = document.getElementById('savedAddressSelect');
@@ -602,9 +1126,12 @@ let scheduleState = { enabled: false, value: '' };
     const box = document.getElementById('coverageStatus');
     const isPickup = fulfillment === 'pickup';
     const blocked = !isPickup && coverageInside === false;
+    const isMulti = [...new Set(getCart().map(i => i.restaurant_id).filter(Boolean))].length > 1;
     if (btn) {
       btn.disabled = blocked;
-      btn.textContent = blocked ? 'Fuera de la zona de entrega' : 'Confirmar pedido';
+      btn.textContent = blocked
+        ? 'Fuera de la zona de entrega'
+        : (isMulti ? 'Confirmar pedido multinegocio' : 'Confirmar pedido');
     }
     if (box) {
       if (isPickup) {
@@ -1354,6 +1881,11 @@ async function loadDebtInfo() {
 }
 
 async function refreshEstimate() {
+    const cartNow = getCart();
+    const currentRids = [...new Set(cartNow.map(i => i.restaurant_id).filter(Boolean))];
+    if (currentRids.length > 1) {
+      return refreshMultiEstimate();
+    }
     const cart = getCart();
     const feeEl = document.getElementById('deliveryFee');
     const flatEl = document.getElementById('flatFee');
@@ -2021,16 +2553,22 @@ async function refreshEstimate() {
 
   (async () => {
     try { paymentConfig = await apiRequest('GET', '/payments/config'); } catch (e) { /* ignore */ }
+    publicAppConfig = { ...publicAppConfig, ...(paymentConfig || {}) };
     loyaltyVisible = Boolean(paymentConfig?.loyalty_enabled && paymentConfig?.loyalty_visible);
     loyaltyValue = parseFloat(paymentConfig?.loyalty_value_per_point || 1) || 1;
     await loadRechargeCatalog();
     try { bankDetails = await getBankDetails(); } catch (e) { /* ignore */ }
-    const cartRid = sessionStorage.getItem('cartRestaurantId')
-      || (getCart().find(i => i.restaurant_id) || {}).restaurant_id;
-    if (cartRid) {
-      try { restaurantInfo = await apiRequest('GET', `/restaurants/${cartRid}`); } catch (e) { /* ignore */ }
+    const initialCart = getCart();
+    const initialRids = [...new Set(initialCart.map(i => i.restaurant_id).filter(Boolean))];
+    if (initialRids.length === 1) {
+      const cartRid = initialRids[0];
+      if (cartRid) {
+        try { restaurantInfo = await apiRequest('GET', `/restaurants/${cartRid}`); } catch (e) { /* ignore */ }
+      }
+      sanitizeCartWithMenu(restaurantInfo);
+    } else if (initialRids.length > 1) {
+      loadMultiRestaurantInfo(initialRids);
     }
-    sanitizeCartWithMenu(restaurantInfo);
     await loadLoyalty();
     await loadSavedAddresses();
     renderCart();

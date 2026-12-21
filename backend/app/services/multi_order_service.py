@@ -533,6 +533,8 @@ def _group_payload(group: OrderGroup, orders: list[Order], restaurants: dict) ->
         "status": group.status,
         "payment_method": group.payment_method,
         "payment_status": group.payment_status,
+        "cep_status": group.cep_status,
+        "transfer_tracking_key": group.transfer_tracking_key,
         "subtotal": _money_str(group.subtotal),
         "delivery_total": _money_str(group.delivery_total),
         "service_fee": _money_str(group.service_fee),

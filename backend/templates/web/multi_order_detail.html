@@ -1,0 +1,279 @@
+{% extends "base.html" %}
+{% block title %}Pedido multinegocio | TuPedidoJR{% endblock %}
+{% block content %}
+<div id="multiOrderLoading" class="text-center py-5">
+  <div class="spinner-border text-primary"></div>
+  <div class="small text-muted mt-2">Cargando pedido...</div>
+</div>
+<div id="multiOrderContent" class="d-none"></div>
+<div id="multiOrderError" class="alert alert-danger d-none"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const MULTI_ID = {{ group_id|tojson }};
+  const MULTI_STATUS = {
+    pending: 'Pendiente', confirmed: 'Confirmado', awaiting_courier: 'Esperando repartidor',
+    preparing: 'Preparando', ready: 'Listo', in_delivery: 'En reparto',
+    picked_up: 'Recogido', delivered: 'Entregado', cancelled: 'Cancelado',
+    delivery_failed: 'No entregado',
+  };
+  const MULTI_STATUS_COLORS = {
+    pending: 'bg-warning text-dark', confirmed: 'bg-info text-dark',
+    awaiting_courier: 'bg-warning text-dark', preparing: 'bg-primary text-white',
+    ready: 'bg-success text-white', in_delivery: 'bg-info text-white',
+    picked_up: 'bg-info text-white', delivered: 'bg-secondary text-white',
+    cancelled: 'bg-danger text-white', delivery_failed: 'bg-danger text-white',
+  };
+  let multiGroup = null;
+  let multiChildren = {};
+  let multiPaymentConfig = {};
+  let multiBankDetails = null;
+  let multiTransferBanks = [];
+
+  const multiEsc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+  const multiMoney = (v) => money0(v);
+  const todayLocal = () => {
+    try { return new Date().toLocaleDateString('en-CA'); }
+    catch (e) { return new Date().toISOString().slice(0, 10); }
+  };
+
+  function accountsList() {
+    if (!multiBankDetails) return [];
+    if (Array.isArray(multiBankDetails.accounts) && multiBankDetails.accounts.length) {
+      return multiBankDetails.accounts;
+    }
+    return (multiBankDetails.clabe || multiBankDetails.account_number) ? [multiBankDetails] : [];
+  }
+
+  function bankOptionsHtml() {
+    return multiTransferBanks
+      .map(b => `<option value="${multiEsc(b.code)}">${multiEsc(b.name)}</option>`)
+      .join('');
+  }
+
+  function renderBusinessCard(b) {
+    const child = multiChildren[b.order_id] || {};
+    const items = child.items || [];
+    const itemsHtml = items.length
+      ? `<ul class="small mb-2 ps-3">${items.map(i => `<li>${multiEsc(i.quantity)} × ${multiEsc(i.name)} — ${multiMoney(i.subtotal)}</li>`).join('')}</ul>`
+      : '';
+    return `<div class="card p-3 mb-2">
+      <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+        <div>
+          <strong><i class="bi bi-shop"></i> ${multiEsc(b.restaurant_name || 'Negocio')}</strong>
+          <div class="small text-muted">Envío: ${multiMoney(b.delivery_fee)} · Comisión: ${multiMoney(b.platform_commission)}</div>
+        </div>
+        <div class="text-end">
+          <span class="status-pill ${MULTI_STATUS_COLORS[b.status] || 'bg-secondary'}">${multiEsc(MULTI_STATUS[b.status] || b.status)}</span>
+          <div class="fw-bold mt-1">${multiMoney(b.total)}</div>
+        </div>
+      </div>
+      <div class="mt-2">${itemsHtml}</div>
+      <a class="btn btn-sm btn-outline-secondary" href="/web/orders/${multiEsc(b.order_id)}">
+        <i class="bi bi-geo-alt"></i> Seguimiento, chat y detalle
+      </a>
+    </div>`;
+  }
+
+  function renderTransferSection(g) {
+    if (g.payment_method !== 'transfer') {
+      if (g.status !== 'cancelled') {
+        return `<div class="alert alert-info small mb-3"><i class="bi bi-cash"></i> Pago en efectivo al recibir: el repartidor cobrará <strong>${multiMoney(g.total_to_pay)}</strong> en la entrega.</div>`;
+      }
+      return '';
+    }
+    if (g.payment_status === 'approved') {
+      return `<div class="alert alert-success small mb-3"><i class="bi bi-check-circle"></i> Pago validado. Los negocios ya pueden preparar tu pedido.</div>`;
+    }
+    if (g.status === 'cancelled') return '';
+    const accounts = accountsList();
+    let html = '';
+    if (g.cep_status === 'pending_cep') {
+      html += `<div class="alert alert-info small mb-2"><i class="bi bi-clock"></i> Tu comprobante quedó pendiente. Banxico valida de 09:30 a 23:00; lo revisaremos automáticamente.</div>`;
+    }
+    if (g.cep_status === 'review') {
+      html += `<div class="alert alert-warning small mb-2"><i class="bi bi-hourglass-split"></i> Tu pago está en revisión por un administrador. Si no se confirma a tiempo, el pedido se cancelará sin cargo.</div>`;
+    }
+    if (!accounts.length) {
+      return html + `<div class="alert alert-warning small mb-3">La cuenta bancaria de la plataforma aún no está configurada. Contacta a soporte.</div>`;
+    }
+    html += `<div class="card p-3 mb-3">
+      <h6><i class="bi bi-bank"></i> Pago por transferencia</h6>
+      <div class="small mb-2">Transfiere el total exacto de <strong>${multiMoney(g.total_to_pay)}</strong> a una de estas cuentas de TuPedidoJR:</div>`;
+    accounts.forEach(a => {
+      html += `<div class="border rounded p-2 small mb-2">
+        <strong>${multiEsc(a.bank_name || 'Banco')}</strong> · ${multiEsc(a.account_holder || a.holder || '')}<br>
+        CLABE: <code>${multiEsc(a.clabe || '')}</code>
+        ${(a.card || multiBankDetails?.card) ? `<br>Tarjeta: ${multiEsc(a.card || multiBankDetails.card)}` : ''}
+      </div>`;
+    });
+    html += `<div class="small text-muted mb-2">Referencia sugerida en el concepto: <strong>#${multiEsc(g.id.slice(0, 8).toUpperCase())}</strong></div>`;
+    if (!multiPaymentConfig.transfer_auto_validation_available) {
+      html += `<div class="alert alert-warning small mb-2">La validación automática no está disponible en este momento. Puedes cambiar a efectivo antes de pagar.</div>
+        <button class="btn btn-sm btn-outline-dark" onclick="switchMultiCash()">Cambiar a efectivo</button>
+        <div class="small mt-1" id="multiSwitchMsg"></div>`;
+    } else {
+      if (multiPaymentConfig.cep_enabled) {
+        html += `<div class="small fw-bold mb-1">¿Ya transferiste? Sube tu comprobante</div>
+          <input type="file" id="multiReceiptFile" class="form-control form-control-sm mb-2" accept="image/jpeg,image/png,image/webp,application/pdf">
+          <button class="btn btn-sm btn-primary mb-2" id="multiReceiptBtn" onclick="validateMultiReceipt()">Validar mi comprobante</button>
+          <div class="small text-muted mb-3" id="multiReceiptMsg"></div>
+          <div class="small fw-bold mb-1">O captura la clave de rastreo</div>
+          <div class="row g-2">
+            <div class="col-12"><input id="multiTrackingKey" class="form-control form-control-sm" maxlength="30" placeholder="Clave de rastreo"></div>
+            <div class="col-7"><select id="multiSenderBank" class="form-select form-select-sm"><option value="">Banco emisor...</option>${bankOptionsHtml()}</select></div>
+            <div class="col-5"><input type="date" id="multiTransferDate" class="form-control form-control-sm" value="${todayLocal()}"></div>
+          </div>
+          <button class="btn btn-sm btn-outline-primary mt-2" id="multiKeyBtn" onclick="validateMultiKey()">Validar clave</button>
+          <div class="small text-muted mt-1" id="multiKeyMsg"></div>`;
+      } else {
+        html += `<div class="alert alert-warning small mb-2">La validación automática está desactivada. Puedes cambiar a efectivo o esperar revisión manual.</div>
+          <button class="btn btn-sm btn-outline-dark" onclick="switchMultiCash()">Cambiar a efectivo</button>`;
+      }
+    }
+    html += `</div>`;
+    return html;
+  }
+
+  function renderGroup(g) {
+    const statusColor = MULTI_STATUS_COLORS[g.status] || 'bg-secondary';
+    const statusLabel = MULTI_STATUS[g.status] || g.status;
+    let html = `
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <h4 class="m-0">Pedido múltiple #${multiEsc(g.id.slice(0, 8).toUpperCase())}</h4>
+          <div class="small text-muted">${g.placed_at ? new Date(g.placed_at).toLocaleString('es-MX') : ''}</div>
+        </div>
+        <span class="status-pill ${statusColor}">${multiEsc(statusLabel)}</span>
+      </div>
+      ${renderTransferSection(g)}
+      <div class="card p-3 mb-3">
+        <div class="d-flex justify-content-between"><span>Subtotal</span><span>${multiMoney(g.subtotal)}</span></div>
+        <div class="d-flex justify-content-between"><span>Envío total</span><span>${multiMoney(g.delivery_total)}</span></div>
+        <div class="d-flex justify-content-between"><span>Costo por servicio</span><span>${multiMoney(g.service_fee)}</span></div>
+        ${Number(g.guest_service_fee || 0) > 0 ? `<div class="d-flex justify-content-between"><span>Cargo invitado</span><span>${multiMoney(g.guest_service_fee)}</span></div>` : ''}
+        ${Number(g.tip_amount || 0) > 0 ? `<div class="d-flex justify-content-between"><span>Propina</span><span>${multiMoney(g.tip_amount)}</span></div>` : ''}
+        ${Number(g.loyalty_discount || 0) > 0 ? `<div class="d-flex justify-content-between text-primary"><span>Puntos canjeados</span><span>-${multiMoney(g.loyalty_discount)}</span></div>` : ''}
+        ${Number(g.referral_credit_amount || 0) > 0 ? `<div class="d-flex justify-content-between text-success"><span>Crédito referidos</span><span>-${multiMoney(g.referral_credit_amount)}</span></div>` : ''}
+        ${Number(g.membership_discount || 0) > 0 ? `<div class="d-flex justify-content-between text-success"><span>Beneficio membresía</span><span>-${multiMoney(g.membership_discount)}</span></div>` : ''}
+        <hr>
+        <div class="d-flex justify-content-between fw-bold fs-5"><span>Total</span><span>${multiMoney(g.total_to_pay)}</span></div>
+      </div>
+      <div class="small text-muted mb-2"><i class="bi bi-geo-alt"></i> Entrega en: ${multiEsc(g.delivery_address)}</div>
+      <h6 class="mb-2">Negocios de este pedido</h6>`;
+    (g.businesses || []).forEach(b => { html += renderBusinessCard(b); });
+    if (g.notes) {
+      html += `<div class="card p-3 mt-2 small"><strong>Notas:</strong> ${multiEsc(g.notes)}</div>`;
+    }
+    html += `<a class="btn btn-outline-secondary w-100 mt-3" href="/web/orders"><i class="bi bi-arrow-left"></i> Volver a mis pedidos</a>`;
+    return html;
+  }
+
+  async function loadMultiOrder() {
+    const errorEl = document.getElementById('multiOrderError');
+    try {
+      const [g, pc, bd, banks] = await Promise.all([
+        getMultiOrder(MULTI_ID),
+        apiRequest('GET', '/payments/config').catch(() => ({})),
+        getBankDetails().catch(() => null),
+        apiRequest('GET', '/payments/transfer-banks').catch(() => []),
+      ]);
+      multiGroup = g;
+      multiPaymentConfig = pc || {};
+      multiBankDetails = bd;
+      multiTransferBanks = Array.isArray(banks) ? banks : [];
+      const childResults = await Promise.all(
+        (g.businesses || []).map(b => getOrder(b.order_id).catch(() => null))
+      );
+      multiChildren = {};
+      (g.businesses || []).forEach((b, idx) => {
+        if (childResults[idx]) multiChildren[b.order_id] = childResults[idx];
+      });
+      document.getElementById('multiOrderLoading').classList.add('d-none');
+      const content = document.getElementById('multiOrderContent');
+      content.innerHTML = renderGroup(g);
+      content.classList.remove('d-none');
+      errorEl.classList.add('d-none');
+    } catch (e) {
+      document.getElementById('multiOrderLoading').classList.add('d-none');
+      errorEl.textContent = e.message || 'No se pudo cargar el pedido.';
+      errorEl.classList.remove('d-none');
+    }
+  }
+
+  async function switchMultiCash() {
+    const msg = document.getElementById('multiSwitchMsg');
+    try {
+      await switchMultiOrderToCash(MULTI_ID);
+      showToast('Pago cambiado a efectivo');
+      await loadMultiOrder();
+    } catch (e) {
+      if (msg) { msg.className = 'text-danger small'; msg.textContent = e.message; }
+      showToast(e.message, 'danger');
+    }
+  }
+
+  async function validateMultiKey() {
+    const key = (document.getElementById('multiTrackingKey')?.value || '').trim();
+    const bank = document.getElementById('multiSenderBank')?.value || '';
+    const dt = document.getElementById('multiTransferDate')?.value || '';
+    const msg = document.getElementById('multiKeyMsg');
+    if (!msg) return;
+    if (key.length < 4) { msg.className = 'text-danger small'; msg.textContent = 'Escribe la clave de rastreo.'; return; }
+    if (!bank) { msg.className = 'text-danger small'; msg.textContent = 'Selecciona tu banco.'; return; }
+    const btn = document.getElementById('multiKeyBtn');
+    if (btn) btn.disabled = true;
+    msg.className = 'text-muted small';
+    msg.textContent = 'Validando con Banxico...';
+    try {
+      const res = await validateMultiOrderTransfer(MULTI_ID, {
+        clave_rastreo: key,
+        sender_bank: bank,
+        transfer_date: dt || null,
+      });
+      msg.className = 'text-success small';
+      msg.textContent = res.message || 'Pago validado.';
+      showToast('Pago validado');
+      await loadMultiOrder();
+    } catch (e) {
+      msg.className = 'text-danger small';
+      msg.textContent = e.message;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function validateMultiReceipt() {
+    const file = document.getElementById('multiReceiptFile')?.files?.[0];
+    const msg = document.getElementById('multiReceiptMsg');
+    const btn = document.getElementById('multiReceiptBtn');
+    if (!msg) return;
+    if (!file) { msg.className = 'text-danger small'; msg.textContent = 'Selecciona tu comprobante.'; return; }
+    if (file.size > 8 * 1024 * 1024) { msg.className = 'text-danger small'; msg.textContent = 'El archivo debe pesar menos de 8 MB.'; return; }
+    if (btn) btn.disabled = true;
+    msg.className = 'text-muted small';
+    msg.textContent = 'Revisando comprobante...';
+    try {
+      const res = await validateMultiOrderTransferReceipt(MULTI_ID, file);
+      msg.className = 'text-success small';
+      msg.textContent = res.message || 'Comprobante recibido.';
+      showToast(res.message || 'Comprobante recibido');
+      await loadMultiOrder();
+    } catch (e) {
+      msg.className = 'text-danger small';
+      msg.textContent = e.message;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  loadMultiOrder();
+  setInterval(() => {
+    if (!document.hidden && multiGroup && multiGroup.payment_status !== 'approved' && multiGroup.status !== 'cancelled') {
+      loadMultiOrder();
+    }
+  }, 15000);
+</script>
+{% endblock %}

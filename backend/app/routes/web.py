@@ -408,6 +408,13 @@ async def web_order_detail(request: Request, order_id: str):
     return templates.TemplateResponse(request, "order_detail.html", {"order_id": order_id})
 
 
+@router.get("/multi-orders/{group_id}")
+async def web_multi_order_detail(request: Request, group_id: str):
+    return templates.TemplateResponse(
+        request, "multi_order_detail.html", {"group_id": group_id}
+    )
+
+
 @router.get("/balance")
 async def web_balance(request: Request):
     return templates.TemplateResponse(request, "balance.html")

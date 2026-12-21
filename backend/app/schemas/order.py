@@ -104,6 +104,7 @@ class OrderOut(BaseModel):
     id: UUID
     user_id: UUID
     restaurant_id: UUID
+    parent_order_id: UUID | None = None
     appointment_id: UUID | None = None
     delivery_person_id: UUID | None
     status: str

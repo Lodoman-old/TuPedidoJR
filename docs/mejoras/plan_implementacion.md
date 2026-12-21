@@ -91,7 +91,127 @@ del punto 1.
 5. Para invitados, el corazón pide iniciar sesión o guarda la intención para
    aplicarla después de registrarse.
 
-## 4. Pedido grupal / compartir carrito
+## 4. Pedido multinegocio (modelo aprobado)
+
+### Reglas aprobadas
+
+- Hasta **3 negocios diferentes** por pedido.
+- Un solo repartidor para todo el pedido: varias recolecciones y una sola
+  entrega en la dirección del cliente.
+- **Una sola dirección de entrega** para todos los subpedidos.
+- Solo negocios con reparto de **TuPedidoJR**; no mezclar negocios con reparto
+  propio en la misma ruta durante la primera versión.
+- Todos los negocios deben estar abiertos y dentro de la cobertura base
+  (6 km). Si alguno está fuera, se aplica el extra por km actual o se bloquea el
+  multinegocio en esa primera etapa.
+- **Cobro de envío:**
+  - Base de **$25** que cubre el primer negocio y la entrega.
+  - **$10 extra por cada negocio adicional visitado** (2.º y 3.º), configurable
+    desde ajustes (`MULTI_BUSINESS_EXTRA_FEE`, inicio sugerido: $10).
+  - El envío extra se destina completo al repartidor para compensar la parada
+    adicional.
+- **Costo por servicio:** $5 una sola vez por pedido padre, no por negocio.
+- **Comisión del negocio:** $5 por cada negocio/subpedido, como hoy.
+- **Un solo pago** por el total del pedido padre. Inicialmente transferencia o
+  Mercado Pago; efectivo se podrá evaluar después (con un solo repartidor se
+  podría cobrar todo junto en la entrega).
+- **Propina:** una propina general del pedido padre para el repartidor del
+  grupo.
+- **Membresía:**
+  - El envío gratis cubre solo el **envío base hasta $25** por uso y consume un
+    uso de envío.
+  - Los extras por negocio adicional ($10 c/u) los paga el cliente.
+  - El 5% de descuento aplica a los productos de todos los negocios, respetando
+    el tope mensual de $20 (Plus) / $35 (Pro).
+- **Cupones:** cada cupón aplica únicamente al subpedido del negocio al que
+  pertenece.
+- **Puntos y crédito de referidos:** se aplican al total del pedido padre y se
+  distribuyen internamente para reportes.
+- **Cancelaciones:** por subpedido. Si un negocio cancela, se recalcula el
+  envío; si queda un solo negocio, el envío baja a $25. Si cancela el subpedido
+  que lleva el envío base, la base se reasigna al negocio que queda. Si se
+  cancelan todos, se reembolsa el total.
+- **Experiencia:** el cliente ve un pedido padre con el estado de cada negocio;
+  cada negocio ve solo su subpedido; chat y reseña por negocio/repartidor.
+- Los pedidos actuales siguen funcionando igual: `parent_order_id` es nullable.
+
+### Ejemplo con 3 negocios
+
+| Concepto | Monto |
+|---|---:|
+| Tacos (Negocio A) | $200.00 |
+| Bebidas (Negocio B) | $150.00 |
+| Postres (Negocio C) | $100.00 |
+| Envío base | $25.00 |
+| Recolección adicional Negocio B | $10.00 |
+| Recolección adicional Negocio C | $10.00 |
+| Costo por servicio | $5.00 |
+| **Total** | **$500.00** |
+
+El repartidor recibe **$45 de envío** (+ propina). Cada negocio recibe su
+subtotal menos su comisión de $5. La plataforma recibe las comisiones de los
+tres negocios ($15) + costo por servicio ($5).
+
+### Implementación técnica
+
+1. **Pedido padre + subpedidos**
+   - Nueva tabla `order_groups`: usuario, dirección/ubicación, método y estado
+     de pago, subtotal, envío total, costo por servicio, propina, descuentos de
+     plataforma, total, estado general, programación y notas.
+   - `orders.parent_order_id` nullable + índice. Cada `Order` actual se convierte
+     en un subpedido de un negocio.
+2. **Reparto del envío en subpedidos**
+   - Subpedido 1: `delivery_fee = $25` (base).
+   - Subpedido 2: `delivery_fee = $10`.
+   - Subpedido 3: `delivery_fee = $10`.
+   - `delivery_earnings` igual al `delivery_fee` de cada subpedido; al sumarse,
+     el repartidor recibe $45 usando la liquidación actual.
+   - Al cancelar el subpedido con la base, se reasigna el envío base a otro
+     subpedido activo y se recalcula el total.
+3. **Asignación y operación del repartidor**
+   - Asignar el mismo repartidor a todos los subpedidos usando
+     `delivery_group_service.assign_orders_to_courier`.
+   - El panel del repartidor muestra un grupo con la secuencia de recolecciones
+     y una sola entrega.
+   - Se marca la recolección por negocio y la entrega final del grupo.
+4. **Pago**
+   - Pago único en el pedido padre (transferencia SPEI con CEP/Banxico o
+     Mercado Pago).
+   - Al aprobarse el pago, todos los subpedidos pasan a pagados y se envían a
+     sus negocios.
+5. **Endpoints nuevos**
+   - `POST /api/v1/multi-orders/preview`
+   - `POST /api/v1/multi-orders`
+   - `GET /api/v1/multi-orders`
+   - `GET /api/v1/multi-orders/{group_id}`
+   - Los endpoints actuales de `orders` siguen atendiendo subpedidos y pedidos
+     de un solo negocio.
+6. **Interfaz**
+   - Carrito por secciones (un negocio por sección), máximo 3 negocios.
+   - Resumen con envío base + extras, servicio único, membresía y cupones.
+   - Pantalla de pedido padre con estado por negocio y seguimiento agrupado.
+   - Historial mostrando el pedido padre con sus subpedidos.
+7. **Reportes y liquidaciones**
+   - Comisiones y pagos a negocios por subpedido, sin cambios en su lógica.
+   - Costo por servicio se guarda en el padre y se incluye una sola vez en la
+     reconciliación/admin.
+8. **Configuración**
+   - `MULTI_BUSINESS_ORDERS_ENABLED`
+   - `MULTI_BUSINESS_MAX_BUSINESSES=3`
+   - `MULTI_BUSINESS_EXTRA_FEE=10`
+
+### Fases
+
+- **Fase 0:** migración de `order_groups` y `parent_order_id`, flag apagado, sin
+  cambios al flujo actual.
+- **Fase 1:** backend de preview/creación, pagos prepago, inventario, comisiones y
+  reparto con subpedidos.
+- **Fase 2:** carrito multinegocio, checkout y pantalla de pedido padre.
+- **Fase 3:** panel de repartidor con recolecciones agrupadas y ajustes de
+  cancelación.
+- **Fase 4:** reutilizar el pedido padre en pedidos grupales y evaluar efectivo.
+
+## 5. Pedido grupal / compartir carrito
 
 ### Fase 1 — Carrito compartido con pago del organizador
 
@@ -101,23 +221,32 @@ del punto 1.
    - `group_cart_members`: nombre del participante y token de acceso.
 2. El organizador crea el grupo desde el negocio y comparte un enlace
    `/web/grupo/{token}` por WhatsApp.
-3. Cada participante entra sin cuenta, agrega productos al mismo negocio y ve el
-   resumen; no puede cambiar productos de otros.
-4. El organizador revisa el total y convierte el grupo en pedido normal. Los
-   productos se agrupan por `menu_item_id`/opciones para descontar inventario
-   correctamente.
-5. Se reutilizan validaciones de cobertura, dirección, horario y pago actuales.
-6. El grupo expira automáticamente si no se convierte en pedido después de un
+3. Cada participante entra sin cuenta, agrega productos y ve el resumen; no puede
+   cambiar productos de otros.
+4. El organizador revisa el total y elige el pago: efectivo al recibir o
+   transferencia (Mercado Pago si se habilita). Él paga todo el pedido.
+5. Los productos se agrupan por `menu_item_id`/opciones para descontar
+   inventario correctamente.
+6. Se reutilizan validaciones de cobertura, dirección, horario y pago actuales.
+7. El grupo expira automáticamente si no se convierte en pedido después de un
    plazo configurable (por ejemplo 2 horas).
 
-### Fase 2 — Pago dividido (opcional)
+### Fase 2 — Pedido grupal multinegocio
 
-1. Cada participante paga su parte con transferencia/efectivo o Mercado Pago.
+1. El pedido grupal usa la misma estructura de pedido padre + subpedidos.
+2. El organizador puede agregar hasta 3 negocios con la regla de envío base +
+   $10 por negocio adicional.
+3. Un solo pago del organizador por todo el grupo.
+
+### Fase 3 — Pago dividido (opcional)
+
+1. Cada participante paga su parte con transferencia o Mercado Pago; no se
+   recomienda efectivo dividido porque el repartidor cobra una sola vez.
 2. El pedido solo se confirma cuando todas las partes requeridas están pagadas.
 3. Requiere conciliación por participante y política de cancelación/reembolso
    propia.
 
-## 5. Renovación de membresía y ahorro visible
+## 6. Renovación de membresía y ahorro visible
 
 1. Loop diario que busque membresías activas que venzan en 3 días.
 2. Enviar push y correo con enlace a `/web/memberships` y resumen:
@@ -137,9 +266,9 @@ del punto 1.
 
 ## Orden sugerido de implementación
 
-1. Carrito abandonado Fase 2 (recordatorios y enlace de recuperación).
-2. Reseñas automáticas post-entrega.
-3. Volver a pedir + favoritos.
-4. Renovación de membresía y ahorro visible.
-5. Pedido grupal Fase 1.
-6. Pedido grupal Fase 2 (solo si hay demanda).
+1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.
+2. Carrito abandonado Fase 2 (recordatorios automáticos).
+3. Reseñas automáticas post-entrega.
+4. Volver a pedir + favoritos.
+5. Renovación de membresía y ahorro visible.
+6. Pedido grupal Fase 1, Fase 2 y Fase 3 (solo si hay demanda).

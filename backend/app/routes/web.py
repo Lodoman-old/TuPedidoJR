@@ -702,6 +702,7 @@ self.addEventListener('notificationclick', (event) => {{
   else if (data.type === 'courier_sos') target = '/web/admin/security';
   else if (data.type === 'available_order' || data.type === 'assigned_order') target = '/web/delivery';
   else if (data.type === 'new_order') target = '/web/orders';
+  else if ((data.type === 'cart_reminder' || data.type === 'review_reminder') && data.url) target = data.url;
   else if (data.order_id) target = '/web/orders/' + data.order_id;
   else if (data.type === 'payout_request') target = '/web/admin/payouts';
   else if (data.type === 'phone_verification') target = '/web/admin/phone-verifications';

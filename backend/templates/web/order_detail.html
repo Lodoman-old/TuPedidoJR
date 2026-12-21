@@ -656,10 +656,12 @@
         else payload.delivery_person_id = o.delivery_person_id;
         try {
           button.disabled = true;
-          await apiRequest('POST', '/reviews', payload);
+          const res = await apiRequest('POST', '/reviews', payload);
+          const points = Number(res?.points_awarded || 0);
+          const reward = points > 0 ? ` Ganaste ${points} punto${points === 1 ? '' : 's'}.` : '';
           block.innerHTML = `<div class="fw-bold small mb-1">${AddressUtils.escapeHtml(title)}</div>
-            <div class="text-success small"><i class="bi bi-check2-circle"></i> ¡Gracias por tu calificación!</div>`;
-          showToast('Calificación enviada');
+            <div class="text-success small"><i class="bi bi-check2-circle"></i> ¡Gracias por tu calificación!${reward}</div>`;
+          showToast(points > 0 ? `Calificación enviada · +${points} puntos` : 'Calificación enviada');
         } catch (e) {
           message.className = 'small mt-1 text-danger';
           message.textContent = e.message;

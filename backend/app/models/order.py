@@ -134,6 +134,10 @@ class Order(TimestampMixin, Base):
     surcharge_courier = Column(DECIMAL(10, 2), default=0, nullable=False)
     surcharge_platform = Column(DECIMAL(10, 2), default=0, nullable=False)
 
+    review_requested_at = Column(DateTime(timezone=True), nullable=True)
+    review_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    review_points_awarded = Column(Boolean, default=False, nullable=False)
+
     @property
     def recharge_total(self):
         return (self.recharge_amount or 0) + (self.recharge_fee or 0)

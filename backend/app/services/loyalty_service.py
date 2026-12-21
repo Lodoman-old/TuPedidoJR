@@ -24,13 +24,32 @@ async def loyalty_config(db: AsyncSession) -> dict:
         referral_bonus = int(await get_setting_value(db, "REFERRAL_BONUS_POINTS", "50"))
     except Exception:
         referral_bonus = 50
+    try:
+        review_points = int(await get_setting_value(db, "LOYALTY_REVIEW_POINTS", "10"))
+    except (TypeError, ValueError):
+        review_points = 10
     return {
         "enabled": enabled,
         "visible": visible,
         "points_per_100": max(points_per_100, Decimal("0")),
         "value_per_point": max(value_per_point, Decimal("0")),
         "referral_bonus": max(referral_bonus, 0),
+        "review_points": max(review_points, 0),
     }
+
+
+async def award_review_points(db: AsyncSession, order: Order, user: User) -> int:
+    """Otorga una sola vez los puntos configurados por reseñar el pedido."""
+    if getattr(order, "review_points_awarded", False):
+        return 0
+    order.review_points_awarded = True
+    config = await loyalty_config(db)
+    if not config["enabled"]:
+        return 0
+    points = max(int(config.get("review_points") or 0), 0)
+    if points > 0:
+        user.loyalty_points = int(user.loyalty_points or 0) + points
+    return points
 
 
 def earned_points(subtotal: Decimal, points_per_100: Decimal) -> int:

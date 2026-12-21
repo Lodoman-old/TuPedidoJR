@@ -363,6 +363,42 @@ async def send_abandoned_cart_email(
     )
 
 
+async def send_review_reminder_email(
+    db: AsyncSession,
+    to: str,
+    name: str,
+    business_name: str,
+    review_url: str,
+) -> tuple[bool, str]:
+    from html import escape
+
+    config = await email_config(db)
+    safe_name = escape(name or "")
+    safe_business = escape(business_name or "TuPedidoJR")
+    html = _email_shell(
+        "¿Cómo estuvo tu pedido?",
+        f"Hola {safe_name}, ¿cómo te fue con tu pedido de {safe_business}?",
+        f"""
+        <p>Tu opinión ayuda a otros clientes y al negocio a mejorar.</p>
+        <p style="margin:22px 0">
+          <a href="{review_url}" style="background:#F58220;color:#fff;padding:12px 20px;
+             border-radius:8px;text-decoration:none;font-weight:bold">Calificar mi pedido</a>
+        </p>
+        <p style="font-size:12px;color:#94a3b8">
+          Si ya calificaste tu pedido o no quieres recibir recordatorios, ignora este correo.
+        </p>
+        """,
+        logo_url=f"{config['public_url']}/static/logo.png",
+    )
+    return await send_email(
+        db,
+        to,
+        f"¿Cómo estuvo tu pedido en {safe_business}? — TuPedidoJR",
+        html,
+        f"Hola {name}, califica tu pedido de {business_name}: {review_url}",
+    )
+
+
 async def send_coupon_campaign(
     db: AsyncSession,
     to: str,

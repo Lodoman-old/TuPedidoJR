@@ -715,6 +715,21 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Pesos que descuenta cada punto al canjearlo.",
         "type": "money", "default": "0.1",
     },
+    "LOYALTY_REVIEW_POINTS": {
+        "group": "Lealtad", "label": "Puntos por reseñar un pedido",
+        "description": "Puntos que recibe el cliente al enviar la primera reseña de un pedido entregado. 0 desactiva el bono.",
+        "type": "int", "default": "10",
+    },
+    "REVIEW_REMINDER_ENABLED": {
+        "group": "Reseñas", "label": "Activar recordatorios de reseña",
+        "description": "Envía un aviso al cliente cuando un pedido entregado cumple el tiempo configurado sin reseña.",
+        "type": "bool", "default": "true",
+    },
+    "REVIEW_REMINDER_DELAY_MIN": {
+        "group": "Reseñas", "label": "Minutos después de entregar para recordar",
+        "description": "Tiempo de espera después de la entrega antes de pedir la calificación.",
+        "type": "int", "default": "120",
+    },
     "REFERRAL_BONUS_POINTS": {
         "group": "Lealtad", "label": "Bono por referido",
         "description": "Puntos para el cliente y para quien lo invitó.",

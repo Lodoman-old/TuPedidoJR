@@ -29,6 +29,7 @@ class ReviewOut(BaseModel):
     reply: str | None = None
     replied_at: datetime | None = None
     author: str | None = None
+    points_awarded: int = 0
     created_at: datetime
 
     class Config:

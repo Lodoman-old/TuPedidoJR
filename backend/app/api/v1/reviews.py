@@ -14,6 +14,7 @@ from app.models.restaurant import Restaurant
 from app.models.review import Review
 from app.models.user import User
 from app.schemas.review import ReviewCreate, ReviewOut, ReviewReplyIn
+from app.services.loyalty_service import award_review_points
 from app.services.restaurant_access import MANAGE_ROLES, have_role
 
 router = APIRouter()
@@ -43,7 +44,9 @@ def _clean_photos(photos: list[str] | None) -> list[str]:
     return result
 
 
-def _review_out(review: Review, author: str | None = None) -> dict:
+def _review_out(
+    review: Review, author: str | None = None, points_awarded: int = 0
+) -> dict:
     return {
         "id": review.id,
         "order_id": review.order_id,
@@ -56,6 +59,7 @@ def _review_out(review: Review, author: str | None = None) -> dict:
         "reply": review.reply,
         "replied_at": review.replied_at,
         "author": author,
+        "points_awarded": int(points_awarded or 0),
         "created_at": review.created_at,
     }
 
@@ -116,9 +120,15 @@ async def create_review(
     if body.delivery_person_id:
         await _update_avg_rating(db, DeliveryPerson, body.delivery_person_id)
 
+    points_awarded = await award_review_points(db, order, current_user)
+
     await db.commit()
     await db.refresh(review)
-    return _review_out(review, _author_name(current_user.name))
+    return _review_out(
+        review,
+        _author_name(current_user.name),
+        points_awarded=points_awarded,
+    )
 
 
 async def _update_avg_rating(db, model_cls, entity_id: str):

@@ -55,20 +55,26 @@ del punto 1.
    `CART_REMINDER_CLEANUP_DAYS` (30 días por defecto).
 8. Configurable en **Configuración → Carrito abandonado**.
 
-## 2. Reseñas automáticas post-entrega
+## 2. Reseñas automáticas post-entrega (implementado)
 
-1. Migración: agregar `review_requested_at` y `review_reminder_sent_at` a
-   `orders` (o tabla de control equivalente).
-2. Al cambiar un pedido a `delivered`, programar una tarea que a las 2 horas
-   revise si el pedido no tiene reseña.
-3. Enviar push al cliente: “¿Cómo estuvo tu pedido? Califica a [negocio]”.
-4. Si no tiene push y es usuario registrado, enviar correo.
-5. Enlace directo a `/web/orders/{id}#reviewSection`.
-6. Al crear la primera reseña del pedido, otorgar puntos de lealtad
-   configurables desde ajustes.
-7. Las fotos ya existen en el modelo `Review.photos` y en la API; solo se
-   habilitará/ajustará la subida desde el formulario si hace falta.
-8. No enviar recordatorio a pedidos cancelados, reembolsados o con reseña previa.
+1. Migración 115: `review_requested_at`, `review_reminder_sent_at` y
+   `review_points_awarded` en `orders`. Los pedidos entregados antes de esta
+   función se marcan como procesados para no enviar avisos retroactivos.
+2. Loop en segundo plano cada 10 minutos (`review_reminder_loop`) que busca
+   pedidos entregados hace al menos `REVIEW_REMINDER_DELAY_MIN` (120 min) sin
+   reseña previa y sin recordatorio procesado.
+3. Envía push al cliente: “¿Cómo estuvo tu pedido? Califica a [negocio]”.
+4. Si no hay push o falla y es usuario registrado, envía correo con el mismo
+   enlace.
+5. Enlace directo a `/web/orders/{id}#reviewSection`; el push abre ahí desde la
+   app y el navegador.
+6. Al crear la primera reseña del pedido se otorgan `LOYALTY_REVIEW_POINTS`
+   (10 por defecto) una sola vez por pedido; la segunda reseña del mismo pedido
+   ya no otorga puntos.
+7. Las fotos existentes en `Review.photos` y el formulario actual se conservan.
+8. No envía recordatorio a pedidos cancelados, no entregados, con reseña previa
+   o invitados sin canal disponible.
+9. Configurable en **Configuración → Reseñas** y **Configuración → Lealtad**.
 
 ## 3. Volver a pedir y favoritos
 

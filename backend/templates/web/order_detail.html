@@ -449,10 +449,10 @@
         ${parseFloat(o.refund_amount || 0) > 0 ? `<br><small>Reembolso: ${money0(o.refund_amount)} (${REFUND_LABELS[o.refund_status] || o.refund_status})</small>` : ''}
       </div>`;
     }
-    const canRepeat = (o.items || []).every(item => item.menu_item_id);
-    if (canRepeat) {
+    const canRepeat = (o.items || []).length > 0 && (o.items || []).every(item => item.menu_item_id);
+    if (o.status === 'delivered' && canRepeat) {
       html += `<button class="btn btn-outline-primary w-100 mb-2" onclick="repeatOrder()">
-        <i class="bi bi-arrow-repeat"></i> Repetir pedido
+        <i class="bi bi-arrow-repeat"></i> Volver a pedir
       </button>`;
     }
     if (supportPhone) {
@@ -518,26 +518,9 @@
     }
   }
 
-  function repeatOrder() {
+  async function repeatOrder() {
     if (!currentOrder) return;
-    const cart = (currentOrder.items || []).map(item => {
-      const option_ids = (item.options || []).map(o => o.option_id).filter(Boolean);
-      return {
-        menu_item_id: item.menu_item_id,
-        name: item.name,
-        price: item.open_price ? 0 : parseFloat(item.unit_price),
-        base_price: parseFloat(item.unit_price) - (item.options || []).reduce((s, o) => s + parseFloat(o.price_delta || 0), 0),
-        open_price: Boolean(item.open_price),
-        option_ids,
-        option_names: (item.options || []).map(o => `${o.group_name}: ${o.name}`),
-        line_key: `${item.menu_item_id}|${option_ids.slice().sort().join(',')}`,
-        quantity: item.quantity,
-        restaurant_id: currentOrder.restaurant_id,
-      };
-    });
-    saveCart(cart);
-    sessionStorage.setItem('cartRestaurantId', currentOrder.restaurant_id);
-    window.location.href = '/web/cart';
+    await reorderOrderIntoCart(OID);
   }
 
   async function renderReviewUI(o) {

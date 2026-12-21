@@ -69,6 +69,9 @@
           <div class="small opacity-75">Envío calculado por distancia</div>
         {% endif %}
       </div>
+      <button type="button" class="btn btn-sm btn-light ms-auto align-self-start" id="publicFavBtn" title="Agregar a favoritos" aria-label="Agregar a favoritos">
+        <i class="bi bi-heart"></i>
+      </button>
     </div>
   </section>
 
@@ -241,6 +244,58 @@
     (function () {
       const code = new URLSearchParams(location.search).get('coupon');
       if (code) sessionStorage.setItem('coupon_code', code.trim().toUpperCase());
+    })();
+  </script>
+  <script>
+    (function () {
+      const rid = {{ restaurant.id|string|tojson }};
+      const btn = document.getElementById('publicFavBtn');
+      if (!btn) return;
+      const tokenAllowed = () => {
+        const token = sessionStorage.getItem('token');
+        return token && sessionStorage.getItem('is_guest') !== 'true' ? token : null;
+      };
+      const setFavoriteState = (active) => {
+        btn.dataset.active = active ? 'true' : 'false';
+        btn.innerHTML = `<i class="bi ${active ? 'bi-heart-fill text-danger' : 'bi-heart'}"></i>`;
+        btn.title = active ? 'Quitar de favoritos' : 'Agregar a favoritos';
+        btn.setAttribute('aria-label', btn.title);
+      };
+      async function loadFavState() {
+        const token = tokenAllowed();
+        if (!token) return;
+        try {
+          const r = await fetch('/api/v1/profile/favorites', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!r.ok) return;
+          const rows = await r.json();
+          setFavoriteState((rows || []).some(row => String(row.id) === String(rid)));
+        } catch (e) { /* favoritos opcionales */ }
+      }
+      btn.addEventListener('click', async () => {
+        const token = tokenAllowed();
+        if (!token) {
+          try { localStorage.setItem('tupedidojr_pending_favorite', String(rid)); } catch (e) {}
+          if (confirm('Inicia sesión para guardar tus favoritos. ¿Ir a iniciar sesión?')) {
+            location.href = `/web/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+          }
+          return;
+        }
+        const active = btn.dataset.active === 'true';
+        try {
+          const r = await fetch(`/api/v1/profile/favorites/${rid}`, {
+            method: active ? 'DELETE' : 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: active ? undefined : '{}',
+          });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(data.detail || 'No se pudieron actualizar los favoritos');
+          setFavoriteState(Boolean(data.favorite));
+        } catch (e) { alert(e.message || 'No se pudieron actualizar los favoritos'); }
+      });
+      setFavoriteState(false);
+      loadFavState();
     })();
   </script>
   <script>

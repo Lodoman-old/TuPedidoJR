@@ -1,11 +1,16 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
+from app.models.favorite_restaurant import FavoriteRestaurant
+from app.models.restaurant import Restaurant
 from app.models.saved_address import SavedAddress
 from app.models.user import User
 from app.models.user_cart import UserCart
@@ -13,6 +18,7 @@ from app.schemas.auth import UserOut
 from app.schemas.common import GeoPoint
 from app.schemas.saved_address import SavedAddressCreate, SavedAddressOut, SavedAddressUpdate
 from app.services import cart_service
+from app.services.schedule_service import open_state_map
 
 router = APIRouter()
 
@@ -106,6 +112,133 @@ async def save_cart_snapshot(
         "items": items,
         "restaurant_id": str(restaurant_id) if restaurant_id else None,
     }
+
+
+def _require_registered_for_favorites(current_user: User) -> None:
+    if current_user.is_guest:
+        raise HTTPException(
+            status_code=403,
+            detail="Inicia sesión para guardar tus negocios favoritos",
+        )
+
+
+@router.get("/favorites")
+async def list_favorites(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_registered_for_favorites(current_user)
+    rows = (
+        await db.execute(
+            select(Restaurant)
+            .join(
+                FavoriteRestaurant,
+                FavoriteRestaurant.restaurant_id == Restaurant.id,
+            )
+            .where(
+                FavoriteRestaurant.user_id == current_user.id,
+                Restaurant.status == "active",
+            )
+            .order_by(FavoriteRestaurant.created_at.desc())
+        )
+    ).scalars().all()
+    restaurants = list(rows)
+    states = await open_state_map(db, [row.id for row in restaurants])
+    result = []
+    for row in restaurants:
+        state = states.get(row.id)
+        is_open_now = bool(row.is_open)
+        open_message = ""
+        if state and state["has_schedule"] and row.is_open:
+            is_open_now = bool(state["is_open_now"])
+            open_message = state["message"] or ""
+        elif row.business_type in ("rental", "lodging") and not (
+            state and state["has_schedule"]
+        ):
+            is_open_now = bool(row.is_open)
+            open_message = (
+                "Disponible para reservar" if row.is_open else "No disponible"
+            )
+        elif state and not state["has_schedule"]:
+            is_open_now = False
+            open_message = "Sin horario configurado"
+        result.append({
+            "id": str(row.id),
+            "name": row.name,
+            "description": row.description,
+            "cuisine": row.cuisine,
+            "slug": row.slug,
+            "logo_url": row.logo_url,
+            "rating": float(row.rating or 0),
+            "business_type": row.business_type or "restaurant",
+            "lodging_type": row.lodging_type,
+            "delivery_mode": row.delivery_mode,
+            "delivery_fee": float(row.delivery_fee or 0),
+            "estimated_delivery_fee": (
+                float(row.delivery_fee or 0)
+                if row.delivery_mode == "own"
+                else None
+            ),
+            "pickup_enabled": bool(row.pickup_enabled),
+            "appointments_enabled": bool(row.appointments_enabled),
+            "catalog_enabled": bool(row.catalog_enabled),
+            "neighborhood": row.neighborhood,
+            "landmark": row.landmark,
+            "is_open": bool(row.is_open),
+            "is_open_now": is_open_now,
+            "open_message": open_message,
+            "is_favorite": True,
+        })
+    return result
+
+
+@router.post("/favorites/{restaurant_id}")
+async def add_favorite(
+    restaurant_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_registered_for_favorites(current_user)
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant or restaurant.status != "active":
+        raise HTTPException(status_code=404, detail="Negocio no encontrado")
+    existing = await db.scalar(
+        select(FavoriteRestaurant.id).where(
+            FavoriteRestaurant.user_id == current_user.id,
+            FavoriteRestaurant.restaurant_id == restaurant_id,
+        )
+    )
+    if not existing:
+        db.add(
+            FavoriteRestaurant(
+                user_id=current_user.id,
+                restaurant_id=restaurant_id,
+            )
+        )
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+    return {"favorite": True, "restaurant_id": str(restaurant_id)}
+
+
+@router.delete("/favorites/{restaurant_id}")
+async def remove_favorite(
+    restaurant_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_registered_for_favorites(current_user)
+    existing = await db.scalar(
+        select(FavoriteRestaurant).where(
+            FavoriteRestaurant.user_id == current_user.id,
+            FavoriteRestaurant.restaurant_id == restaurant_id,
+        )
+    )
+    if existing:
+        await db.delete(existing)
+        await db.commit()
+    return {"favorite": False, "restaurant_id": str(restaurant_id)}
 
 
 @router.post("/addresses", response_model=SavedAddressOut, status_code=status.HTTP_201_CREATED)

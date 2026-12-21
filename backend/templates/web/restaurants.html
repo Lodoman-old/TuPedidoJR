@@ -37,6 +37,13 @@
     <a class="btn btn-sm btn-outline-primary" id="tabMandados" href="/web/mandados">Mandados</a>
   </div>
 </div>
+<div id="favoritesSection" class="mb-4 d-none">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="m-0"><i class="bi bi-heart-fill text-danger"></i> Tus favoritos</h5>
+    <span class="small text-muted">Acceso rápido a tus negocios guardados</span>
+  </div>
+  <div id="favoritesList" class="row g-3"></div>
+</div>
 <div class="input-group mb-3">
   <input type="text" class="form-control" id="searchInput" autocomplete="off"
          placeholder="Buscar negocio, giro o platillo (ej. sushi, taco, pizza)...">
@@ -149,7 +156,10 @@
         : `/web/restaurants/${r.id}`);
     return `
       <div class="col-6 col-md-4 col-lg-3">
-        <div class="card h-100 business-card" role="button" onclick="window.location='${target}'">
+        <div class="card h-100 business-card position-relative" role="button" onclick="window.location='${target}'">
+          <button type="button" class="btn btn-sm btn-light border position-absolute top-0 end-0 m-2 fav-card-btn"
+                  data-fav-id="${r.id}" title="Agregar a favoritos" aria-label="Agregar a favoritos"
+                  onclick="event.stopPropagation(); onToggleFavorite('${r.id}')">${favoriteHeartHtml(r.id)}</button>
           <img src="${r.logo_url || '/static/logo.png'}" class="card-img-top" alt="${r.name}" loading="lazy" decoding="async" onerror="this.src='/static/logo.png'">
           <div class="card-body">
             <h6 class="card-title mb-1">${r.name}</h6>
@@ -176,6 +186,42 @@
     }
     empty.classList.add('d-none');
     container.innerHTML = data.map(restaurantCard).join('');
+    syncFavoriteButtons();
+  }
+
+  async function loadFavoritesSection() {
+    const section = document.getElementById('favoritesSection');
+    const list = document.getElementById('favoritesList');
+    if (!section || !list) return;
+    if (!favoritesAllowed()) {
+      section.classList.add('d-none');
+      favoriteRestaurantIds = new Set();
+      return;
+    }
+    try {
+      const rows = await listFavorites();
+      favoriteRestaurantIds = new Set((rows || []).map(r => String(r.id)));
+      favoritesLoaded = true;
+      if (!rows || !rows.length) {
+        section.classList.add('d-none');
+        list.innerHTML = '';
+        syncFavoriteButtons();
+        return;
+      }
+      section.classList.remove('d-none');
+      list.innerHTML = rows.map(restaurantCard).join('');
+      syncFavoriteButtons();
+    } catch (e) {
+      section.classList.add('d-none');
+    }
+  }
+
+  async function onToggleFavorite(id) {
+    const result = await toggleFavoriteRestaurantId(id);
+    if (result === null) return;
+    showToast(result ? 'Agregado a tus favoritos' : 'Quitado de tus favoritos');
+    await loadFavoritesSection();
+    syncFavoriteButtons();
   }
 
   function getFilters() {
@@ -352,7 +398,7 @@
     } catch (e) { /* los contadores son opcionales */ }
   }
 
-  loadRestaurants();
+  loadFavoritesSection().finally(() => loadRestaurants());
   loadTypeCounts();
 </script>
 {% endblock %}

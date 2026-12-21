@@ -306,6 +306,13 @@
     }
   }
 
+  async function toggleDetailFavorite() {
+    const result = await toggleFavoriteRestaurantId(RID);
+    if (result === null) return;
+    syncFavoriteButtons();
+    showToast(result ? 'Agregado a tus favoritos' : 'Quitado de tus favoritos');
+  }
+
   async function loadMenu() {
     selectedMenuIds.clear();
     visibleMenuIds = [];
@@ -316,6 +323,7 @@
     try {
       const r = await getRestaurant(RID);
       restaurantData = r;
+      await loadFavoriteIds();
       const isLodging = r.business_type === 'lodging';
       if (isLodging && !r.viewer_role) {
         window.location.href = `/web/hoteles/${RID}`;
@@ -406,6 +414,7 @@
                 ? `<div class="mt-2"><a class="btn btn-sm btn-primary" href="/web/restaurants/${RID}/agenda/book"><i class="bi bi-calendar-week"></i> Agendar cita</a></div>`
                 : ''}
             </div>
+            ${!r.viewer_role ? `<button type="button" class="btn btn-sm btn-light border ms-auto align-self-start" id="restaurantFavoriteBtn" data-fav-id="${RID}" onclick="toggleDetailFavorite()">${favoriteHeartHtml(RID)}</button>` : ''}
           </div>
         </div>`;
 

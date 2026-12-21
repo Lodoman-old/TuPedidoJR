@@ -1212,6 +1212,29 @@ async def list_orders(
     return result.scalars().all()
 
 
+@router.post("/{order_id}/reorder")
+async def reorder_order(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(Order)
+        .where(Order.id == order_id)
+        .options(
+            selectinload(Order.items).selectinload(OrderItem.options)
+        )
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado")
+    if order.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="No puedes repetir este pedido")
+    from app.services.reorder_service import build_reorder
+
+    return await build_reorder(db, order, current_user)
+
+
 @router.get("/cancellation-policy", response_model=CancellationPolicyOut)
 async def cancellation_policy(
     db: AsyncSession = Depends(get_db),

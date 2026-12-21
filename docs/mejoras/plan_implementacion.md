@@ -76,35 +76,37 @@ del punto 1.
    o invitados sin canal disponible.
 9. Configurable en **Configuración → Reseñas** y **Configuración → Lealtad**.
 
-## 3. Volver a pedir y favoritos
+## 3. Volver a pedir y favoritos (implementado)
 
 ### Volver a pedir
 
 1. Nuevo endpoint `POST /api/v1/orders/{order_id}/reorder` (autenticado, solo
-   dueño del pedido).
-2. Leer `OrderItem` y `OrderItemOption` del pedido original.
-3. Validar negocio activo, abierto y productos disponibles; devolver:
+   dueño del pedido y solo pedidos entregados).
+2. Lee `OrderItem` y `OrderItemOption` del pedido original.
+3. Valida negocio activo y abierto, productos disponibles, stock y opciones
+   actuales; devuelve:
    - `items`: productos actuales con opciones válidas.
-   - `unavailable_items`: productos eliminados/agotados.
-   - `restaurant_id`.
+   - `unavailable_items`: productos eliminados/agotados u opciones inválidas.
+   - `restaurant_id` y `restaurant_name`.
 4. El frontend muestra confirmación si hay productos no disponibles y carga el
-   carrito resultante en `sessionStorage` y servidor.
+   carrito resultante en `sessionStorage` y servidor; si todo está agotado,
+   muestra el aviso sin modificar el carrito.
 5. El precio se recalcula siempre con el menú actual, nunca con el precio
    histórico.
 6. Botón “Volver a pedir” en historial de pedidos y detalle de pedido entregado.
 
 ### Favoritos
 
-1. Nueva tabla `favorite_restaurants` (`user_id`, `restaurant_id`, timestamps,
-   restricción única).
+1. Migración 116: tabla `favorite_restaurants` (`user_id`, `restaurant_id`,
+   timestamps, restricción única).
 2. Endpoints:
    - `GET /api/v1/profile/favorites`
    - `POST /api/v1/profile/favorites/{restaurant_id}`
    - `DELETE /api/v1/profile/favorites/{restaurant_id}`
-3. Corazón en tarjetas de negocios y en la página pública del negocio.
+3. Corazón en tarjetas de negocios, detalle del negocio y página pública.
 4. Sección “Tus favoritos” al inicio del listado de negocios.
-5. Para invitados, el corazón pide iniciar sesión o guarda la intención para
-   aplicarla después de registrarse.
+5. Para invitados, el corazón pide iniciar sesión y guarda la intención en
+   `localStorage` para aplicarla automáticamente al iniciar sesión o registrarse.
 
 ## 4. Pedido multinegocio (modelo aprobado)
 

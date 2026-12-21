@@ -1073,6 +1073,95 @@ async function getBankDetails() { return await apiRequest('GET', '/payments/bank
 async function purchaseMembership(planId, proofUrl) {
   return await apiRequest('POST', '/memberships/purchase', { plan_id: planId, proof_url: proofUrl });
 }
+let favoriteRestaurantIds = new Set();
+let favoritesLoaded = false;
+function favoritesAllowed() {
+  const token = sessionStorage.getItem('token');
+  return Boolean(token) && sessionStorage.getItem('is_guest') !== 'true';
+}
+async function listFavorites() { return await apiRequest('GET', '/profile/favorites'); }
+async function loadFavoriteIds(force = false) {
+  if (!favoritesAllowed()) {
+    favoriteRestaurantIds = new Set();
+    favoritesLoaded = true;
+    return favoriteRestaurantIds;
+  }
+  if (favoritesLoaded && !force) return favoriteRestaurantIds;
+  try {
+    const rows = await listFavorites();
+    favoriteRestaurantIds = new Set((rows || []).map(r => String(r.id)));
+    favoritesLoaded = true;
+  } catch (e) { /* favoritos opcionales */ }
+  return favoriteRestaurantIds;
+}
+function favoriteHeartHtml(id) {
+  const active = favoriteRestaurantIds.has(String(id));
+  return `<i class="bi ${active ? 'bi-heart-fill text-danger' : 'bi-heart'}"></i>`;
+}
+function syncFavoriteButtons() {
+  document.querySelectorAll('[data-fav-id]').forEach(btn => {
+    const id = String(btn.dataset.favId);
+    const active = favoriteRestaurantIds.has(id);
+    btn.innerHTML = favoriteHeartHtml(id);
+    btn.title = active ? 'Quitar de favoritos' : 'Agregar a favoritos';
+    btn.setAttribute('aria-label', btn.title);
+  });
+}
+async function toggleFavoriteRestaurantId(id) {
+  if (!favoritesAllowed()) {
+    try { localStorage.setItem('tupedidojr_pending_favorite', String(id)); } catch (e) { /* almacenamiento no disponible */ }
+    showToast('Inicia sesión para guardar tus favoritos', 'warning');
+    if (window.confirm('Inicia sesión para guardar tus favoritos. ¿Ir a iniciar sesión?')) {
+      const next = window.location.pathname + window.location.search;
+      window.location.href = `/web/login?next=${encodeURIComponent(next)}`;
+    }
+    return null;
+  }
+  const isFavorite = favoriteRestaurantIds.has(String(id));
+  try {
+    const res = isFavorite
+      ? await apiRequest('DELETE', `/profile/favorites/${id}`)
+      : await apiRequest('POST', `/profile/favorites/${id}`, {});
+    if (res && res.favorite) favoriteRestaurantIds.add(String(id));
+    else favoriteRestaurantIds.delete(String(id));
+    syncFavoriteButtons();
+    return Boolean(res && res.favorite);
+  } catch (e) {
+    showToast(e.message || 'No se pudieron actualizar los favoritos', 'danger');
+    return null;
+  }
+}
+async function applyPendingFavorite() {
+  if (!favoritesAllowed()) return;
+  let pending = null;
+  try { pending = localStorage.getItem('tupedidojr_pending_favorite'); } catch (e) { /* almacenamiento no disponible */ }
+  if (!pending) return;
+  try { localStorage.removeItem('tupedidojr_pending_favorite'); } catch (e) { /* almacenamiento no disponible */ }
+  try {
+    await apiRequest('POST', `/profile/favorites/${pending}`, {});
+    favoritesLoaded = false;
+  } catch (e) { /* favorito opcional */ }
+}
+async function reorderOrderIntoCart(orderId) {
+  try {
+    const res = await apiRequest('POST', `/orders/${orderId}/reorder`, {});
+    const items = res?.items || [];
+    if (!items.length) {
+      showToast(res?.message || 'Ningún producto de este pedido está disponible por ahora.', 'danger');
+      return;
+    }
+    const unavailable = res.unavailable_items || [];
+    if (unavailable.length) {
+      const names = unavailable.map(item => item.name).filter(Boolean).join(', ');
+      if (!window.confirm(`Estos productos ya no están disponibles: ${names}.\n\n¿Continuar con los ${items.length} productos disponibles?`)) return;
+    }
+    saveCart(items);
+    sessionStorage.setItem('cartRestaurantId', res.restaurant_id);
+    window.location.href = '/web/cart';
+  } catch (e) {
+    showToast(e.message || 'No se pudo repetir el pedido', 'danger');
+  }
+}
 async function listAddresses() { return await apiRequest('GET', '/profile/addresses'); }
 async function createAddress(name, address, lat, lng, isDefault, notes) {
   return await apiRequest('POST', '/profile/addresses', { name, address, location: { lat, lng }, is_default: isDefault, notes: notes || null });
@@ -2902,6 +2991,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       loadPublicAppConfig();
       if (token) {
         ensureAuthCartSynced().then(() => hydrateCartFromServer());
+        if (sessionStorage.getItem('is_guest') !== 'true') applyPendingFavorite();
       } else {
         hydrateCartFromAnonymous();
       }
@@ -2924,6 +3014,9 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         sessionStorage.removeItem('my_business_type');
         sessionStorage.removeItem('is_guest');
         sessionStorage.removeItem('phone_verified');
+        try { localStorage.removeItem('tupedidojr_pending_favorite'); } catch (e) { /* almacenamiento no disponible */ }
+        favoritesLoaded = false;
+        favoriteRestaurantIds = new Set();
         localStorage.removeItem('tupedidojr_guest_token');
         localStorage.removeItem('tupedidojr_guest_flags');
         const CAP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());

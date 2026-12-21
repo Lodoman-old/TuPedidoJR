@@ -214,6 +214,7 @@ class GuestProfileRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=20)
     address: str | None = Field(default=None, max_length=300)
     cart_token: str | None = Field(default=None, max_length=64)
+    whatsapp_opt_in: bool | None = None
 
 
 class GuestClaimRequest(BaseModel):
@@ -271,7 +272,12 @@ async def update_guest_profile(
             current_user.phone_verified_at = None
         current_user.phone = normalized
     if body.cart_token:
-        await cart_service.attach_contact(db, body.cart_token, current_user)
+        await cart_service.attach_contact(
+            db,
+            body.cart_token,
+            current_user,
+            whatsapp_opt_in=body.whatsapp_opt_in,
+        )
     await db.commit()
     await db.refresh(current_user)
     return current_user

@@ -28,4 +28,4 @@ class MultiOrderPreviewIn(BaseModel):
 
 
 class MultiOrderCreateIn(MultiOrderPreviewIn):
-    pass
+    cart_token: str | None = Field(default=None, max_length=64)

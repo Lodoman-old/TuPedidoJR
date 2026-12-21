@@ -27,24 +27,33 @@ del punto 1.
 - Al cerrar sesión se borra el carrito anónimo del dispositivo, pero el carrito
   guardado de una cuenta registrada se conserva en `user_carts`.
 
-### Fase 2 — Recordatorios automáticos (pendiente)
+### Fase 2 — Recordatorios automáticos (implementado)
 
-1. Loop en segundo plano cada 10–15 minutos.
-2. Buscar `anonymous_carts` con:
+1. Loop en segundo plano cada 10 minutos (`cart_reminder_loop`).
+2. Busca `anonymous_carts` con:
    - `payload` no vacío.
-   - Última actividad entre 45 minutos y 24 horas.
+   - Última actividad entre `CART_REMINDER_IDLE_MIN` (45 min) y
+     `CART_REMINDER_MAX_HOURS` (24 h).
    - `reminder_sent_at IS NULL`.
-3. Elegir canal:
-   - Usuario registrado: push y/o correo.
+3. Elige canal:
+   - Usuario registrado: push; si no hay push o falla, correo.
    - Invitado con push registrado: push.
-   - Invitado con teléfono verificado: WhatsApp solo si existe plantilla
-     aprobada de Meta y consentimiento; si no, omitir.
-4. Enviar un solo recordatorio por carrito y guardar `reminder_sent_at`.
+   - Invitado con teléfono verificado: WhatsApp solo si existe consentimiento
+     explícito (`whatsapp_opt_in`), plantilla aprobada de Meta y la opción
+     `WHATSAPP_CART_REMINDER_ENABLED` activa; si no, se omite.
+   - La plantilla de WhatsApp recibe 3 variables: nombre, negocio y enlace.
+4. Envía un solo recordatorio por carrito y guarda `reminder_sent_at` y
+   `reminder_channel`. Si el carrito se modifica de nuevo, se reinicia el
+   control para permitir un recordatorio del nuevo abandono.
 5. Enlace de recuperación `/web/cart?carrito=<token>` (el frontend guarda el
    token en `localStorage` y carga el carrito). El enlace sirve también en otro
    dispositivo/navegador.
 6. Si el carrito se vacía o se convierte en pedido, se borra el registro y no se
-   envía recordatorio.
+   envía recordatorio. El checkout envía `cart_token` al crear pedidos normales
+   o multinegocio para borrarlo también en el servidor.
+7. Limpieza automática de carritos sin actividad por más de
+   `CART_REMINDER_CLEANUP_DAYS` (30 días por defecto).
+8. Configurable en **Configuración → Carrito abandonado**.
 
 ## 2. Reseñas automáticas post-entrega
 

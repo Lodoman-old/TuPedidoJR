@@ -968,6 +968,8 @@ async function createOrder(restaurantId, items, deliveryAddress, lat, lng, notes
     body.recharge_amount = recharge.amount;
   }
   if (noCourierAction) body.no_courier_action = noCourierAction;
+  const cartToken = getCartToken();
+  if (cartToken) body.cart_token = cartToken;
   return await apiRequest('POST', '/orders', body);
 }
 async function updateRefundAccount(orderId, holder, bank, clabe) {

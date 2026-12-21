@@ -59,7 +59,7 @@ from app.services.order_service import (
 )
 from app.services.order_serialization import order_out
 from app.services.order_transfer_service import apply_preapproved_transfer
-from app.services import courier_availability, delivery_ops_service, recarga_service, sivetel_service
+from app.services import cart_service, courier_availability, delivery_ops_service, recarga_service, sivetel_service
 from app.services.loyalty_service import apply_redemption, preview_redemption, award_on_delivery
 from app.services.referral_service import apply_credit, preview_credit
 from app.services.coupon_service import record_redemption
@@ -1096,6 +1096,8 @@ async def create_order(
                 portion=selected.get("portion", 1),
             ))
 
+    if body.cart_token:
+        await cart_service.delete_anonymous_cart(db, body.cart_token)
     await db.commit()
     await db.refresh(order)
     result = await db.execute(

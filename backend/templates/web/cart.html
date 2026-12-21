@@ -62,6 +62,12 @@
           <label class="form-label small mb-1">Teléfono</label>
           <input class="form-control form-control-sm" id="guestPhone" inputmode="numeric" maxlength="10" placeholder="10 dígitos">
         </div>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="guestReminderOptIn">
+          <label class="form-check-label small" for="guestReminderOptIn">
+            Quiero recibir un recordatorio por WhatsApp si dejo mi carrito sin completar.
+          </label>
+        </div>
         <div class="small text-muted mb-2">Costo por servicio para invitados: <strong>$6</strong>.</div>
         <button class="btn btn-primary btn-sm w-100" id="guestSendCode" type="button">
           Enviar código por WhatsApp
@@ -1073,6 +1079,7 @@ let scheduleState = { enabled: false, value: '' };
       delivery_neighborhood: locationMeta?.neighborhood || null,
       delivery_postal_code: locationMeta?.postal_code || null,
       pin_confirmed: Boolean(locationMeta?.pin_confirmed),
+      cart_token: getCartToken(),
     };
     const btn = document.getElementById('placeOrderBtn');
     if (btn) btn.disabled = true;
@@ -2514,6 +2521,7 @@ async function refreshEstimate() {
         phone,
         address: guestVerifyState.address || null,
         cart_token: getCartToken(),
+        whatsapp_opt_in: Boolean(document.getElementById('guestReminderOptIn')?.checked),
       });
       const res = await apiRequest('POST', '/verification/whatsapp/start', { phone });
       document.getElementById('guestCodeBox').classList.remove('d-none');

@@ -323,6 +323,46 @@ async def send_onboarding_reminder(
     return await send_email(db, to, subject, html)
 
 
+async def send_abandoned_cart_email(
+    db: AsyncSession,
+    to: str,
+    name: str,
+    business_name: str,
+    item_count: int,
+    recovery_url: str,
+) -> tuple[bool, str]:
+    from html import escape
+
+    config = await email_config(db)
+    safe_name = escape(name or "")
+    safe_business = escape(business_name or "TuPedidoJR")
+    product_label = "producto" if item_count == 1 else "productos"
+    html = _email_shell(
+        "Tu carrito te espera",
+        f"Hola {safe_name}, dejaste {item_count} {product_label} en tu carrito.",
+        f"""
+        <p>Tu pedido en <strong>{safe_business}</strong> todavía está guardado.
+        Puedes retomarlo donde lo dejaste y confirmarlo cuando quieras.</p>
+        <p style="margin:22px 0">
+          <a href="{recovery_url}" style="background:#F58220;color:#fff;padding:12px 20px;
+             border-radius:8px;text-decoration:none;font-weight:bold">Completar mi pedido</a>
+        </p>
+        <p style="font-size:12px;color:#94a3b8">
+          Si ya completaste tu pedido o no quieres recibir recordatorios, ignora este correo.
+        </p>
+        """,
+        logo_url=f"{config['public_url']}/static/logo.png",
+    )
+    return await send_email(
+        db,
+        to,
+        "¿Dejaste tu carrito? — TuPedidoJR",
+        html,
+        f"Hola {name}, dejaste {item_count} {product_label} en tu carrito. "
+        f"Completa tu pedido aquí: {recovery_url}",
+    )
+
+
 async def send_coupon_campaign(
     db: AsyncSession,
     to: str,

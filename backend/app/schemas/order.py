@@ -44,6 +44,7 @@ class OrderCreate(BaseModel):
     delivery_neighborhood: str | None = Field(default=None, max_length=120)
     delivery_postal_code: str | None = Field(default=None, max_length=10)
     pin_confirmed: bool = False
+    cart_token: str | None = Field(default=None, max_length=64)
 
 
 class OrderAddressCheckIn(BaseModel):

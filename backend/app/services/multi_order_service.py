@@ -995,6 +995,10 @@ async def create_multi_order(
                 Decimal("0.00"),
             )
         )
+        if getattr(body, "cart_token", None):
+            from app.services import cart_service
+
+            await cart_service.delete_anonymous_cart(db, body.cart_token)
         await db.commit()
         await db.refresh(group)
         result = await _serialize_group(db, group)

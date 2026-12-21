@@ -124,6 +124,7 @@ async def sync_anonymous_cart(
         cart.payload = list(items)
         cart.restaurant_id = restaurant_id
         cart.reminder_sent_at = None
+        cart.reminder_channel = None
     if user is not None:
         cart.user_id = user.id
         if user.phone:
@@ -133,7 +134,10 @@ async def sync_anonymous_cart(
 
 
 async def attach_contact(
-    db: AsyncSession, token: str | None, user: User
+    db: AsyncSession,
+    token: str | None,
+    user: User,
+    whatsapp_opt_in: bool | None = None,
 ) -> AnonymousCart | None:
     cart = await get_anonymous_cart(db, token)
     if not cart:
@@ -145,7 +149,20 @@ async def attach_contact(
     else:
         cart.phone = None
         cart.phone_verified = False
+    if whatsapp_opt_in is not None:
+        cart.whatsapp_opt_in = bool(whatsapp_opt_in)
     return cart
+
+
+async def delete_anonymous_cart(
+    db: AsyncSession, token: str | None
+) -> bool:
+    cart = await get_anonymous_cart(db, token)
+    if not cart:
+        return False
+    await db.delete(cart)
+    await db.flush()
+    return True
 
 
 async def sync_contact_for_user(db: AsyncSession, user: User) -> None:

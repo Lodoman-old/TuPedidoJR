@@ -25,3 +25,5 @@ class AnonymousCart(TimestampMixin, Base):
         index=True,
     )
     reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    reminder_channel = Column(String(20), nullable=True)
+    whatsapp_opt_in = Column(Boolean, default=False, nullable=False)

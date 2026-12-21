@@ -415,6 +415,36 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Tiempo que el cliente tiene para escribir el código.",
         "type": "int", "default": "10",
     },
+    "CART_REMINDERS_ENABLED": {
+        "group": "Carrito abandonado", "label": "Activar recordatorios de carrito",
+        "description": "Envía un solo recordatorio por carrito abandonado usando el canal disponible (push, correo o WhatsApp).",
+        "type": "bool", "default": "true",
+    },
+    "CART_REMINDER_IDLE_MIN": {
+        "group": "Carrito abandonado", "label": "Minutos de inactividad para recordar",
+        "description": "Tiempo que debe pasar desde la última actividad del carrito antes de enviar el recordatorio.",
+        "type": "int", "default": "45",
+    },
+    "CART_REMINDER_MAX_HOURS": {
+        "group": "Carrito abandonado", "label": "Vigencia máxima del carrito para recordar (horas)",
+        "description": "Carritos con más tiempo sin actividad ya no reciben recordatorio.",
+        "type": "int", "default": "24",
+    },
+    "CART_REMINDER_CLEANUP_DAYS": {
+        "group": "Carrito abandonado", "label": "Días para borrar carritos viejos",
+        "description": "Carritos sin actividad por más de estos días se eliminan automáticamente. 0 desactiva la limpieza.",
+        "type": "int", "default": "30",
+    },
+    "WHATSAPP_CART_REMINDER_ENABLED": {
+        "group": "Carrito abandonado", "label": "Enviar recordatorios de carrito por WhatsApp",
+        "description": "Requiere API oficial de Meta configurada, plantilla aprobada y consentimiento del invitado. Si falla o no está listo, se omite.",
+        "type": "bool", "default": "false",
+    },
+    "WHATSAPP_CART_REMINDER_TEMPLATE": {
+        "group": "Carrito abandonado", "label": "Plantilla de WhatsApp para carrito",
+        "description": "Nombre de la plantilla aprobada de Meta. Debe tener 3 variables: {{1}} nombre, {{2}} negocio y {{3}} enlace de recuperación.",
+        "type": "text", "default": "recordatorio_carrito",
+    },
     "GEMINI_ESCALATION_ENABLED": {
         "group": "Validación de comprobantes", "label": "Reintentar con modelo superior",
         "description": "Si el modelo principal lee el comprobante con poca confianza o le faltan datos, reintenta con un modelo más potente.",

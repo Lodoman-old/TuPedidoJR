@@ -1967,13 +1967,24 @@ async def cancel_restaurant_order(
 
     role = "admin" if current_user.is_superuser else "restaurant"
     try:
-        await apply_cancellation(
-            db,
-            order,
-            actor_id=current_user.id,
-            role=role,
-            reason=body.reason if body else None,
-        )
+        if order.parent_order_id:
+            from app.services.multi_order_cancellation_service import cancel_suborder
+
+            await cancel_suborder(
+                db,
+                order,
+                actor_id=current_user.id,
+                role=role,
+                reason=body.reason if body else None,
+            )
+        else:
+            await apply_cancellation(
+                db,
+                order,
+                actor_id=current_user.id,
+                role=role,
+                reason=body.reason if body else None,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

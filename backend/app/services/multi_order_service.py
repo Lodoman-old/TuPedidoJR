@@ -943,6 +943,43 @@ async def create_multi_order(
         raise
 
 
+def derive_group_status(orders: list[Order]) -> str:
+    if not orders:
+        return "pending"
+    active = [o for o in orders if o.status != "cancelled"]
+    if not active:
+        return "cancelled"
+    if all(o.status == "delivered" for o in active):
+        return "delivered"
+    if all(o.status in ("delivered", "delivery_failed") for o in active):
+        return "delivery_failed"
+    if any(o.status in ("picked_up", "in_delivery") for o in active):
+        return "in_delivery"
+    if all(o.status == "ready" for o in active):
+        return "ready"
+    if any(o.status == "preparing" for o in active):
+        return "preparing"
+    if any(o.status == "confirmed" for o in active):
+        return "confirmed"
+    return "pending"
+
+
+async def sync_group_status(db: AsyncSession, group_id):
+    group = await db.get(OrderGroup, group_id)
+    if not group:
+        return None
+    orders = list(
+        (
+            await db.execute(
+                select(Order).where(Order.parent_order_id == group_id)
+            )
+        ).scalars().all()
+    )
+    group.status = derive_group_status(orders)
+    await db.flush()
+    return group
+
+
 async def list_multi_orders(db: AsyncSession, user: User) -> dict:
     query = select(OrderGroup).order_by(OrderGroup.placed_at.desc()).limit(100)
     if not user.is_superuser:

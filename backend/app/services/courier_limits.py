@@ -34,7 +34,11 @@ async def service_limits(db: AsyncSession) -> tuple[int, int]:
 
 async def active_service_count(db: AsyncSession, delivery_person_id) -> int:
     orders = await db.scalar(
-        select(func.count())
+        select(
+            func.count(
+                func.distinct(func.coalesce(Order.parent_order_id, Order.id))
+            )
+        )
         .select_from(Order)
         .where(
             Order.delivery_person_id == delivery_person_id,

@@ -275,18 +275,22 @@ function confirmAcceptService() {
 async function refreshTabBadges() {
   if (!dpProfile) return;
   try {
-    const [available, mine, mandados, shipments] = await Promise.all([
+    const [available, availableGroups, mine, mandados, shipments] = await Promise.all([
       listAvailableDeliveryOrders(gpsCoords?.lat, gpsCoords?.lng).catch(() => []),
+      listAvailableDeliveryGroups(gpsCoords?.lat, gpsCoords?.lng).catch(() => []),
       listMyDeliveryOrders().catch(() => []),
       listMandados().catch(() => []),
       apiRequest('GET', '/delivery/shipments').catch(() => []),
     ]);
     const availableOrders = Array.isArray(available) ? available : [];
+    const availableGroupRows = Array.isArray(availableGroups) ? availableGroups : [];
     const myOrders = Array.isArray(mine) ? mine : [];
     const mandadoRows = Array.isArray(mandados) ? mandados : [];
     const shipmentRows = Array.isArray(shipments) ? shipments : [];
 
     const activeOrders = myOrders.filter(o => !['delivered', 'cancelled', 'delivery_failed'].includes(o.status));
+    const activeServiceKeys = new Set(activeOrders.map(o => o.parent_order_id ? `g:${o.parent_order_id}` : `o:${o.id}`));
+    serviceLimits.active = activeServiceKeys.size + mandadoRows.filter(m => m.delivery_person_id && ['accepted', 'buying', 'purchased', 'in_delivery'].includes(m.status)).length + shipmentRows.filter(s => s.delivery_person_id && ['accepted', 'picked_up'].includes(s.status)).length;
     const mandadoAvailable = mandadoRows.filter(
       m => m.status === 'pending' && !m.delivery_person_id
     );
@@ -301,10 +305,8 @@ async function refreshTabBadges() {
       s => s.delivery_person_id && ['accepted', 'picked_up'].includes(s.status)
     );
 
-    serviceLimits.active = activeOrders.length + mandadoActive.length + shipmentActive.length;
-
-    setTabBadge('availableBadge', availableOrders.length);
-    setTabBadge('myordersActiveBadge', activeOrders.length);
+    setTabBadge('availableBadge', availableOrders.length + availableGroupRows.length);
+    setTabBadge('myordersActiveBadge', activeServiceKeys.size);
     setTabBadge('mandadosAvailableBadge', mandadoAvailable.length);
     setTabBadge('mandadosActiveBadge', mandadoActive.length);
     setTabBadge('shipmentsAvailableBadge', shipmentAvailable.length);
@@ -424,8 +426,12 @@ async function loadAvailable(silent = false) {
   const el = document.getElementById('tab-available');
   if (!silent) el.innerHTML = '<div class="text-center py-4"><div class="spinner-border"></div></div>';
   try {
-    const orders = await listAvailableDeliveryOrders(gpsCoords?.lat, gpsCoords?.lng);
-    const ids = orders.map(o => o.id);
+    const [orders, groups] = await Promise.all([
+      listAvailableDeliveryOrders(gpsCoords?.lat, gpsCoords?.lng),
+      listAvailableDeliveryGroups(gpsCoords?.lat, gpsCoords?.lng).catch(() => []),
+    ]);
+    const groupRows = Array.isArray(groups) ? groups : [];
+    const ids = [...orders.map(o => o.id), ...groupRows.map(g => `g:${g.group_id}`)];
     setTabBadge('availableBadge', ids.length);
     if (!firstAvailableLoad) {
       const newCount = ids.filter(id => !knownAvailableIds.has(id)).length;
@@ -442,12 +448,29 @@ async function loadAvailable(silent = false) {
         <button class="btn btn-sm btn-outline-secondary py-0" onclick="loadAvailable()">Actualizar</button>
       </span>
     </div>`;
-    if (!orders.length) {
+    if (!orders.length && !groupRows.length) {
       el.innerHTML = html + '<p class="text-muted text-center py-4">No hay pedidos disponibles</p>';
       return;
     }
     if (!gpsCoords) {
       html += '<div class="alert alert-warning py-2 small">Activa <strong>Mi ubicación</strong> para ver la distancia y el tiempo al negocio.</div>';
+    }
+    for (const g of groupRows) {
+      const count = (g.businesses || []).length;
+      const distance = g.distance_km != null ? `${g.distance_km} km` : '—';
+      const eta = g.eta_min != null ? `~${g.eta_min} min` : '—';
+      const names = (g.businesses || []).map(b => esc(b.restaurant_name || 'Negocio')).join(' · ');
+      html += `<div class="dp-card border-primary">
+        <div class="d-flex justify-content-between">
+          <h6><i class="bi bi-shop"></i> Pedido múltiple #${g.group_id.slice(0, 8)} <span class="badge bg-primary">${count} negocios</span></h6>
+          <small>${money0(g.total)}</small>
+        </div>
+        <small class="text-muted">${names}</small><br>
+        <small><i class="bi bi-geo-alt"></i> ${distance} al negocio más cercano · <i class="bi bi-clock"></i> ${eta}</small><br>
+        <small>Ganancia de reparto del grupo: <strong>${money0(g.delivery_earnings_total)}</strong></small>
+        <div class="small text-muted mt-1">Recoge en cada negocio y entrega todo junto en una sola dirección.</div>
+        <button class="btn btn-sm btn-success mt-2" onclick="acceptGroupOrder('${g.group_id}')">Aceptar pedido múltiple</button>
+      </div>`;
     }
     for (const o of orders) {
       const badgeColor = statusBadgeColors[o.status] || 'secondary';
@@ -471,6 +494,19 @@ async function loadAvailable(silent = false) {
   }
 }
 
+async function acceptGroupOrder(groupId) {
+  if (!confirmAcceptService()) return;
+  try {
+    await acceptDeliveryGroup(groupId);
+    showToast('Pedido múltiple aceptado — ve a Mis repartos');
+    if (gpsWatchId == null) startGps();
+    loadAvailable(true);
+    loadMyOrders();
+    refreshTabBadges();
+    switchTab('myorders');
+  } catch (e) { showToast('Error: ' + e.message, 'danger'); }
+}
+
 async function acceptOrder(oid) {
   if (!confirmAcceptService()) return;
   try {
@@ -490,19 +526,100 @@ async function acceptOrder(oid) {
 }
 
 // ===== TAB: Mis repartos =====
+function renderDeliveryGroupCard(groupOrders) {
+  const active = groupOrders.filter(o => !['cancelled', 'delivery_failed'].includes(o.status));
+  if (!active.length) return '';
+  const first = active[0];
+  const groupId = first.parent_order_id;
+  const total = active.reduce((s, o) => s + parseFloat(o.total || 0), 0);
+  const earnings = active.reduce((s, o) => s + parseFloat(o.delivery_earnings || 0), 0);
+  const allPicked = active.every(o => ['picked_up', 'delivered'].includes(o.status)) && active.some(o => o.status === 'picked_up');
+  const allDelivered = active.every(o => o.status === 'delivered');
+  const payLabel = first.payment_method === 'transfer'
+    ? (first.payment_status === 'approved' ? 'Transferencia validada' : 'Transferencia pendiente de validar')
+    : (first.payment_method === 'cash' ? 'Pago en efectivo' : 'Pago en línea');
+  const groupStatus = allDelivered ? 'Entregado' : (allPicked ? 'Listo para entregar' : 'En preparación / recolección');
+  let html = `<div class="dp-card border-primary">
+    <div class="d-flex justify-content-between">
+      <h6><i class="bi bi-shop"></i> Pedido múltiple #${groupId.slice(0, 8)} <span class="badge bg-primary">${active.length} negocios</span></h6>
+      <small>${money0(total)}</small>
+    </div>
+    <div class="small fw-semibold mb-1">${groupStatus}</div>
+    <small>${first.delivery_address || ''}</small>
+    <div class="mt-1 d-flex gap-2 flex-wrap">
+      <button class="btn btn-sm btn-outline-dark" onclick="openOrderChat('${first.id}', 'courier', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat cliente</button>
+      ${first.customer_phone ? `<a class="btn btn-sm btn-outline-secondary" href="tel:${waPhone(first.customer_phone)}"><i class="bi bi-telephone"></i> Llamar</a>
+      <a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="https://wa.me/${waPhone(first.customer_phone)}"><i class="bi bi-whatsapp"></i> WhatsApp</a>` : ''}
+    </div>
+    <div class="mt-1"><small class="text-muted"><i class="bi bi-credit-card"></i> ${payLabel} · Ganancia del grupo: <strong>${money0(earnings)}</strong></small></div>`;
+  for (const o of active) {
+    const color = statusColors[o.status] || 'secondary';
+    html += `<div class="border rounded p-2 mt-2 bg-white">
+      <div class="d-flex justify-content-between align-items-center">
+        <strong>${esc(o.restaurant_name || 'Negocio')}</strong>
+        <span class="badge bg-${color}">${statusLabels[o.status] || o.status}</span>
+      </div>
+      <div class="small text-muted">Envío: ${money0(o.delivery_fee || 0)} · Ganancia: ${money0(o.delivery_earnings || 0)}</div>
+      <div class="mt-1 d-flex gap-2 flex-wrap">
+        <button class="btn btn-sm btn-outline-primary" onclick="openOrderChat('${o.id}', 'business_courier', 'Chat con el negocio')"><i class="bi bi-shop"></i> Chat negocio</button>
+        ${['ready', 'in_delivery'].includes(o.status) ? `<button class="btn btn-sm btn-primary" onclick="pickupOrder('${o.id}')">Recoger en este negocio</button>` : ''}
+        ${o.status === 'picked_up' ? '<span class="badge bg-info text-dark align-self-center">Recogido ✓</span>' : ''}
+        ${o.status === 'delivered' ? '<span class="badge bg-secondary align-self-center">Entregado</span>' : ''}
+      </div>
+    </div>`;
+  }
+  if (allPicked) {
+    html += `<button class="btn btn-success w-100 mt-3" onclick="deliverGroupOrder('${groupId}')"><i class="bi bi-check2-circle"></i> Entregar pedido múltiple</button>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+async function deliverGroupOrder(groupId) {
+  const groupOrders = myDeliveryOrdersCache.filter(
+    o => o.parent_order_id === groupId && !['cancelled', 'delivery_failed'].includes(o.status)
+  );
+  if (!groupOrders.length) return;
+  const total = groupOrders.reduce((s, o) => s + parseFloat(o.total || 0), 0);
+  const earnings = groupOrders.reduce((s, o) => s + parseFloat(o.delivery_earnings || 0), 0);
+  const isCash = groupOrders[0].payment_method === 'cash';
+  const cashNote = isCash
+    ? `\n\nCobra ${money0(total)} en efectivo al cliente.`
+    : '\n\nPago por transferencia validado: NO cobres en efectivo.';
+  if (!window.confirm(`¿Confirmar entrega de todo el pedido múltiple?\nTotal del grupo: ${money0(total)}\nTu ganancia de reparto: ${money0(earnings)}${cashNote}`)) return;
+  try {
+    await deliverDeliveryGroup(groupId);
+    showToast('Pedido múltiple entregado');
+    loadMyOrders();
+    refreshTabBadges();
+  } catch (e) { showToast('Error: ' + e.message, 'danger'); }
+}
+
 async function loadMyOrders() {
   const el = document.getElementById('tab-myorders');
   el.innerHTML = '<div class="text-center py-4"><div class="spinner-border"></div></div>';
   try {
     const orders = await listMyDeliveryOrders();
     myDeliveryOrdersCache = orders;
-    setTabBadge(
-      'myordersActiveBadge',
-      orders.filter(o => !['delivered', 'cancelled', 'delivery_failed'].includes(o.status)).length
+    const activeKeys = new Set(
+      orders
+        .filter(o => !['delivered', 'cancelled', 'delivery_failed'].includes(o.status))
+        .map(o => o.parent_order_id ? `g:${o.parent_order_id}` : `o:${o.id}`)
     );
+    setTabBadge('myordersActiveBadge', activeKeys.size);
     if (!orders.length) { el.innerHTML = '<p class="text-muted text-center py-4">No tienes repartos activos</p>'; return; }
     let html = '';
+    const groups = {};
+    const singles = [];
     for (const o of orders) {
+      if (o.parent_order_id) (groups[o.parent_order_id] = groups[o.parent_order_id] || []).push(o);
+      else singles.push(o);
+    }
+    Object.values(groups).forEach(groupOrders => {
+      groupOrders.sort((a, b) => new Date(a.placed_at || 0) - new Date(b.placed_at || 0));
+      html += renderDeliveryGroupCard(groupOrders);
+    });
+    for (const o of singles) {
       const color = statusColors[o.status] || 'secondary';
       const payLabel = o.payment_method === 'transfer'
         ? (o.payment_status === 'approved' ? 'Transferencia validada por el administrador' : 'Transferencia pendiente de validar')

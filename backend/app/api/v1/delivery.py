@@ -37,6 +37,7 @@ from app.schemas.cash_advance import CashAdvanceCreate, CashAdvanceOut
 from app.services.cash_advance_service import create_advance_request
 from app.services.courier_limits import active_service_count, ensure_can_accept, service_limits
 from app.services.geo_service import find_nearby_delivery_persons
+from app.services import multi_order_delivery_service
 from app.services.loyalty_service import award_on_delivery
 from app.services.order_service import get_setting_value
 from app.services.order_serialization import order_out
@@ -129,6 +130,7 @@ async def available_orders(
                     Order.status.in_(["pending", "confirmed"]),
                 ),
             ),
+            Order.parent_order_id.is_(None),
             Order.delivery_person_id.is_(None),
             Order.admin_delivery.is_(False),
             Order.delivery_mode == "platform",
@@ -205,6 +207,40 @@ async def available_orders(
         items.sort(key=lambda x: (x.distance_km is None, x.distance_km or 9999))
 
     return items
+
+
+@router.get("/available-groups")
+async def available_multi_groups(
+    lat: float | None = None,
+    lng: float | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await multi_order_delivery_service.available_groups(
+        db, current_user, lat, lng
+    )
+
+
+@router.post("/accept-group/{group_id}")
+async def accept_multi_group(
+    group_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await multi_order_delivery_service.accept_group(
+        db, UUID(group_id), current_user
+    )
+
+
+@router.post("/deliver-group/{group_id}")
+async def deliver_multi_group(
+    group_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await multi_order_delivery_service.deliver_group(
+        db, UUID(group_id), current_user
+    )
 
 
 @router.post("/accept/{order_id}", response_model=OrderOut)
@@ -343,6 +379,11 @@ async def pickup_order(
     await db.refresh(order)
     await _get_ws_manager().notify_order_status(str(order.id), "picked_up")
     schedule_order_status(str(order.id), "picked_up")
+    if order.parent_order_id:
+        from app.services.multi_order_service import sync_group_status
+
+        await sync_group_status(db, order.parent_order_id)
+        await db.commit()
     customer = await db.get(User, order.user_id)
     return order_out(
         order, can_see_refund=False, customer_phone=customer.phone if customer else None
@@ -412,6 +453,11 @@ async def deliver_order(
     await db.refresh(order)
     await _get_ws_manager().notify_order_status(str(order.id), "delivered")
     schedule_order_status(str(order.id), "delivered")
+    if order.parent_order_id:
+        from app.services.multi_order_service import sync_group_status
+
+        await sync_group_status(db, order.parent_order_id)
+        await db.commit()
     customer = await db.get(User, order.user_id)
     return order_out(
         order, can_see_refund=False, customer_phone=customer.phone if customer else None

@@ -1077,6 +1077,14 @@ async function listAvailableDeliveryOrders(lat, lng) {
   const qs = params.toString();
   return await apiRequest('GET', '/delivery/available-orders' + (qs ? `?${qs}` : ''));
 }
+async function listAvailableDeliveryGroups(lat, lng) {
+  const params = new URLSearchParams();
+  if (lat != null && lng != null) { params.set('lat', lat); params.set('lng', lng); }
+  const qs = params.toString();
+  return await apiRequest('GET', '/delivery/available-groups' + (qs ? `?${qs}` : ''));
+}
+async function acceptDeliveryGroup(groupId) { return await apiRequest('POST', `/delivery/accept-group/${groupId}`); }
+async function deliverDeliveryGroup(groupId) { return await apiRequest('POST', `/delivery/deliver-group/${groupId}`); }
 async function acceptDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/accept/${orderId}`); }
 async function pickupDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/pickup/${orderId}`); }
 async function deliverDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/deliver/${orderId}`); }

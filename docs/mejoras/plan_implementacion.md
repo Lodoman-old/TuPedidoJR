@@ -226,9 +226,14 @@ tres negocios ($15) + costo por servicio ($5).
   negocio y validación de transferencia, e historial de “Mis pedidos” mostrando
   el pedido múltiple como una sola tarjeta. La configuración pública de
   multinegocio se expone en `/api/v1/payments/config`.
-- **Fase 3:** panel de repartidor con recolecciones agrupadas y ajustes de
-  cancelación.
-- **Fase 4:** reutilizar el pedido padre en pedidos grupales y evaluar efectivo.
+- **Fase 3 (completada):** reparto agrupado para el repartidor
+  (`available-groups`, `accept-group`, `deliver-group`), recolección por
+  negocio, entrega final única del grupo, límite de servicios contando el grupo
+  como un solo servicio, cancelación por subpedido con recálculo de envío
+  base/extras, reasignación de cargos compartidos al nuevo subpedido primario,
+  reembolsos por diferencia y sincronización del estado del pedido padre.
+- **Fase 4:** pruebas integrales finales, activación controlada en producción y
+  reutilización del pedido padre en pedidos grupales.
 
 ## 5. Pedido grupal / compartir carrito
 

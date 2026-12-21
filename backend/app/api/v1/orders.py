@@ -1948,6 +1948,11 @@ async def update_order_status(
             schedule_available_order(str(order.id), True)
     elif final_status == "in_delivery" and order.requires_courier_approval:
         schedule_courier_ready(str(order.id))
+    if order.parent_order_id:
+        from app.services.multi_order_service import sync_group_status
+
+        await sync_group_status(db, order.parent_order_id)
+        await db.commit()
     return order
 
 
@@ -1983,13 +1988,24 @@ async def cancel_order(
         raise HTTPException(status_code=403, detail="No puedes cancelar este pedido")
 
     try:
-        await apply_cancellation(
-            db,
-            order,
-            actor_id=current_user.id,
-            role=role,
-            reason=body.reason if body else None,
-        )
+        if order.parent_order_id:
+            from app.services.multi_order_cancellation_service import cancel_suborder
+
+            await cancel_suborder(
+                db,
+                order,
+                actor_id=current_user.id,
+                role=role,
+                reason=body.reason if body else None,
+            )
+        else:
+            await apply_cancellation(
+                db,
+                order,
+                actor_id=current_user.id,
+                role=role,
+                reason=body.reason if body else None,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -2002,4 +2018,14 @@ async def cancel_order(
     ws_manager = _get_ws_manager()
     await ws_manager.notify_order_status(str(order.id), "cancelled")
     schedule_order_status(str(order.id), "cancelled")
+    if order.parent_order_id:
+        try:
+            from app.services.multi_order_service import sync_group_status
+
+            group = await sync_group_status(db, order.parent_order_id)
+            await db.commit()
+            if group:
+                await ws_manager.notify_order_status(str(group.id), group.status)
+        except Exception:
+            pass
     return order

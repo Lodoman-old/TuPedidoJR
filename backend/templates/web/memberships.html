@@ -32,6 +32,24 @@
       return `<div class="card p-3"><strong>No tienes membresía activa.</strong><div class="small text-muted mt-1">Elige un plan para empezar a ahorrar en envíos.</div></div>`;
     }
     if (data.status === 'active') {
+      const renewal = data.renewal;
+      let renewalHtml = '';
+      if (renewal) {
+        if (renewal.status === 'active') {
+          renewalHtml = `<div class="alert alert-success small mt-2 mb-0"><i class="bi bi-check2-circle"></i> Renovación programada${renewal.plan_name ? `: ${MEMBERSHIP_ESC(renewal.plan_name)}` : ''}. Inicia el ${renewal.starts_at ? new Date(renewal.starts_at).toLocaleDateString('es-MX') : '—'} y termina el ${renewal.ends_at ? new Date(renewal.ends_at).toLocaleDateString('es-MX') : '—'}.</div>`;
+        } else {
+          renewalHtml = `<div class="alert alert-warning small mt-2 mb-0"><i class="bi bi-hourglass-split"></i> Tu renovación está en revisión. Te avisaremos cuando se confirme el pago.</div>`;
+        }
+      } else if (data.can_renew_early) {
+        renewalHtml = `<div class="mt-2">
+          <button class="btn btn-sm btn-success" onclick="openMembershipPurchase('${MEMBERSHIP_ESC(data.plan_id)}', '${MEMBERSHIP_ESC(data.plan_name)}', '${MEMBERSHIP_ESC(data.plan_price)}', true)">
+            <i class="bi bi-arrow-repeat"></i> Renovar mi membresía
+          </button>
+          <div class="small text-muted mt-1">La nueva inicia al terminar la actual y conserva tu plan${data.days_remaining != null ? ` (vence en ${data.days_remaining} día${data.days_remaining === 1 ? '' : 's'})` : ''}.</div>
+        </div>`;
+      } else {
+        renewalHtml = `<div class="small text-muted mt-2">Podrás renovar tu membresía ${data.renewal_window_days || 3} días antes de que venza.</div>`;
+      }
       return `<div class="card p-3 border-success">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
           <div><strong><i class="bi bi-gem"></i> ${MEMBERSHIP_ESC(data.plan_name)}</strong><div class="small text-muted">Activa hasta ${data.ends_at ? new Date(data.ends_at).toLocaleDateString('es-MX') : '—'}</div></div>
@@ -39,6 +57,11 @@
         </div>
         <div class="small text-muted mt-2">Envíos usados: ${data.deliveries_used}. ${data.can_use_today ? 'Puedes usar uno hoy.' : 'Hoy ya usaste un envío.'}</div>
         ${Number(data.discount_percent) > 0 && Number(data.max_discount_per_period) > 0 ? `<div class="small text-success mt-1"><i class="bi bi-tag"></i> ${data.discount_percent}% de descuento en tus pedidos: te quedan ${MEMBERSHIP_MONEY(data.discount_remaining)} de ${MEMBERSHIP_MONEY(data.max_discount_per_period)} en tu periodo actual.</div>` : ''}
+        <div class="alert alert-light border small mt-2 mb-0">
+          <div class="fw-bold text-success"><i class="bi bi-piggy-bank"></i> Has ahorrado ${MEMBERSHIP_MONEY(data.savings_total || 0)} con tu membresía.</div>
+          <div class="text-muted mt-1">Envíos cubiertos: ${MEMBERSHIP_MONEY(data.savings_deliveries || 0)}${Number(data.savings_discount || 0) > 0 ? ` · ${data.discount_percent}% aplicado: ${MEMBERSHIP_MONEY(data.savings_discount)}` : ''}</div>
+        </div>
+        ${renewalHtml}
       </div>`;
     }
     return `<div class="card p-3 border-warning">
@@ -103,20 +126,21 @@
     }
   }
 
-  function openMembershipPurchase(planId, planName, price) {
+  function openMembershipPurchase(planId, planName, price, isRenewal = false) {
     const el = document.createElement('div');
     el.className = 'modal fade';
     el.innerHTML = `
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title">Contratar ${MEMBERSHIP_ESC(planName)}</h5>
+            <h5 class="modal-title">${isRenewal ? 'Renovar' : 'Contratar'} ${MEMBERSHIP_ESC(planName)}</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body">
             <div class="alert alert-light border small">
               Transfiere <strong>${MEMBERSHIP_MONEY(price)}</strong> a la cuenta de TuPedidoJR y sube tu comprobante.
               La validación es automática con apiCEP; si no confirma, queda en revisión manual.
+              ${isRenewal ? '<br><strong>Renovación anticipada:</strong> la nueva membresía iniciará al terminar la actual y conservará tu plan.' : ''}
             </div>
             <div class="mb-3" id="membershipBankBox"></div>
             <label class="form-label small mb-1">Comprobante de transferencia</label>
@@ -153,7 +177,9 @@
         const uploaded = await uploadDocument(file);
         const result = await purchaseMembership(planId, uploaded.url || uploaded.path);
         modal.hide();
-        showToast(result.status === 'active' ? 'Membresía activada' : 'Comprobante recibido. Quedó en revisión.');
+        showToast(result.status === 'active'
+          ? (isRenewal ? 'Renovación programada correctamente' : 'Membresía activada')
+          : 'Comprobante recibido. Quedó en revisión.');
         loadMembershipPage();
       } catch (e) {
         msg.textContent = e.message;

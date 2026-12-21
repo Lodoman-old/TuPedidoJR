@@ -191,7 +191,7 @@ async def activate_membership(
     )
     if not membership:
         raise HTTPException(status_code=404, detail="Membresía no encontrada")
-    membership_service.activate(membership)
+    await membership_service.activate(db, membership)
     await db.commit()
     await db.refresh(membership)
     return {

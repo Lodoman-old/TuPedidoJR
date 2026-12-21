@@ -730,6 +730,16 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Tiempo de espera después de la entrega antes de pedir la calificación.",
         "type": "int", "default": "120",
     },
+    "MEMBERSHIP_RENEWAL_WINDOW_DAYS": {
+        "group": "Membresías", "label": "Días antes de vencer para renovar",
+        "description": "Días previos al vencimiento en que se permite comprar la renovación anticipada y se envía el aviso.",
+        "type": "int", "default": "3",
+    },
+    "MEMBERSHIP_RENEWAL_REMINDER_ENABLED": {
+        "group": "Membresías", "label": "Activar aviso de renovación",
+        "description": "Envía push y correo cuando una membresía activa está por vencer.",
+        "type": "bool", "default": "true",
+    },
     "REFERRAL_BONUS_POINTS": {
         "group": "Lealtad", "label": "Bono por referido",
         "description": "Puntos para el cliente y para quien lo invitó.",

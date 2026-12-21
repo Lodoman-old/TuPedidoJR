@@ -196,9 +196,11 @@
           </div>
           ${membershipInfo.status === 'active' ? `
             <p class="small text-muted mb-1 mt-2">${esc(membershipInfo.plan_name || '')} · ${membershipInfo.deliveries_remaining} de ${membershipInfo.deliveries_total} envíos disponibles.</p>
-            <p class="small text-muted mb-2">Vence: ${membershipInfo.ends_at ? new Date(membershipInfo.ends_at).toLocaleDateString('es-MX') : '—'}</p>` : `
+            <p class="small text-muted mb-1">Vence: ${membershipInfo.ends_at ? new Date(membershipInfo.ends_at).toLocaleDateString('es-MX') : '—'}</p>
+            <p class="small text-success fw-bold mb-2"><i class="bi bi-piggy-bank"></i> Has ahorrado $${Number(membershipInfo.savings_total || 0).toFixed(2)} con tu membresía.</p>
+            ${membershipInfo.renewal ? `<p class="small text-info mb-2">${membershipInfo.renewal.status === 'active' ? 'Renovación programada.' : 'Renovación en revisión.'}</p>` : (membershipInfo.can_renew_early ? '<p class="small text-warning fw-bold mb-2">Tu membresía está por vencer. Ya puedes renovarla.</p>' : '')}` : `
             <p class="small text-muted mb-2 mt-2">${membershipInfo.status === 'pending_review' ? 'Tu pago está en revisión.' : 'Ahorra en tus envíos con un plan mensual.'}</p>`}
-          <a class="btn btn-sm btn-outline-primary" href="/web/memberships">${membershipInfo.status === 'active' ? 'Ver mi membresía' : 'Ver planes'}</a>
+          <a class="btn btn-sm ${membershipInfo.status === 'active' && membershipInfo.can_renew_early && !membershipInfo.renewal ? 'btn-success' : 'btn-outline-primary'}" href="/web/memberships">${membershipInfo.status === 'active' ? (membershipInfo.can_renew_early && !membershipInfo.renewal ? 'Renovar mi membresía' : 'Ver mi membresía') : 'Ver planes'}</a>
         </div>` : ''}
         <div class="card p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center mb-2">

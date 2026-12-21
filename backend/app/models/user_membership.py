@@ -32,6 +32,13 @@ class UserMembership(TimestampMixin, Base):
     proof_url = Column(Text, nullable=True)
     receipt_status = Column(String(20), default="pending", nullable=False)
     notes = Column(Text, nullable=True)
+    renewal_of_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("user_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    renewal_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
 
     plan = relationship("MembershipPlan", lazy="selectin")
 

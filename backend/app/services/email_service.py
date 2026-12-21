@@ -363,6 +363,52 @@ async def send_abandoned_cart_email(
     )
 
 
+async def send_membership_renewal_email(
+    db: AsyncSession,
+    to: str,
+    name: str,
+    plan_name: str,
+    ends_label: str,
+    summary_lines: list[str],
+    link: str,
+) -> tuple[bool, str]:
+    from html import escape
+
+    config = await email_config(db)
+    safe_name = escape(name or "")
+    safe_plan = escape(plan_name or "tu membresía")
+    safe_ends = escape(ends_label or "")
+    items = "".join(
+        f"<li style='margin-bottom:6px'>{escape(str(line))}</li>"
+        for line in summary_lines
+    )
+    html = _email_shell(
+        "Tu membresía está por vencer",
+        f"Hola {safe_name}, tu membresía <strong>{safe_plan}</strong> vence el {safe_ends}.",
+        f"""
+        <p>Este es el resumen de tu periodo actual:</p>
+        <ul style="padding-left:20px">{items}</ul>
+        <p>Puedes renovarla antes de que venza; la nueva membresía iniciará al terminar la actual y conservará tu plan.</p>
+        <p style="margin:22px 0">
+          <a href="{link}" style="background:#F58220;color:#fff;padding:12px 20px;
+             border-radius:8px;text-decoration:none;font-weight:bold">Renovar mi membresía</a>
+        </p>
+        <p style="font-size:12px;color:#94a3b8">
+          Si ya renovaste tu membresía, ignora este correo.
+        </p>
+        """,
+        logo_url=f"{config['public_url']}/static/logo.png",
+    )
+    return await send_email(
+        db,
+        to,
+        f"Tu membresía {plan_name} está por vencer — TuPedidoJR",
+        html,
+        f"Hola {name}, tu membresía {plan_name} vence el {ends_label}. "
+        f"Resumen: {'; '.join(summary_lines)}. Renueva aquí: {link}",
+    )
+
+
 async def send_review_reminder_email(
     db: AsyncSession,
     to: str,

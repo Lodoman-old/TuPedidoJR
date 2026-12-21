@@ -40,6 +40,7 @@ from app.services.recarga_service import recarga_processing_loop
 from app.services.chat_cleanup_service import chat_cleanup_loop
 from app.services.cart_reminder_service import cart_reminder_loop
 from app.services.review_reminder_service import review_reminder_loop
+from app.services.membership_reminder_service import membership_renewal_loop
 from app.services.push_service import bootstrap_push_settings
 from app.services.security_service import security_guard
 from app.ws.delivery_ws import router as delivery_ws_router
@@ -75,6 +76,7 @@ async def lifespan(app: FastAPI):
     chat_cleanup_task = asyncio.create_task(chat_cleanup_loop())
     cart_reminder_task = asyncio.create_task(cart_reminder_loop())
     review_reminder_task = asyncio.create_task(review_reminder_loop())
+    membership_renewal_task = asyncio.create_task(membership_renewal_loop())
     yield
     task.cancel()
     affiliation_task.cancel()
@@ -91,6 +93,7 @@ async def lifespan(app: FastAPI):
     chat_cleanup_task.cancel()
     cart_reminder_task.cancel()
     review_reminder_task.cancel()
+    membership_renewal_task.cancel()
     await ws_manager.stop()
     logger.info("Servidor detenido")
 

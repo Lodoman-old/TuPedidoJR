@@ -2662,7 +2662,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
             target = '/web/mandados/' + data.mandado_id;
           } else if (data.type === 'coupon' && data.url) {
             target = data.url;
-          } else if ((data.type === 'cart_reminder' || data.type === 'review_reminder') && data.url) {
+          } else if ((data.type === 'cart_reminder' || data.type === 'review_reminder' || data.type === 'membership_renewal') && data.url) {
             target = data.url;
           } else if (data.order_id) {
             target = '/web/orders/' + data.order_id;

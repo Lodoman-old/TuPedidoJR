@@ -291,23 +291,32 @@ tres negocios ($15) + costo por servicio ($5).
 3. Requiere conciliación por participante y política de cancelación/reembolso
    propia.
 
-## 6. Renovación de membresía y ahorro visible
+## 6. Renovación de membresía y ahorro visible (implementado)
 
-1. Loop diario que busque membresías activas que venzan en 3 días.
-2. Enviar push y correo con enlace a `/web/memberships` y resumen:
+1. Migración 117: `renewal_of_id` y `renewal_reminder_sent_at` en
+   `user_memberships`.
+2. Loop en segundo plano cada 6 horas (`membership_renewal_loop`) que busca
+   membresías activas que vencen dentro de `MEMBERSHIP_RENEWAL_WINDOW_DAYS`
+   (3 días por defecto) y aún no tienen aviso.
+3. Envía push y correo con enlace a `/web/memberships` y resumen:
    - Envíos usados/restantes.
    - Descuento del 5% usado/restante.
    - Ahorro acumulado del periodo.
-3. Botón “Renovar mi membresía”:
-   - Permitir compra anticipada cuando falten 3 días o menos.
-   - Si se compra antes de vencer, la nueva membresía inicia al terminar la
-     actual y conserva el mismo plan.
+   - No envía aviso si ya existe una renovación programada o en revisión.
+4. Botón “Renovar mi membresía”:
+   - Permite compra anticipada cuando faltan 3 días o menos.
+   - Solo permite renovar el mismo plan actual.
+   - La nueva membresía inicia al terminar la actual y conserva el plan.
+   - Si el pago queda en revisión, al aprobarse se calcula la fecha de inicio
+     con base en el vencimiento de la membresía anterior.
    - Se sube comprobante igual que en la compra normal.
-4. En la tarjeta de membresía activa mostrar:
+5. La tarjeta de membresía activa muestra:
    - “Has ahorrado $X con tu membresía”.
    - Desglose de envíos cubiertos y 5% aplicado.
-5. Agregar campos/consulta de ahorro acumulado por `membership_id` sin duplicar
-   datos: se calcula desde pedidos y usos existentes.
+   - Estado de renovación programada o en revisión.
+6. El ahorro se calcula desde pedidos entregados y usos existentes por
+   `membership_id`, sin duplicar datos.
+7. Configurable en **Configuración → Membresías**.
 
 ## 7. Recargos temporales de reparto (implementado)
 

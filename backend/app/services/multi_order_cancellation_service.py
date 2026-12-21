@@ -23,23 +23,41 @@ from app.services.referral_service import restore_credit
 from app.services.rounding import round_half_down
 
 
-async def _fee_settings(db: AsyncSession) -> tuple[Decimal, Decimal]:
-    try:
-        base = Decimal(
-            str(await get_setting_value(db, "DELIVERY_BASE_FEE", "25.0"))
-        )
-    except (InvalidOperation, TypeError, ValueError):
-        base = Decimal("25.0")
-    try:
-        extra = Decimal(
-            str(await get_setting_value(db, "MULTI_BUSINESS_EXTRA_FEE", "10.0"))
-        )
-    except (InvalidOperation, TypeError, ValueError):
-        extra = Decimal("10.0")
-    return (
-        max(round_half_down(base), Decimal("0.00")),
-        max(round_half_down(extra), Decimal("0.00")),
-    )
+async def _fee_settings(
+    db: AsyncSession,
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    async def setting(key: str, default: str) -> Decimal:
+        try:
+            return max(
+                round_half_down(
+                    Decimal(str(await get_setting_value(db, key, default)))
+                ),
+                Decimal("0.00"),
+            )
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal(default)
+
+    base = await setting("DELIVERY_BASE_FEE", "25.0")
+    extra = await setting("MULTI_BUSINESS_EXTRA_FEE", "10.0")
+    free_radius = await setting("DELIVERY_FREE_RADIUS_KM", "6.0")
+    per_km = await setting("DELIVERY_EXTRA_FEE_PER_KM", "5.0")
+    return base, extra, free_radius, per_km
+
+
+def _route_fee(
+    distance_km,
+    base: Decimal,
+    free_radius: Decimal,
+    per_km: Decimal,
+) -> Decimal:
+    fee = base
+    if (
+        distance_km is not None
+        and free_radius > 0
+        and Decimal(str(distance_km)) > free_radius
+    ):
+        fee += (Decimal(str(distance_km)) - free_radius) * per_km
+    return max(round_half_down(fee), Decimal("0.00"))
 
 
 async def _rebalance_active(
@@ -169,7 +187,7 @@ async def cancel_suborder(
         or (c.referral_credit_amount or 0) > 0
         or int(c.points_redeemed or 0) > 0
     ]
-    base_fee, extra_fee = await _fee_settings(db)
+    base_setting, extra_fee, free_radius, per_km = await _fee_settings(db)
 
     await restore_for_order(db, order)
     if order.coupon_id:
@@ -235,8 +253,26 @@ async def cancel_suborder(
             "group_cancelled": True,
         }
 
+    remaining_base_fee = max(
+        (
+            _route_fee(
+                child.delivery_distance_km,
+                base_setting,
+                free_radius,
+                per_km,
+            )
+            for child in active
+        ),
+        default=base_setting,
+    )
     await _rebalance_active(
-        db, group, active, base_fee, extra_fee, used_points, old_primary_ids
+        db,
+        group,
+        active,
+        remaining_base_fee,
+        extra_fee,
+        used_points,
+        old_primary_ids,
     )
     # El subpedido cancelado ya no conserva cargos compartidos.
     order.flat_usage_fee = Decimal("0.00")

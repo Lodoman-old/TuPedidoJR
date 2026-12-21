@@ -590,7 +590,7 @@ let scheduleState = { enabled: false, value: '' };
     }
     html += `<div class="alert alert-info py-2 small mb-3">
       <strong><i class="bi bi-shop"></i> Pedido multinegocio</strong><br>
-      Puedes combinar hasta <strong>${maxBusinesses} negocios</strong>. Un repartidor recogerá en cada negocio y entregará todo en tu dirección. El envío es de <strong>${money0(paymentConfig.delivery_base_fee || 25)}</strong> por el primer negocio + <strong>${money0(extraFee)}</strong> por cada negocio adicional. Los pedidos pueden llegar en tiempos distintos.
+      Puedes combinar hasta <strong>${maxBusinesses} negocios</strong>. Un mismo repartidor recogerá en cada negocio y entregará todo junto en tu dirección; el tiempo total depende de que cada negocio tenga listo su pedido. El envío es de <strong>${money0(paymentConfig.delivery_base_fee || 25)}</strong> base + <strong>${money0(extraFee)}</strong> por cada negocio adicional.
     </div>`;
 
     html += `<div class="card p-3 mb-3">

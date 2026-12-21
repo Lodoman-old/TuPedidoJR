@@ -105,9 +105,13 @@ del punto 1.
   (6 km). Si alguno está fuera, se aplica el extra por km actual o se bloquea el
   multinegocio en esa primera etapa.
 - **Cobro de envío:**
-  - Base de **$25** que cubre el primer negocio y la entrega.
+  - Base calculada con la tarifa normal por distancia del negocio más lejano
+    (`DELIVERY_BASE_FEE` + km adicionales sobre `DELIVERY_FREE_RADIUS_KM` si
+    aplica).
   - **$10 extra por cada negocio adicional visitado** (2.º y 3.º), configurable
     desde ajustes (`MULTI_BUSINESS_EXTRA_FEE`, inicio sugerido: $10).
+  - La cobertura máxima se valida con `DELIVERY_MAX_KM` (12 km), no con el
+    radio de tarifa base.
   - El envío extra se destina completo al repartidor para compensar la parada
     adicional.
 - **Costo por servicio:** $5 una sola vez por pedido padre, no por negocio.

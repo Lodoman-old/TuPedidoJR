@@ -77,12 +77,12 @@ async def _multi_config(db: AsyncSession) -> dict:
         )
     extra_fee = await _decimal_setting(db, "MULTI_BUSINESS_EXTRA_FEE", "10.0")
     base_fee = await _decimal_setting(db, "DELIVERY_BASE_FEE", "25.0")
-    free_radius = await _decimal_setting(db, "DELIVERY_FREE_RADIUS_KM", "6.0")
+    max_distance_km = await _decimal_setting(db, "DELIVERY_MAX_KM", "12.0")
     return {
         "max_businesses": max_businesses,
         "extra_fee": extra_fee,
         "base_fee": base_fee,
-        "free_radius": free_radius,
+        "max_distance_km": max_distance_km,
     }
 
 
@@ -245,7 +245,7 @@ async def _build_business_rows(
     config: dict,
 ) -> list[dict]:
     rows: list[dict] = []
-    free_radius = config["free_radius"]
+    max_distance_km = config["max_distance_km"]
     for business in body.businesses:
         restaurant = restaurants[str(_parse_uuid(business.restaurant_id, "Negocio inválido"))]
         menu_ids = [item.menu_item_id for item in business.items]
@@ -288,7 +288,7 @@ async def _build_business_rows(
 
         (
             subtotal,
-            _delivery_unused,
+            route_delivery_fee,
             discount,
             _total_unused,
             coupon,
@@ -314,14 +314,14 @@ async def _build_business_rows(
             raise HTTPException(status_code=400, detail=coupon_error)
         if (
             distance_km is not None
-            and free_radius > 0
-            and Decimal(str(distance_km)) > free_radius
+            and max_distance_km > 0
+            and Decimal(str(distance_km)) > max_distance_km
         ):
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"{restaurant.name} está fuera del radio permitido para pedidos "
-                    f"multinegocio (máximo {float(free_radius):.1f} km)."
+                    f"{restaurant.name} está fuera de la cobertura máxima de entrega "
+                    f"({float(max_distance_km):.1f} km)."
                 ),
             )
         estimated_min = await calculate_estimated_time(
@@ -335,6 +335,7 @@ async def _build_business_rows(
             "subtotal": _money(subtotal),
             "discount": _money(discount),
             "platform_commission": _money(platform_commission),
+            "route_fee": _money(route_delivery_fee),
             "distance_km": distance_km,
             "estimated_delivery_min": estimated_min,
             "has_open_price": any(
@@ -376,7 +377,15 @@ async def _price(
             ),
         )
 
-    base_fee = config["base_fee"]
+    # El componente base conserva la tarifa normal por distancia del negocio
+    # más lejano (radio incluido + km adicionales); los negocios extra agregan
+    # el cargo fijo por recolección adicional.
+    base_fee = _money(
+        max(
+            (row["route_fee"] for row in rows),
+            default=config["base_fee"],
+        )
+    )
     extra_fee = config["extra_fee"]
     delivery_total = _money(base_fee + extra_fee * (len(rows) - 1))
     service_fee = await _decimal_setting(db, "APP_FLAT_USAGE_FEE", "5.0")

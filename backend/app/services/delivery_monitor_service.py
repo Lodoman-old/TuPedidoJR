@@ -209,7 +209,7 @@ async def delivery_monitor(db: AsyncSession) -> dict:
             text(
                 """
                 SELECT o.id, o.status, o.total, o.delivery_address, o.placed_at,
-                       o.ready_at, o.scheduled_for,
+                       o.ready_at, o.scheduled_for, o.parent_order_id,
                        ST_Y(o.delivery_location::geometry) AS lat,
                        ST_X(o.delivery_location::geometry) AS lng,
                        r.name AS restaurant_name, r.address AS restaurant_address,
@@ -231,7 +231,7 @@ async def delivery_monitor(db: AsyncSession) -> dict:
     ).mappings().all()
 
     now = datetime.now(timezone.utc)
-    waiting_orders = []
+    all_waiting = []
     for row in waiting_rows:
         pickup_distance = _haversine_km(
             row["restaurant_lat"],
@@ -240,10 +240,15 @@ async def delivery_monitor(db: AsyncSession) -> dict:
             row["lng"],
         )
         placed_at = row["placed_at"]
-        waiting_orders.append(
+        all_waiting.append(
             {
                 "id": str(row["id"]),
                 "code": str(row["id"])[:8],
+                "parent_order_id": (
+                    str(row["parent_order_id"])
+                    if row["parent_order_id"]
+                    else None
+                ),
                 "status": row["status"],
                 "status_label": STATUS_LABELS.get(row["status"], row["status"]),
                 "total": _money(row["total"]),
@@ -263,6 +268,81 @@ async def delivery_monitor(db: AsyncSession) -> dict:
                 ),
             }
         )
+
+    # Los subpedidos de un mismo pedido padre se muestran y asignan como una unidad.
+    waiting_orders = [
+        row for row in all_waiting if not row.get("parent_order_id")
+    ]
+    grouped_children: dict[str, list[dict]] = {}
+    for row in all_waiting:
+        parent_id = row.get("parent_order_id")
+        if parent_id:
+            grouped_children.setdefault(parent_id, []).append(row)
+    waiting_groups = []
+    for parent_id, children in grouped_children.items():
+        children.sort(key=lambda item: item.get("placed_at") or "")
+        statuses = {child["status"] for child in children}
+        if statuses == {"ready"}:
+            group_status, group_status_label = "ready", "Listo"
+        elif "preparing" in statuses and "ready" in statuses:
+            group_status, group_status_label = "preparing", "Preparando / listo"
+        elif "preparing" in statuses:
+            group_status, group_status_label = "preparing", "Preparando"
+        else:
+            group_status = children[0]["status"]
+            group_status_label = children[0]["status_label"]
+        waiting_groups.append(
+            {
+                "group_id": parent_id,
+                "code": parent_id[:8],
+                "order_count": len(children),
+                "status": group_status,
+                "status_label": group_status_label,
+                "total": _money(
+                    sum(float(child["total"] or 0) for child in children)
+                ),
+                "delivery_address": children[0]["delivery_address"],
+                "delivery_lat": children[0]["delivery_lat"],
+                "delivery_lng": children[0]["delivery_lng"],
+                "pickup_distance_km": round(
+                    min(float(child["pickup_distance_km"] or 0) for child in children),
+                    2,
+                ),
+                "placed_at": children[0]["placed_at"],
+                "ready_at": next(
+                    (child["ready_at"] for child in children if child["ready_at"]),
+                    None,
+                ),
+                "scheduled_for": next(
+                    (
+                        child["scheduled_for"]
+                        for child in children
+                        if child["scheduled_for"]
+                    ),
+                    None,
+                ),
+                "minutes_waiting": max(
+                    int(child["minutes_waiting"] or 0) for child in children
+                ),
+                "businesses": [
+                    {
+                        "order_id": child["id"],
+                        "code": child["code"],
+                        "restaurant_name": child["restaurant_name"],
+                        "restaurant_address": child["restaurant_address"],
+                        "restaurant_lat": child["restaurant_lat"],
+                        "restaurant_lng": child["restaurant_lng"],
+                        "status": child["status"],
+                        "status_label": child["status_label"],
+                        "total": child["total"],
+                        "placed_at": child["placed_at"],
+                        "ready_at": child["ready_at"],
+                    }
+                    for child in children
+                ],
+            }
+        )
+    waiting_groups.sort(key=lambda group: (-group["minutes_waiting"], group["total"]))
 
     groups = []
     remaining = list(waiting_orders)
@@ -325,6 +405,7 @@ async def delivery_monitor(db: AsyncSession) -> dict:
             "rows": couriers,
         },
         "waiting_orders": waiting_orders,
+        "waiting_groups": waiting_groups,
         "groups": groups,
         "alert": (
             "No hay ningún repartidor disponible ahora."

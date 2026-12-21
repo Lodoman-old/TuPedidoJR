@@ -71,10 +71,30 @@
         </div>
       </div>
       <div class="mt-2">${itemsHtml}</div>
-      <a class="btn btn-sm btn-outline-secondary" href="/web/orders/${multiEsc(b.order_id)}">
-        <i class="bi bi-geo-alt"></i> Seguimiento, chat y detalle
-      </a>
+      <div class="d-flex gap-2 flex-wrap mt-1">
+        <a class="btn btn-sm btn-outline-secondary" href="/web/orders/${multiEsc(b.order_id)}">
+          <i class="bi bi-geo-alt"></i> Seguimiento, chat y detalle
+        </a>
+        ${['pending', 'confirmed', 'awaiting_courier'].includes(b.status)
+          ? `<button class="btn btn-sm btn-outline-danger" onclick="cancelMultiBusiness('${multiEsc(b.order_id)}')">
+               <i class="bi bi-x-circle"></i> Cancelar este negocio
+             </button>`
+          : ''}
+      </div>
     </div>`;
+  }
+
+  async function cancelMultiBusiness(orderId) {
+    const business = (multiGroup?.businesses || []).find(b => String(b.order_id) === String(orderId));
+    const name = business?.restaurant_name || 'este negocio';
+    if (!window.confirm(`¿Cancelar ${name} de este pedido múltiple?\n\nSe recalculará el envío y el total del pedido.`)) return;
+    try {
+      await cancelOrder(orderId, 'Cancelado por el cliente');
+      showToast('Negocio cancelado. Actualizamos el total del pedido.');
+      await loadMultiOrder();
+    } catch (e) {
+      showToast(e.message || 'No se pudo cancelar este negocio', 'danger');
+    }
   }
 
   function renderTransferSection(g) {

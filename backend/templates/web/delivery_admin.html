@@ -64,6 +64,17 @@
     </div>
   </div>
 
+  <div class="card p-3 mt-3" id="opsMultiWaitingCard">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div>
+        <h6 class="mb-0"><i class="bi bi-shop"></i> Pedidos multinegocio esperando repartidor</h6>
+        <div class="small text-muted">Se asignan completos al mismo repartidor y cuentan como un solo servicio.</div>
+      </div>
+      <span class="badge bg-light text-dark border" id="opsMultiWaitingCount"></span>
+    </div>
+    <div id="opsMultiWaiting"></div>
+  </div>
+
   <div class="card p-3 mt-3">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
       <div>
@@ -126,11 +137,14 @@
       alertBox.classList.toggle('d-none', !data.alert);
       alertBox.innerHTML = data.alert ? `<i class="bi bi-exclamation-triangle"></i> <strong>${opsEsc(data.alert)}</strong> Los pedidos nuevos quedarán esperando.` : '';
 
+      const waitingGroupRows = data.waiting_groups || [];
+      const waitingCount = (data.waiting_orders || []).length
+        + waitingGroupRows.reduce((sum, group) => sum + Number(group.order_count || 0), 0);
       document.getElementById('opsKpis').innerHTML = [
         opsKpi('Disponibles', data.couriers.available, 'Con cupo para otro servicio'),
         opsKpi('Ocupados', data.couriers.busy, 'En el límite de servicios'),
         opsKpi('Desconectados', data.couriers.offline, 'No disponibles ahora'),
-        opsKpi('Esperando', (data.waiting_orders || []).length, 'Pedidos sin repartidor'),
+        opsKpi('Esperando', waitingCount, 'Pedidos sin repartidor'),
       ].join('');
 
       document.getElementById('opsCouriers').innerHTML = (data.couriers.rows || []).map(row => `
@@ -152,6 +166,26 @@
           <td class="text-end">${Number(row.pickup_distance_km || 0).toFixed(1)}</td>
           <td class="text-end small">${row.minutes_waiting} min</td>
         </tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted">No hay pedidos esperando repartidor.</td></tr>';
+
+      document.getElementById('opsMultiWaitingCount').textContent = `${waitingGroupRows.length} pedido(s) múltiple(s)`;
+      document.getElementById('opsMultiWaiting').innerHTML = waitingGroupRows.map((group, index) => `
+        <div class="border rounded p-2 mb-2">
+          <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+            <div>
+              <strong><i class="bi bi-shop"></i> Pedido múltiple #${opsEsc(group.code)}</strong>
+              <div class="small text-muted">${(group.businesses || []).map(b => `${opsEsc(b.restaurant_name)} (${opsEsc(b.status_label)})`).join(' · ')}</div>
+              <div class="small text-muted"><i class="bi bi-geo-alt"></i> ${opsEsc(group.delivery_address || '')} · ${group.minutes_waiting} min esperando</div>
+            </div>
+            <div class="text-end">
+              <strong>${opsMoney(group.total)}</strong>
+              <div class="small text-muted">${group.order_count} negocios · 1 servicio</div>
+            </div>
+          </div>
+          <div class="d-flex gap-2 align-items-center flex-wrap mt-2">
+            <select class="form-select form-select-sm" id="multiWaitingCourier${index}" style="min-width:220px">${availableCourierOptions(1)}</select>
+            <button class="btn btn-sm btn-primary" onclick="assignWaitingMultiGroup(${index})"><i class="bi bi-check2-circle"></i> Asignar pedido múltiple</button>
+          </div>
+        </div>`).join('') || '<div class="text-center text-muted py-2 small">No hay pedidos multinegocio esperando repartidor.</div>';
 
       const groups = data.groups || [];
       document.getElementById('opsGroupCount').textContent = `${groups.length} grupo(s)`;
@@ -185,6 +219,28 @@
       loading.classList.add('d-none');
       error.textContent = e.message;
       error.classList.remove('d-none');
+    }
+  }
+
+  async function assignWaitingMultiGroup(index) {
+    const group = (opsData?.waiting_groups || [])[index];
+    const select = document.getElementById(`multiWaitingCourier${index}`);
+    if (!group || !select) return;
+    if (!select.value) {
+      showToast('No hay repartidor disponible', 'warning');
+      return;
+    }
+    const courierName = select.options[select.selectedIndex]?.textContent || 'repartidor';
+    if (!confirm(`¿Asignar el pedido múltiple #${group.code} (${group.order_count} negocios) a ${courierName}?`)) return;
+    try {
+      await apiRequest('POST', '/admin/orders/assign-group', {
+        courier_id: select.value,
+        order_ids: (group.businesses || []).map(business => business.order_id),
+      });
+      showToast('Pedido múltiple asignado');
+      loadDeliveryMonitor();
+    } catch (e) {
+      showToast(e.message, 'danger');
     }
   }
 

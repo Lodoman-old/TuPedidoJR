@@ -56,17 +56,6 @@ async def assign_orders_to_courier(
             raise HTTPException(status_code=400, detail="Pedido con identificador inválido") from None
     unique_ids = sorted(set(normalized), key=str)
 
-    max_services, _warn = await service_limits(db)
-    active = await active_service_count(db, courier.id)
-    if active + len(unique_ids) > max_services:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"El repartidor ya tiene {active} servicios activos y el límite es "
-                f"{max_services}. No caben {len(unique_ids)} pedidos en el grupo."
-            ),
-        )
-
     rows = (
         await db.execute(
             select(Order)
@@ -98,6 +87,47 @@ async def assign_orders_to_courier(
                 detail=f"El pedido #{str(order.id)[:8]} no se entrega con TuPedidoJR",
             )
         orders.append(order)
+
+    parent_ids = {order.parent_order_id for order in orders if order.parent_order_id}
+    for parent_id in parent_ids:
+        active_children = set(
+            (
+                await db.execute(
+                    select(Order.id).where(
+                        Order.parent_order_id == parent_id,
+                        Order.status.notin_(TERMINAL_STATUSES),
+                    )
+                )
+            ).scalars().all()
+        )
+        selected_children = {
+            order.id for order in orders if order.parent_order_id == parent_id
+        }
+        if selected_children != active_children:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Debes asignar todos los negocios del pedido múltiple al "
+                    "mismo repartidor."
+                ),
+            )
+
+    service_units = len({
+        ("group", str(order.parent_order_id))
+        if order.parent_order_id
+        else ("order", str(order.id))
+        for order in orders
+    })
+    max_services, _warn = await service_limits(db)
+    active = await active_service_count(db, courier.id)
+    if active + service_units > max_services:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"El repartidor ya tiene {active} servicios activos y el límite es "
+                f"{max_services}. No caben {service_units} servicios en el grupo."
+            ),
+        )
 
     now = datetime.now(timezone.utc)
     for order in orders:

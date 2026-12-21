@@ -344,6 +344,20 @@ tres negocios ($15) + costo por servicio ($5).
    tarjetas del repartidor con su parte y desglose; reportes y CSV con recargos
    cobrados, parte repartidor y parte plataforma.
 
+## 8. Pulido operativo multinegocio (implementado)
+
+1. Monitor de reparto agrupa los subpedidos de un pedido padre en
+   `waiting_groups`, mostrándolos como un solo pedido múltiple con sus negocios,
+   total y tiempo de espera.
+2. El administrador puede asignar el pedido múltiple completo desde el monitor;
+   la asignación cuenta como un solo servicio activo y rechaza asignar solo
+   algunos negocios del grupo.
+3. La pantalla del pedido padre permite cancelar un negocio individual cuando
+   el estado lo permite, recalculando envío y total.
+4. Reportes y cortes validados con multinegocio: costo por servicio una sola
+   vez, envíos y ganancia del repartidor sumados por subpedido y deuda de
+   efectivo calculada sobre el total del grupo.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.

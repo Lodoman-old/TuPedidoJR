@@ -10,6 +10,7 @@ from app.models.delivery_person import DeliveryPerson
 from app.models.order import Order
 from app.models.order_group import OrderGroup
 from app.models.restaurant import Restaurant
+from app.models.user import User
 from app.services.setting_service import set_setting
 
 
@@ -178,6 +179,90 @@ async def test_cancel_all_suborders_cancels_parent(client, db_session):
     assert children[1].status == "cancelled"
 
 
+async def test_admin_monitor_groups_multi_business_and_assigns_as_one_service(
+    client, db_session
+):
+    token, restaurants = await _setup(client, db_session)
+    group_id, _ = await _create_group(client, token, restaurants)
+    children = await _children(db_session, group_id)
+    for child in children:
+        child.status = "ready"
+        child.confirmed_at = datetime.now(timezone.utc)
+        child.ready_at = datetime.now(timezone.utc)
+    await db_session.commit()
+
+    admin = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Admin Ops Multi",
+            "email": "admin-ops-multi@test.com",
+            "password": "pass1234",
+        },
+    )
+    admin_token = admin.json()["access_token"]
+    admin_user = await db_session.get(
+        User, uuid.UUID(decode_access_token(admin_token)["sub"])
+    )
+    admin_user.is_superuser = True
+
+    courier = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Repartidor Monitor Multi",
+            "email": "courier-monitor-multi@test.com",
+            "password": "pass1234",
+        },
+    )
+    courier_token = courier.json()["access_token"]
+    dp = DeliveryPerson(
+        user_id=uuid.UUID(decode_access_token(courier_token)["sub"]),
+        vehicle_type="motorcycle",
+        is_available=True,
+        rating=4.5,
+        total_deliveries=0,
+        current_location="SRID=4326;POINT(-99.13 19.43)",
+    )
+    db_session.add(dp)
+    await db_session.commit()
+    await db_session.refresh(dp)
+
+    monitor = await client.get(
+        "/api/v1/admin/delivery/monitor", headers=_headers(admin_token)
+    )
+    assert monitor.status_code == 200, monitor.text
+    data = monitor.json()
+    assert data["waiting_orders"] == []
+    assert len(data["waiting_groups"]) == 1
+    waiting_group = data["waiting_groups"][0]
+    assert waiting_group["group_id"] == str(group_id)
+    assert waiting_group["order_count"] == 2
+    assert len(waiting_group["businesses"]) == 2
+    assert waiting_group["status"] == "ready"
+
+    assigned = await client.post(
+        "/api/v1/admin/orders/assign-group",
+        headers=_headers(admin_token),
+        json={
+            "courier_id": str(dp.id),
+            "order_ids": [str(child.id) for child in children],
+        },
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["count"] == 2
+
+    monitor_after = await client.get(
+        "/api/v1/admin/delivery/monitor", headers=_headers(admin_token)
+    )
+    data_after = monitor_after.json()
+    assert data_after["waiting_groups"] == []
+    courier_row = next(
+        row for row in data_after["couriers"]["rows"]
+        if row["id"] == str(dp.id)
+    )
+    # Un pedido multinegocio cuenta como un solo servicio activo.
+    assert courier_row["active_services"] == 1
+
+
 async def test_courier_available_accept_pickup_and_deliver_group(client, db_session):
     token, restaurants = await _setup(client, db_session)
     group_id, _ = await _create_group(client, token, restaurants)
@@ -265,3 +350,46 @@ async def test_courier_available_accept_pickup_and_deliver_group(client, db_sess
     await db_session.refresh(dp)
     assert dp.total_deliveries == 1
     assert Decimal(dp.pending_platform_debt) == Decimal("255.00")
+
+    admin = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Admin Reporte Multi",
+            "email": "admin-reporte-multi@test.com",
+            "password": "pass1234",
+        },
+    )
+    admin_token = admin.json()["access_token"]
+    admin_user = await db_session.get(
+        User, uuid.UUID(decode_access_token(admin_token)["sub"])
+    )
+    admin_user.is_superuser = True
+    await db_session.commit()
+    range_from = (date.today() - timedelta(days=1)).isoformat()
+    range_to = (date.today() + timedelta(days=1)).isoformat()
+    report = await client.get(
+        "/api/v1/reports/summary",
+        headers=_headers(admin_token),
+        params={"date_from": range_from, "date_to": range_to},
+    )
+    assert report.status_code == 200, report.text
+    totals = report.json()["totals"]
+    assert totals["orders_delivered"] == 2
+    assert totals["flat_fees"] == "5.00"  # costo por servicio una sola vez
+    assert totals["delivery_fees"] == "35.00"
+    assert totals["delivery_earnings"] == "35.00"
+    assert totals["commissions"] == "10.00"
+    assert totals["platform_revenue"] == "15.00"
+    assert totals["total_collected"] == "290.00"
+
+    cuts = await client.get(
+        "/api/v1/admin/delivery/cuts",
+        headers=_headers(admin_token),
+        params={"date_from": range_from, "date_to": range_to},
+    )
+    assert cuts.status_code == 200, cuts.text
+    cut_totals = cuts.json()["totals"]
+    assert cut_totals["orders"] == 2
+    assert cut_totals["cash_collected"] == "290.00"
+    assert cut_totals["earnings"] == "35.00"
+    assert cut_totals["debt_generated"] == "255.00"

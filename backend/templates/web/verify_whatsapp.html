@@ -60,7 +60,11 @@
     const btn = document.getElementById('vSend');
     btn.disabled = true;
     try {
-      await apiRequest('PATCH', '/auth/guest/profile', { name, phone });
+      await apiRequest('PATCH', '/auth/guest/profile', {
+        name,
+        phone,
+        cart_token: getCartToken(),
+      });
       const res = await apiRequest('POST', '/verification/whatsapp/start', { phone });
       document.getElementById('vCodeBox').classList.remove('d-none');
       vMsg(res.message || 'Te enviamos un código por WhatsApp.', 'ok');

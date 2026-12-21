@@ -28,7 +28,7 @@ from app.schemas.auth import (
     UserOut,
     VerifyEmailRequest,
 )
-from app.services import email_verification_service, registration_guard, totp_service
+from app.services import cart_service, email_verification_service, registration_guard, totp_service
 from app.services.access_log_service import record_access, role_for
 from app.services.email_service import send_password_reset, email_typo_suggestion
 from app.services.phone_service import normalize_phone, phone_in_use
@@ -213,6 +213,7 @@ class GuestProfileRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     phone: str | None = Field(default=None, max_length=20)
     address: str | None = Field(default=None, max_length=300)
+    cart_token: str | None = Field(default=None, max_length=64)
 
 
 class GuestClaimRequest(BaseModel):
@@ -269,6 +270,8 @@ async def update_guest_profile(
             current_user.phone_verified = False
             current_user.phone_verified_at = None
         current_user.phone = normalized
+    if body.cart_token:
+        await cart_service.attach_contact(db, body.cart_token, current_user)
     await db.commit()
     await db.refresh(current_user)
     return current_user

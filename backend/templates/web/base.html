@@ -451,6 +451,7 @@ function handleSessionExpired() {
     sessionStorage.removeItem('is_superuser');
     sessionStorage.removeItem('is_delivery');
     sessionStorage.removeItem('is_restaurant_staff');
+    sessionStorage.removeItem('cart_claimed');
     localStorage.removeItem('tupedidojr_guest_token');
     localStorage.removeItem('tupedidojr_guest_flags');
     sessionStorage.removeItem('my_restaurant_id');
@@ -1730,16 +1731,79 @@ async function purchaseMandado(id, productTotal, receiptPhotoUrl) {
 async function deliverMandado(id) { return await apiRequest('PATCH', `/mandados/${id}/deliver`, {}); }
 async function cancelMandado(id) { return await apiRequest('POST', `/mandados/${id}/cancel`); }
 function getCart() { try { return JSON.parse(sessionStorage.getItem('cart') || '[]'); } catch { return []; } }
+const CART_TOKEN_KEY = 'tupedidojr_cart_token';
+
+function newCartToken() {
+  try {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  } catch (e) { /* usar respaldo */ }
+  const bytes = new Uint8Array(16);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+function getCartToken() {
+  try {
+    const value = localStorage.getItem(CART_TOKEN_KEY);
+    return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+      ? value
+      : null;
+  } catch (e) { return null; }
+}
+function ensureCartToken() {
+  let token = getCartToken();
+  if (!token) {
+    token = newCartToken();
+    try { localStorage.setItem(CART_TOKEN_KEY, token); } catch (e) { /* almacenamiento no disponible */ }
+  }
+  return token;
+}
+function forgetCartToken() {
+  try { localStorage.removeItem(CART_TOKEN_KEY); } catch (e) { /* almacenamiento no disponible */ }
+}
+async function saveAnonymousCartNow(items, restaurantId, token, keepalive = true) {
+  if (!token) return null;
+  try {
+    return await fetch(`${API_BASE}/cart/anonymous/${encodeURIComponent(token)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items, restaurant_id: restaurantId || null }),
+      keepalive,
+    });
+  } catch (e) { return null; }
+}
+function deleteAnonymousCart(token) {
+  if (!token) return Promise.resolve();
+  return fetch(`${API_BASE}/cart/anonymous/${encodeURIComponent(token)}`, {
+    method: 'DELETE',
+    keepalive: true,
+  }).catch(() => {});
+}
+function clearDeviceCartToken() {
+  const token = getCartToken();
+  if (token) deleteAnonymousCart(token);
+  forgetCartToken();
+  sessionStorage.removeItem('cart_claimed');
+}
 let cartSyncTimer = null;
 function clearServerCart() {
   const token = sessionStorage.getItem('token');
-  if (!token) return Promise.resolve();
-  return fetch(`${API_BASE}/profile/cart`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify({ items: [], restaurant_id: null }),
-    keepalive: true,
-  }).catch(() => {});
+  const cartToken = getCartToken();
+  const tasks = [];
+  if (token) {
+    tasks.push(fetch(`${API_BASE}/profile/cart`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ items: [], restaurant_id: null, cart_token: cartToken }),
+      keepalive: true,
+    }).catch(() => {}));
+  }
+  if (cartToken) tasks.push(deleteAnonymousCart(cartToken));
+  forgetCartToken();
+  return Promise.all(tasks);
 }
 function saveCart(cart) {
   sessionStorage.setItem('cart', JSON.stringify(cart));
@@ -1775,17 +1839,25 @@ function resetLocalCart() {
 function scheduleCartSync() {
   clearTimeout(cartSyncTimer);
   cartSyncTimer = setTimeout(() => {
+    const items = getCart();
+    if (!items.length) return;
+    const restaurantId = sessionStorage.getItem('cartRestaurantId') || null;
     const token = sessionStorage.getItem('token');
-    if (!token) return;
-    fetch(`${API_BASE}/profile/cart`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-      body: JSON.stringify({
-        items: getCart(),
-        restaurant_id: sessionStorage.getItem('cartRestaurantId') || null,
-      }),
-      keepalive: true,
-    }).catch(() => {});
+    const cartToken = ensureCartToken();
+    if (token) {
+      fetch(`${API_BASE}/profile/cart`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({
+          items,
+          restaurant_id: restaurantId,
+          cart_token: cartToken,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } else {
+      saveAnonymousCartNow(items, restaurantId, cartToken, true);
+    }
   }, 700);
 }
 async function hydrateCartFromServer() {
@@ -1802,6 +1874,55 @@ async function hydrateCartFromServer() {
       window.dispatchEvent(new Event('cart:hydrated'));
     }
   } catch (e) { /* carrito opcional */ }
+}
+async function hydrateCartFromAnonymous() {
+  if (getCart().length) return;
+  const cartToken = getCartToken();
+  if (!cartToken) return;
+  try {
+    const r = await fetch(`${API_BASE}/cart/anonymous/${encodeURIComponent(cartToken)}`);
+    if (!r.ok) return;
+    const data = await r.json();
+    if (data.items && data.items.length) {
+      sessionStorage.setItem('cart', JSON.stringify(data.items));
+      const rid = data.restaurant_id
+        || (data.items.find(i => i.restaurant_id) || {}).restaurant_id
+        || null;
+      if (rid) sessionStorage.setItem('cartRestaurantId', rid);
+      updateCartBadge();
+      window.dispatchEvent(new Event('cart:hydrated'));
+    }
+  } catch (e) { /* carrito opcional */ }
+}
+async function syncAndClaimAnonymousCart() {
+  const cartToken = getCartToken();
+  const token = sessionStorage.getItem('token');
+  if (!cartToken || !token) return null;
+  try {
+    const items = getCart();
+    if (items.length) {
+      await saveAnonymousCartNow(
+        items,
+        sessionStorage.getItem('cartRestaurantId') || null,
+        cartToken,
+        false,
+      );
+    }
+    const res = await fetch(`${API_BASE}/cart/anonymous/${encodeURIComponent(cartToken)}/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: '{}',
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    sessionStorage.setItem('cart_claimed', '1');
+    return data;
+  } catch (e) { return null; }
+}
+async function ensureAuthCartSynced() {
+  if (sessionStorage.getItem('cart_claimed') === '1') return;
+  if (!getCartToken()) return;
+  await syncAndClaimAnonymousCart();
 }
 function cartLineKey(item) {
   const opts = (item.option_ids || []).slice().sort().join(',');
@@ -2588,6 +2709,18 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+      const recoverCartToken = new URLSearchParams(window.location.search).get('carrito');
+      if (recoverCartToken && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recoverCartToken)) {
+        try { localStorage.setItem(CART_TOKEN_KEY, recoverCartToken); } catch (e) { /* almacenamiento no disponible */ }
+        sessionStorage.removeItem('cart');
+        sessionStorage.removeItem('cartRestaurantId');
+        sessionStorage.removeItem('cart_claimed');
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('carrito');
+          window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        } catch (e) { /* URL opcional */ }
+      }
       const CAP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
       window.__CAP = CAP;
       if (CAP) {
@@ -2669,7 +2802,11 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
       if (token) startHeartbeat();
       if (token && sessionStorage.getItem('is_delivery') === 'true' && enforceDeliveryGuard(true)) return;
       if (token) initCapacitorPush();
-      if (token) hydrateCartFromServer();
+      if (token) {
+        ensureAuthCartSynced().then(() => hydrateCartFromServer());
+      } else {
+        hydrateCartFromAnonymous();
+      }
       updateCartBadge();
       if (token) startActiveOrderWatch();
       setTimeout(() => { refreshActiveOrderBanner(); }, 1500);
@@ -2678,6 +2815,7 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
         e.preventDefault();
         window.setCourierTracking?.(false);
         resetLocalCart();
+        clearDeviceCartToken();
         sessionStorage.removeItem('token');
         sessionStorage.removeItem('is_superuser');
         sessionStorage.removeItem('user_name');

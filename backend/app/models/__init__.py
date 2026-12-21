@@ -30,6 +30,7 @@ from app.models.restaurant_schedule import RestaurantSchedule
 from app.models.menu_option import MenuOption, MenuOptionGroup
 from app.models.order_item_option import OrderItemOption
 from app.models.user_cart import UserCart
+from app.models.anonymous_cart import AnonymousCart
 from app.models.audit_log import AuditLog
 from app.models.access_log import AccessLog
 from app.models.reservation import Reservation
@@ -94,6 +95,7 @@ __all__ = [
     "MenuOptionGroup",
     "OrderItemOption",
     "UserCart",
+    "AnonymousCart",
     "AuditLog",
     "AccessLog",
     "Reservation",

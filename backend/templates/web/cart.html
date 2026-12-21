@@ -1952,6 +1952,7 @@ async function refreshEstimate() {
         name,
         phone,
         address: guestVerifyState.address || null,
+        cart_token: getCartToken(),
       });
       const res = await apiRequest('POST', '/verification/whatsapp/start', { phone });
       document.getElementById('guestCodeBox').classList.remove('d-none');

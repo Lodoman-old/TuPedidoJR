@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -12,6 +12,7 @@ from app.models.user_cart import UserCart
 from app.schemas.auth import UserOut
 from app.schemas.common import GeoPoint
 from app.schemas.saved_address import SavedAddressCreate, SavedAddressOut, SavedAddressUpdate
+from app.services import cart_service
 
 router = APIRouter()
 
@@ -48,8 +49,9 @@ async def get_referrals(
 
 
 class CartSnapshot(BaseModel):
-    items: list[dict] = []
+    items: list[dict] = Field(default_factory=list, max_length=100)
     restaurant_id: str | None = None
+    cart_token: str | None = Field(default=None, max_length=64)
 
 
 @router.get("/cart")
@@ -75,21 +77,35 @@ async def save_cart_snapshot(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    items = body.items or []
+    restaurant_id = await cart_service.resolve_restaurant_id(
+        db, body.restaurant_id
+    )
     result = await db.execute(
         select(UserCart).where(UserCart.user_id == current_user.id)
     )
     cart = result.scalar_one_or_none()
     if cart:
-        cart.payload = body.items
-        cart.restaurant_id = body.restaurant_id
+        cart.payload = items
+        cart.restaurant_id = restaurant_id
     else:
         db.add(UserCart(
             user_id=current_user.id,
-            payload=body.items,
-            restaurant_id=body.restaurant_id,
+            payload=items,
+            restaurant_id=restaurant_id,
         ))
+    await cart_service.sync_anonymous_cart(
+        db,
+        body.cart_token,
+        items,
+        restaurant_id,
+        user=current_user,
+    )
     await db.commit()
-    return {"items": body.items, "restaurant_id": body.restaurant_id}
+    return {
+        "items": items,
+        "restaurant_id": str(restaurant_id) if restaurant_id else None,
+    }
 
 
 @router.post("/addresses", response_model=SavedAddressOut, status_code=status.HTTP_201_CREATED)

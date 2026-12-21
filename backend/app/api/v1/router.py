@@ -57,6 +57,7 @@ from app.api.v1.verification import router as verification_router
 from app.api.v1.admin_verifications import router as admin_verifications_router
 from app.api.v1.business_coupons import router as business_coupons_router
 from app.api.v1.balance import router as balance_router
+from app.api.v1.cart import router as cart_router
 from app.api.v1.debug import router as debug_router
 
 router = APIRouter(prefix="/api/v1")
@@ -78,6 +79,7 @@ router.include_router(chat_ws_router, tags=["Chat"])
 router.include_router(payments_router, prefix="/payments", tags=["Pagos"])
 router.include_router(balance_router, prefix="/balance", tags=["Saldo pendiente"])
 router.include_router(profile_router, prefix="/profile", tags=["Perfil"])
+router.include_router(cart_router, prefix="/cart", tags=["Carrito"])
 router.include_router(coupons_router, prefix="/coupons", tags=["Cupones"])
 router.include_router(memberships_router, prefix="/memberships", tags=["Membresías"])
 router.include_router(geocode_router, prefix="/geocode", tags=["Geocodificación"])

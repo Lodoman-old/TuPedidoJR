@@ -82,6 +82,7 @@ async def clean_db():
         await conn.execute(text("DELETE FROM menu_categories"))
         await conn.execute(text("DELETE FROM restaurant_schedules"))
         await conn.execute(text("DELETE FROM coupons"))
+        await conn.execute(text("DELETE FROM anonymous_carts"))
         await conn.execute(text("DELETE FROM restaurants"))
         await conn.execute(text("DELETE FROM settings"))
         from app.services import storage_service

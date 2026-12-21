@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.anonymous_cart import AnonymousCart
 from app.models.order import Order
 from app.models.phone_verification import PhoneVerification
 from app.models.user import User
@@ -265,6 +266,9 @@ async def confirm_verification(
     user.phone = normalized
     user.phone_verified = True
     user.phone_verified_at = now
+    from app.services import cart_service
+
+    await cart_service.sync_contact_for_user(db, user)
     await db.commit()
     await db.refresh(user)
     return user
@@ -315,6 +319,13 @@ async def resume_user_for_phone(
     )
     if guest_cart is not None and existing_cart is None:
         guest_cart.user_id = existing.id
+    anon_rows = await db.execute(
+        select(AnonymousCart).where(AnonymousCart.user_id == current_user.id)
+    )
+    for anon_cart in anon_rows.scalars().all():
+        anon_cart.user_id = existing.id
+        anon_cart.phone = normalized
+        anon_cart.phone_verified = True
 
     existing.phone = normalized
     existing.phone_verified = True

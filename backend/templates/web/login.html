@@ -107,6 +107,7 @@
         return;
       }
       await rememberDeviceToken(res.access_token);
+      await syncAndClaimAnonymousCart();
       resetLocalCart();
       afterLogin();
     } catch (ex) {
@@ -123,6 +124,7 @@
     try {
       const res = await verifyTwoFactor(pendingTwoFactor, code);
       await rememberDeviceToken(res.access_token);
+      await syncAndClaimAnonymousCart();
       resetLocalCart();
       afterLogin();
     } catch (ex) {
@@ -144,17 +146,22 @@
     errEl.classList.add('d-none');
     btn.disabled = true;
     try {
+      const localCart = getCart();
+      if (localCart.length) {
+        const cartToken = ensureCartToken();
+        await saveAnonymousCartNow(
+          localCart,
+          sessionStorage.getItem('cartRestaurantId') || null,
+          cartToken,
+          false,
+        );
+      }
       const res = await apiRequest('POST', '/auth/guest', {});
       saveSession(res);
       sessionStorage.setItem('is_guest', res.is_guest ? 'true' : 'false');
       sessionStorage.setItem('phone_verified', res.phone_verified ? 'true' : 'false');
-      const cart = getCart();
-      if (cart.length) {
-        await apiRequest('PUT', '/profile/cart', {
-          items: cart,
-          restaurant_id: sessionStorage.getItem('cartRestaurantId') || null,
-        }).catch(() => {});
-      }
+      await syncAndClaimAnonymousCart();
+      resetLocalCart();
       window.location.href = safeNext || '/web/restaurants';
     } catch (ex) {
       errEl.textContent = ex.message;
@@ -180,6 +187,14 @@
         sessionStorage.setItem('is_superuser', me.is_superuser ? 'true' : 'false');
         sessionStorage.setItem('is_guest', me.is_guest ? 'true' : 'false');
         sessionStorage.setItem('phone_verified', me.phone_verified ? 'true' : 'false');
+        try {
+          const claimed = await syncAndClaimAnonymousCart();
+          if (claimed && claimed.items && claimed.items.length) {
+            sessionStorage.setItem('cart', JSON.stringify(claimed.items));
+            if (claimed.restaurant_id) sessionStorage.setItem('cartRestaurantId', claimed.restaurant_id);
+            updateCartBadge();
+          }
+        } catch (e) { /* carrito opcional */ }
         window.location.replace(safeNext || '/web/restaurants');
       })
       .catch(() => {

@@ -376,6 +376,25 @@ tres negocios ($15) + costo por servicio ($5).
    membresía, membresías activas/renovaciones, búsquedas sin resultados más
    frecuentes y conversión entre etapas del embudo.
 
+## 10. Navegación de ruta para repartidores (implementado)
+
+1. `route_service.route_geometry` consulta OSRM con `overview=full` y
+   `geometries=geojson` para obtener el trazo real por calles entre varias
+   paradas; si OSRM falla, usa una línea recta de respaldo.
+2. Nuevos endpoints del repartidor:
+   - `GET /api/v1/delivery/orders/{order_id}/route`
+   - `GET /api/v1/delivery/groups/{group_id}/route`
+   Devuelven origen, paradas ordenadas, distancia, duración y geometría.
+3. En pedidos multinegocio las recogidas se ordenan por cercanía desde la
+   ubicación del repartidor y la entrega queda al final.
+4. El panel del repartidor agrega “Ver ruta” en pedidos y grupos activos:
+   - Mapa Leaflet con la ruta real, marcador de ubicación y paradas numeradas.
+   - Lista de paradas con dirección.
+   - Botón para abrir la ruta completa en Google Maps.
+   - Botón de navegación a la siguiente parada y a cada parada en Waze.
+5. Al recoger o entregar, la ruta se cierra y se recalcula al abrirla de nuevo
+   con las paradas pendientes.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.

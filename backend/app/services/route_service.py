@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 _ROUTE_CACHE: OrderedDict[tuple, tuple[float, tuple[float, float, str]]] = OrderedDict()
 _ROUTE_CACHE_TTL = 45.0
 _ROUTE_CACHE_MAX = 512
+_GEOMETRY_CACHE: OrderedDict[tuple, tuple[float, dict]] = OrderedDict()
+_GEOMETRY_CACHE_MAX = 128
 
 
 def _route_cache_get(key: tuple):
@@ -40,6 +42,7 @@ def _route_cache_set(key: tuple, value: tuple[float, float, str]):
 
 def clear_route_cache() -> None:
     _ROUTE_CACHE.clear()
+    _GEOMETRY_CACHE.clear()
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -113,6 +116,101 @@ async def route_info(
     duration = (distance / max(average_speed_kmh, 5.0)) * 60.0
     result = (distance, duration, "lineal")
     _route_cache_set(cache_key, result)
+    return result
+
+
+async def route_geometry(
+    db: AsyncSession,
+    points: list[tuple[float, float]],
+) -> dict:
+    """Ruta real por calles entre varios puntos (lat, lng).
+
+    Devuelve ``coordinates`` como pares ``[lat, lng]`` listos para Leaflet.
+    Usa OSRM con geometría completa; si no está disponible cae a una línea
+    recta entre los puntos.
+    """
+    clean = [
+        (float(lat), float(lng))
+        for lat, lng in points
+        if lat is not None and lng is not None
+    ]
+    if not clean:
+        return {
+            "coordinates": [],
+            "distance_km": 0.0,
+            "duration_min": 0.0,
+            "source": "lineal",
+        }
+    if len(clean) == 1:
+        return {
+            "coordinates": [[clean[0][0], clean[0][1]]],
+            "distance_km": 0.0,
+            "duration_min": 0.0,
+            "source": "lineal",
+        }
+    key = tuple((round(lat, 4), round(lng, 4)) for lat, lng in clean)
+    if not os.getenv("PYTEST_CURRENT_TEST"):
+        cache_item = _GEOMETRY_CACHE.get(key)
+        if cache_item and time.monotonic() - cache_item[0] <= _ROUTE_CACHE_TTL:
+            _GEOMETRY_CACHE.move_to_end(key)
+            return cache_item[1]
+    osrm_url = (await get_setting(db, "OSRM_URL", "") or "").strip()
+    if osrm_url:
+        try:
+            coords = ";".join(f"{lng},{lat}" for lat, lng in clean)
+            url = f"{osrm_url.rstrip('/')}/route/v1/driving/{coords}"
+            async with httpx.AsyncClient(timeout=6) as client:
+                response = await client.get(
+                    url,
+                    params={
+                        "overview": "full",
+                        "geometries": "geojson",
+                        "alternatives": "false",
+                    },
+                )
+            if response.status_code == 200:
+                data = response.json()
+                routes = data.get("routes") or []
+                if routes:
+                    route = routes[0]
+                    geometry = (
+                        (route.get("geometry") or {}).get("coordinates") or []
+                    )
+                    coordinates = [
+                        [float(lat), float(lng)] for lng, lat in geometry
+                    ] or [[lat, lng] for lat, lng in clean]
+                    result = {
+                        "coordinates": coordinates,
+                        "distance_km": round(float(route["distance"]) / 1000.0, 2),
+                        "duration_min": round(float(route["duration"]) / 60.0, 1),
+                        "source": "osrm",
+                    }
+                    _GEOMETRY_CACHE[key] = (time.monotonic(), result)
+                    _GEOMETRY_CACHE.move_to_end(key)
+                    while len(_GEOMETRY_CACHE) > _GEOMETRY_CACHE_MAX:
+                        _GEOMETRY_CACHE.popitem(last=False)
+                    return result
+            logger.warning("OSRM no devolvió geometría: %s", response.text[:200])
+        except Exception as exc:
+            logger.warning("OSRM no disponible para geometría: %s", exc)
+    distance = 0.0
+    for index in range(1, len(clean)):
+        distance += haversine_km(*clean[index - 1], *clean[index])
+    try:
+        factor = float(await get_setting(db, "ROUTE_DISTANCE_FACTOR", "1.0") or "1.0")
+    except (TypeError, ValueError):
+        factor = 1.0
+    distance *= max(factor, 0.1)
+    result = {
+        "coordinates": [[lat, lng] for lat, lng in clean],
+        "distance_km": round(distance, 2),
+        "duration_min": round(distance / 25.0 * 60.0, 1),
+        "source": "lineal",
+    }
+    _GEOMETRY_CACHE[key] = (time.monotonic(), result)
+    _GEOMETRY_CACHE.move_to_end(key)
+    while len(_GEOMETRY_CACHE) > _GEOMETRY_CACHE_MAX:
+        _GEOMETRY_CACHE.popitem(last=False)
     return result
 
 

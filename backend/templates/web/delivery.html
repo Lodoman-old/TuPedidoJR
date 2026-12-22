@@ -1,5 +1,7 @@
 ﻿{% extends "base.html" %}
 {% block head_extra %}
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
+<script src="/static/vendor/leaflet/leaflet.js"></script>
 <style>
   .dp-card { background: #f8f9fa; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
   .dp-card h6 { margin-bottom: 4px; }
@@ -112,6 +114,32 @@
       </div>
     </div>
   </div>
+
+  <div class="modal fade" id="deliveryRouteModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h6 class="modal-title" id="deliveryRouteTitle"><i class="bi bi-map"></i> Ruta del reparto</h6>
+            <div class="small text-muted" id="deliveryRouteMeta"></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+        </div>
+        <div class="modal-body">
+          <div id="deliveryRouteLoading" class="text-center py-4">
+            <div class="spinner-border text-primary"></div>
+            <div class="small text-muted mt-2">Calculando ruta...</div>
+          </div>
+          <div id="deliveryRouteError" class="alert alert-danger d-none"></div>
+          <div id="deliveryRouteContent" class="d-none">
+            <div class="d-flex gap-2 flex-wrap mb-3" id="deliveryRouteNav"></div>
+            <div id="deliveryRouteMap" class="mb-3" style="height:360px;border-radius:12px;overflow:hidden"></div>
+            <div id="deliveryRouteStops"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -126,6 +154,7 @@ let firstAvailableLoad = true;
 let availableTimer = null;
 let audioCtx = null;
 let myDeliveryOrdersCache = [];
+let deliveryRouteMap = null;
 let serviceLimits = { active: 0, max: 5, warn: 4 };
 let rechargesEnabled = false;
 let courierCatalog = null;
@@ -551,6 +580,7 @@ function renderDeliveryGroupCard(groupOrders) {
     <small>${first.delivery_address || ''}</small>
     <div class="mt-1 d-flex gap-2 flex-wrap">
       <button class="btn btn-sm btn-outline-dark" onclick="openOrderChat('${first.id}', 'courier', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat cliente</button>
+      <button class="btn btn-sm btn-outline-primary" onclick="openGroupDeliveryRoute('${groupId}')"><i class="bi bi-map"></i> Ver ruta</button>
       ${first.customer_phone ? `<a class="btn btn-sm btn-outline-secondary" href="tel:${waPhone(first.customer_phone)}"><i class="bi bi-telephone"></i> Llamar</a>
       <a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="https://wa.me/${waPhone(first.customer_phone)}"><i class="bi bi-whatsapp"></i> WhatsApp</a>` : ''}
     </div>
@@ -598,6 +628,7 @@ async function deliverGroupOrder(groupId) {
   try {
     await deliverDeliveryGroup(groupId);
     showToast('Pedido múltiple entregado');
+    closeDeliveryRouteModal();
     loadMyOrders();
     refreshTabBadges();
   } catch (e) { showToast('Error: ' + e.message, 'danger'); }
@@ -641,6 +672,7 @@ async function loadMyOrders() {
         <div class="mt-1 d-flex gap-2 flex-wrap">
           <button class="btn btn-sm btn-outline-dark" onclick="openOrderChat('${o.id}', 'courier', 'Chat con el cliente')"><i class="bi bi-chat-dots"></i> Chat</button>
           <button class="btn btn-sm btn-outline-primary" onclick="openOrderChat('${o.id}', 'business_courier', 'Chat con el negocio')"><i class="bi bi-shop"></i> Chat negocio</button>
+          ${!['delivered', 'cancelled', 'delivery_failed'].includes(o.status) ? `<button class="btn btn-sm btn-outline-primary" onclick="openOrderDeliveryRoute('${o.id}')"><i class="bi bi-map"></i> Ver ruta</button>` : ''}
           ${o.customer_phone ? `<a class="btn btn-sm btn-outline-secondary" href="tel:${waPhone(o.customer_phone)}"><i class="bi bi-telephone"></i> Llamar</a>
           <a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="https://wa.me/${waPhone(o.customer_phone)}"><i class="bi bi-whatsapp"></i> WhatsApp</a>` : ''}
         </div>
@@ -669,10 +701,167 @@ async function loadMyOrders() {
   } catch (e) { el.innerHTML = `<div class="alert alert-danger">${e.message}</div>`; }
 }
 
+function closeDeliveryRouteModal() {
+  const el = document.getElementById('deliveryRouteModal');
+  if (el?.classList.contains('show')) {
+    bootstrap.Modal.getInstance(el)?.hide();
+  }
+}
+
+function deliveryRouteQuery() {
+  const params = new URLSearchParams();
+  if (gpsCoords?.lat != null && gpsCoords?.lng != null) {
+    params.set('lat', gpsCoords.lat);
+    params.set('lng', gpsCoords.lng);
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
+
+function deliveryGoogleMapsUrl(points) {
+  const usable = (points || []).filter(p => p && p.lat != null && p.lng != null);
+  if (!usable.length) return '';
+  if (usable.length === 1) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${usable[0].lat},${usable[0].lng}&travelmode=driving`;
+  }
+  const origin = usable[0];
+  const destination = usable[usable.length - 1];
+  const waypoints = usable.slice(1, -1).map(p => `${p.lat},${p.lng}`).join('|');
+  let url = `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&travelmode=driving`;
+  if (waypoints) url += `&waypoints=${encodeURIComponent(waypoints)}`;
+  return url;
+}
+
+function deliveryWazeUrl(stop) {
+  return `https://www.waze.com/ul?ll=${stop.lat},${stop.lng}&navigate=yes`;
+}
+
+function renderDeliveryRouteModal(data) {
+  const title = document.getElementById('deliveryRouteTitle');
+  const meta = document.getElementById('deliveryRouteMeta');
+  if (title) title.innerHTML = `<i class="bi bi-map"></i> ${esc(data.title || 'Ruta del reparto')}`;
+  if (meta) {
+    const source = data.source === 'osrm' ? 'ruta real por calles' : 'ruta aproximada';
+    meta.textContent = `${Number(data.distance_km || 0).toFixed(1)} km · ~${Math.max(1, Math.round(Number(data.duration_min || 0)))} min · ${source}`;
+  }
+  const stops = data.stops || [];
+  const points = [];
+  if (data.origin) points.push(data.origin);
+  points.push(...stops);
+  const googleUrl = deliveryGoogleMapsUrl(points);
+  const nextStop = stops[0];
+  const nav = document.getElementById('deliveryRouteNav');
+  if (nav) {
+    nav.innerHTML = [
+      googleUrl ? `<a class="btn btn-sm btn-success" target="_blank" rel="noopener" href="${esc(googleUrl)}"><i class="bi bi-signpost-split"></i> Abrir ruta completa en Google Maps</a>` : '',
+      nextStop ? `<a class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener" href="${esc(deliveryWazeUrl(nextStop))}"><i class="bi bi-navigation"></i> Navegar a ${esc(nextStop.label || 'siguiente parada')} en Waze</a>` : '',
+    ].filter(Boolean).join('');
+  }
+  const stopsEl = document.getElementById('deliveryRouteStops');
+  if (stopsEl) {
+    stopsEl.innerHTML = stops.map((stop, index) => `
+      <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-start gap-2 flex-wrap">
+        <div class="min-w-0">
+          <div class="small">
+            <span class="badge ${stop.type === 'pickup' ? 'bg-warning text-dark' : 'bg-success'}">${stop.sequence || index + 1}. ${esc(stop.label || '')}</span>
+            <strong>${esc(stop.name || 'Parada')}</strong>
+          </div>
+          <div class="small text-muted">${esc(stop.address || '')}</div>
+        </div>
+        <a class="btn btn-sm btn-outline-primary flex-shrink-0" target="_blank" rel="noopener" href="${esc(deliveryWazeUrl(stop))}">
+          <i class="bi bi-navigation"></i> Navegar
+        </a>
+      </div>`).join('');
+  }
+  if (deliveryRouteMap) {
+    deliveryRouteMap.remove();
+    deliveryRouteMap = null;
+  }
+  const mapEl = document.getElementById('deliveryRouteMap');
+  if (!mapEl || typeof L === 'undefined') return;
+  const center = data.origin || stops[0] || { lat: 20.644, lng: -100.993 };
+  deliveryRouteMap = L.map('deliveryRouteMap').setView([center.lat, center.lng], 14);
+  createLocalTileLayer({
+    attribution: 'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors',
+    maxZoom: 19,
+  }).addTo(deliveryRouteMap);
+  const bounds = [];
+  if (Array.isArray(data.geometry) && data.geometry.length > 1) {
+    const line = L.polyline(data.geometry, { color: '#0d6efd', weight: 5, opacity: 0.85 }).addTo(deliveryRouteMap);
+    bounds.push(...data.geometry);
+  }
+  if (data.origin) {
+    L.circleMarker([data.origin.lat, data.origin.lng], {
+      radius: 8, color: '#ffffff', weight: 2, fillColor: '#198754', fillOpacity: 1,
+    }).addTo(deliveryRouteMap).bindPopup('Tu ubicación');
+    bounds.push([data.origin.lat, data.origin.lng]);
+  }
+  stops.forEach((stop, index) => {
+    const color = stop.type === 'pickup' ? '#f59e0b' : '#16a34a';
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="background:${color};color:#fff;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)">${stop.sequence || index + 1}</div>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+    });
+    L.marker([stop.lat, stop.lng], { icon }).addTo(deliveryRouteMap)
+      .bindPopup(`<strong>${esc(stop.name || 'Parada')}</strong><br>${esc(stop.address || '')}`);
+    bounds.push([stop.lat, stop.lng]);
+  });
+  if (bounds.length > 1) deliveryRouteMap.fitBounds(bounds, { padding: [30, 30] });
+  else if (bounds.length === 1) deliveryRouteMap.setView(bounds[0], 15);
+  setTimeout(() => deliveryRouteMap?.invalidateSize(), 250);
+}
+
+async function openDeliveryRoute(endpoint) {
+  const modalEl = document.getElementById('deliveryRouteModal');
+  if (!modalEl) return;
+  const loading = document.getElementById('deliveryRouteLoading');
+  const error = document.getElementById('deliveryRouteError');
+  const content = document.getElementById('deliveryRouteContent');
+  const title = document.getElementById('deliveryRouteTitle');
+  const meta = document.getElementById('deliveryRouteMeta');
+  if (title) title.innerHTML = '<i class="bi bi-map"></i> Ruta del reparto';
+  if (meta) meta.textContent = '';
+  loading?.classList.remove('d-none');
+  error?.classList.add('d-none');
+  content?.classList.add('d-none');
+  bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  try {
+    const data = await apiRequest('GET', endpoint + deliveryRouteQuery());
+    if (error) error.classList.add('d-none');
+    content?.classList.remove('d-none');
+    loading?.classList.add('d-none');
+    renderDeliveryRouteModal(data);
+  } catch (e) {
+    loading?.classList.add('d-none');
+    if (error) {
+      error.textContent = e.message || 'No se pudo calcular la ruta';
+      error.classList.remove('d-none');
+    }
+  }
+}
+
+async function openGroupDeliveryRoute(groupId) {
+  await openDeliveryRoute(`/delivery/groups/${groupId}/route`);
+}
+
+async function openOrderDeliveryRoute(orderId) {
+  await openDeliveryRoute(`/delivery/orders/${orderId}/route`);
+}
+
+document.getElementById('deliveryRouteModal')?.addEventListener('hidden.bs.modal', () => {
+  if (deliveryRouteMap) {
+    deliveryRouteMap.remove();
+    deliveryRouteMap = null;
+  }
+});
+
 async function pickupOrder(oid) {
   try {
     await pickupDeliveryOrder(oid);
     showToast('Pedido recogido');
+    closeDeliveryRouteModal();
     loadMyOrders();
     refreshTabBadges();
   } catch (e) { showToast('Error: ' + e.message, 'danger'); }

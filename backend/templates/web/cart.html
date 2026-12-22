@@ -391,17 +391,19 @@ let scheduleState = { enabled: false, value: '' };
         ? `<img src="${esc(item.image_url)}" alt="${esc(item.name)}" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0" onerror="this.style.display='none'">`
         : `<div class="d-flex align-items-center justify-content-center bg-light text-muted" style="width:64px;height:64px;border-radius:10px;flex-shrink:0"><i class="bi bi-image"></i></div>`;
       const action = hasOptions
-        ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="openUpsellCustomizer('${esc(upsellModalState.rid)}', '${esc(item.id)}')">Personalizar</button>`
-        : `<button type="button" class="btn btn-sm btn-outline-primary upsell-modal-add-btn" onclick="addUpsellToCart('${esc(upsellModalState.rid)}', '${esc(item.id)}', this)">+ Agregar</button>`;
+        ? `<button type="button" class="btn btn-sm btn-outline-primary w-100" onclick="openUpsellCustomizer('${esc(upsellModalState.rid)}', '${esc(item.id)}')"><i class="bi bi-sliders"></i> Personalizar</button>`
+        : `<button type="button" class="btn btn-sm btn-outline-primary upsell-modal-add-btn w-100" onclick="addUpsellToCart('${esc(upsellModalState.rid)}', '${esc(item.id)}', this)"><i class="bi bi-plus-lg"></i> Agregar</button>`;
       return `<div class="col-12 col-md-6">
-        <div class="d-flex align-items-center gap-2 border rounded p-2 h-100">
-          ${image}
-          <div class="min-w-0 flex-grow-1">
-            <div class="fw-semibold small">${esc(item.name)}</div>
-            ${item.description ? `<div class="small text-muted text-truncate">${esc(item.description)}</div>` : ''}
-            <div class="small fw-bold">${money(upsellItemPrice(upsellModalState.info, item))}</div>
+        <div class="d-flex flex-column gap-2 border rounded p-2 h-100">
+          <div class="d-flex align-items-center gap-2 flex-grow-1" style="min-width:0">
+            ${image}
+            <div class="flex-grow-1" style="min-width:0">
+              <div class="fw-semibold small">${esc(item.name)}</div>
+              ${item.description ? `<div class="small text-muted text-truncate">${esc(item.description)}</div>` : ''}
+              <div class="small fw-bold">${money(upsellItemPrice(upsellModalState.info, item))}</div>
+            </div>
           </div>
-          ${action}
+          <div class="mt-auto">${action}</div>
         </div>
       </div>`;
     }).join('');

@@ -207,6 +207,8 @@ async def admin_dashboard(
     open_restaurants = 0
     for restaurant in restaurants:
         state = states.get(restaurant.id)
+        if state and state.get("sales_paused"):
+            continue
         if state and state["has_schedule"] and restaurant.is_open:
             open_restaurants += 1 if state["is_open_now"] else 0
         elif restaurant.is_open:

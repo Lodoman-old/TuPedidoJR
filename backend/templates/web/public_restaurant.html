@@ -45,8 +45,8 @@
         <div class="mb-1">
           {% if restaurant.cuisine %}<span class="badge bg-light text-dark">{{ restaurant.cuisine }}</span>{% endif %}
           <span class="badge bg-warning text-dark">{{ restaurant.rating or '0.0' }} ★</span>
-          <span class="badge {{ 'badge-open' if open_state.is_open_now else 'badge-closed' }}">
-            {% if restaurant.business_type == 'rental' and not open_state.has_schedule %}Disponible{% elif open_state.is_open_now %}Abierto{% elif not open_state.has_schedule %}Sin horario{% else %}Cerrado{% endif %}
+          <span class="badge {{ 'bg-warning text-dark' if open_state.sales_paused else ('badge-open' if open_state.is_open_now else 'badge-closed') }}">
+            {% if open_state.sales_paused %}Pausado temporalmente{% elif restaurant.business_type == 'rental' and not open_state.has_schedule %}Disponible{% elif open_state.is_open_now %}Abierto{% elif not open_state.has_schedule %}Sin horario{% else %}Cerrado{% endif %}
           </span>
           {% if restaurant.delivery_mode == 'own' %}
             <span class="badge bg-info text-dark">Entrega propia</span>
@@ -101,7 +101,7 @@
       {% endif %}
       {% if restaurant.catalog_enabled %}
       <a class="btn btn-dark" href="/web/restaurants/{{ restaurant.id }}">
-        <i class="bi bi-bag-check"></i> Pedir a domicilio
+        <i class="bi bi-bag-check"></i> {% if open_state.sales_paused %}Ver menú{% else %}Pedir a domicilio{% endif %}
       </a>
       {% endif %}
       <a class="btn btn-outline-primary" href="/web/login?next={{ ('/web/restaurants/' ~ restaurant.id)|urlencode }}">
@@ -177,7 +177,9 @@
               {% if item.description %}<div class="small text-muted">{{ item.description }}</div>{% endif %}
               <div class="price">${{ (item.price|float * (1 + commission_rate / 100))|round0 }}</div>
             </div>
-            {% if item.is_available %}
+            {% if open_state.sales_paused %}
+              <span class="badge bg-warning text-dark">Pausado</span>
+            {% elif item.is_available %}
               <a class="btn btn-sm btn-outline-dark" href="/web/restaurants/{{ restaurant.id }}">Pedir</a>
             {% else %}
               <span class="badge bg-secondary">Agotado</span>
@@ -202,7 +204,9 @@
             {% if item.description %}<div class="small text-muted">{{ item.description }}</div>{% endif %}
             <div class="price">${{ (item.price|float * (1 + commission_rate / 100))|round0 }}</div>
           </div>
-          {% if item.is_available %}
+          {% if open_state.sales_paused %}
+            <span class="badge bg-warning text-dark">Pausado</span>
+          {% elif item.is_available %}
             <a class="btn btn-sm btn-outline-dark" href="/web/restaurants/{{ restaurant.id }}">Pedir</a>
           {% else %}
             <span class="badge bg-secondary">Agotado</span>

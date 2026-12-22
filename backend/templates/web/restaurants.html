@@ -76,6 +76,9 @@
 {% endblock %}
 {% block scripts %}
 <script>
+  const escHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
   const PAGE_TYPE = (() => {
     const type = new URLSearchParams(window.location.search).get('type');
     if (type === 'store') return 'store';
@@ -122,9 +125,11 @@
     const cuisine = r.cuisine
       ? `<div class="mb-1"><span class="badge bg-dark business-cuisine" title="${r.cuisine}">${r.cuisine}</span></div>`
       : '';
-    const openBadge = r.is_open_now === false
-      ? '<span class="badge bg-secondary ms-1">Cerrado</span>'
-      : '<span class="badge bg-success ms-1">Abierto</span>';
+    const openBadge = r.sales_paused
+      ? '<span class="badge bg-warning text-dark ms-1">Pausado</span>'
+      : (r.is_open_now === false
+        ? '<span class="badge bg-secondary ms-1">Cerrado</span>'
+        : '<span class="badge bg-success ms-1">Abierto</span>');
     const deliveryBadge = isRental
       ? '<span class="badge bg-warning text-dark ms-1">Renta en línea</span>'
       : (isAgenda
@@ -170,6 +175,7 @@
             </div>
             ${cuisine}
             <small class="text-muted d-block">${meta}</small>
+            ${r.sales_paused ? `<small class="text-warning-emphasis d-block mt-1"><i class="bi bi-pause-circle"></i> ${escHtml(r.open_message || 'Ventas pausadas temporalmente. Vuelve pronto.')}</small>` : ''}
           </div>
         </div>
       </div>`;

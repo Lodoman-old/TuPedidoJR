@@ -370,6 +370,30 @@ let scheduleState = { enabled: false, value: '' };
       : multiRestaurantInfo[rid];
   }
 
+  function pausedBusinessMessages() {
+    const rids = [...new Set(getCart().map(i => i.restaurant_id).filter(Boolean))];
+    const rows = [];
+    rids.forEach(rid => {
+      const info = currentUpsellInfo(rid);
+      if (info?.sales_paused) {
+        rows.push({
+          name: info.name || 'Negocio',
+          message: info.open_message || 'Ventas pausadas temporalmente. Vuelve pronto.',
+        });
+      }
+    });
+    return rows;
+  }
+
+  function pausedAlertHtml() {
+    const paused = pausedBusinessMessages();
+    if (!paused.length) return '';
+    return `<div class="alert alert-warning py-2 small mb-3">
+      ${paused.map(row => `<div><i class="bi bi-pause-circle"></i> <strong>${esc(row.name)}:</strong> ${esc(row.message)}</div>`).join('')}
+      <div class="mt-1">Puedes seguir viendo tu carrito, pero no confirmar pedidos de ese negocio hasta que reanude ventas.</div>
+    </div>`;
+  }
+
   function renderUpsellModalList() {
     const list = document.getElementById('upsellModalList');
     const empty = document.getElementById('upsellModalEmpty');
@@ -759,6 +783,7 @@ let scheduleState = { enabled: false, value: '' };
       html += `<div class="alert alert-warning py-2">${esc(cartNotice)}</div>`;
       cartNotice = '';
     }
+    html += pausedAlertHtml();
     html += '<div class="card p-3 mb-3">';
     cart.forEach((item, idx) => {
       const st = item.open_price ? 0 : item.price * item.quantity;
@@ -1061,6 +1086,7 @@ let scheduleState = { enabled: false, value: '' };
       html += `<div class="alert alert-warning py-2">${esc(cartNotice)}</div>`;
       cartNotice = '';
     }
+    html += pausedAlertHtml();
     html += `<div class="alert alert-info py-2 small mb-3">
       <strong><i class="bi bi-shop"></i> Pedido multinegocio</strong><br>
       Puedes combinar hasta <strong>${maxBusinesses} negocios</strong>. Un mismo repartidor recogerá en cada negocio y entregará todo junto en tu dirección; el tiempo total depende de que cada negocio tenga listo su pedido. El envío es de <strong>${money0(paymentConfig.delivery_base_fee || 25)}</strong> base + <strong>${money0(extraFee)}</strong> por cada negocio adicional.
@@ -1605,13 +1631,17 @@ let scheduleState = { enabled: false, value: '' };
     const btn = document.getElementById('placeOrderBtn');
     const box = document.getElementById('coverageStatus');
     const isPickup = fulfillment === 'pickup';
-    const blocked = !isPickup && coverageInside === false;
+    const paused = pausedBusinessMessages();
+    const pauseBlocked = paused.length > 0;
+    const blocked = pauseBlocked || (!isPickup && coverageInside === false);
     const isMulti = [...new Set(getCart().map(i => i.restaurant_id).filter(Boolean))].length > 1;
     if (btn) {
       btn.disabled = blocked;
-      btn.textContent = blocked
-        ? 'Fuera de la zona de entrega'
-        : (isMulti ? 'Confirmar pedido multinegocio' : 'Confirmar pedido');
+      btn.textContent = pauseBlocked
+        ? 'Ventas pausadas temporalmente'
+        : (blocked
+          ? 'Fuera de la zona de entrega'
+          : (isMulti ? 'Confirmar pedido multinegocio' : 'Confirmar pedido'));
     }
     if (box) {
       if (isPickup) {

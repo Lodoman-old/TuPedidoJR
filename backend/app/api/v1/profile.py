@@ -147,9 +147,13 @@ async def list_favorites(
     result = []
     for row in restaurants:
         state = states.get(row.id)
+        sales_paused = bool(state and state.get("sales_paused"))
         is_open_now = bool(row.is_open)
         open_message = ""
-        if state and state["has_schedule"] and row.is_open:
+        if sales_paused:
+            is_open_now = False
+            open_message = state["message"] or ""
+        elif state and state["has_schedule"] and row.is_open:
             is_open_now = bool(state["is_open_now"])
             open_message = state["message"] or ""
         elif row.business_type in ("rental", "lodging") and not (
@@ -187,6 +191,9 @@ async def list_favorites(
             "is_open": bool(row.is_open),
             "is_open_now": is_open_now,
             "open_message": open_message,
+            "sales_paused": sales_paused,
+            "sales_paused_until": state.get("sales_paused_until") if sales_paused else None,
+            "sales_pause_reason": state.get("sales_pause_reason") if sales_paused else None,
             "is_favorite": True,
         })
     return result

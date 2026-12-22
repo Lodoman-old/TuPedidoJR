@@ -67,7 +67,7 @@ from app.services.inventory_service import reserve_for_order
 from app.services import membership_service
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_early_prep, schedule_new_order, schedule_near_closing_order, schedule_no_courier_wait, schedule_order_release, schedule_order_status, schedule_scheduled_outside_hours, schedule_admin_transfer_review, schedule_admin_no_courier_hold
 from app.services.beka_service import schedule_beka_order_webhook
-from app.services.schedule_service import minutes_to_close, restaurant_open_state, schedule_state_at
+from app.services.schedule_service import minutes_to_close, restaurant_open_state, sales_pause_status, schedule_state_at
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
 from app.services.tracking_service import build_tracking
 from app.ws.manager import ConnectionManager
@@ -605,6 +605,14 @@ async def create_order(
         raise HTTPException(status_code=404, detail="Restaurante no encontrado")
     if restaurant.status != "active" and not current_user.is_superuser:
         raise HTTPException(status_code=409, detail="El restaurante todavía no está activo")
+
+    if not current_user.is_superuser:
+        pause = await sales_pause_status(db, restaurant)
+        if pause["sales_paused"]:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{restaurant.name}: {pause['message']}",
+            )
 
     await _validate_checkout_recharge(db, body)
     if (body.recharge_amount or 0) > 0 and not await recarga_service.recharges_enabled(db):

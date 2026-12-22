@@ -42,6 +42,8 @@ async def build_reorder(
             detail="Este negocio ya no está disponible por el momento.",
         )
     state = await restaurant_open_state(db, restaurant)
+    if state.get("sales_paused"):
+        raise HTTPException(status_code=400, detail=state["message"])
     if not restaurant.is_open:
         raise HTTPException(
             status_code=400,

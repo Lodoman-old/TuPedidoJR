@@ -38,6 +38,7 @@ from app.schemas.restaurant import (CategoryCreate, EarningsLodgingItem, Earning
                                     RestaurantListItem, RestaurantOut,
                                     RestaurantPayoutOut, RestaurantLocationUpdate,
                                     RestaurantOpenStatus, RestaurantProfileUpdate,
+                                    RestaurantSalesPauseOut, RestaurantSalesPauseRequest,
                                     RestaurantCommissionUpdate,
                                     RestaurantScheduleUpdate, ScheduleEntry,
                                     AffiliationProof, AffiliationMethod)
@@ -99,6 +100,47 @@ router = APIRouter()
 async def _set_effective_commission(db: AsyncSession, restaurant: Restaurant) -> Restaurant:
     restaurant.effective_commission_percentage = await get_commission_rate(db, restaurant)
     return restaurant
+
+
+def _apply_open_state(restaurant: Restaurant, state: dict) -> Restaurant:
+    restaurant.is_open_now = state["is_open_now"]
+    restaurant.open_message = state["message"]
+    restaurant.today_hours = state["today_hours"]
+    restaurant.sales_paused = bool(state.get("sales_paused"))
+    restaurant.sales_paused_until = state.get("sales_paused_until")
+    restaurant.sales_pause_reason = state.get("sales_pause_reason")
+    return restaurant
+
+
+def _apply_listing_state(restaurant, state: dict | None) -> None:
+    sales_paused = bool(state and state.get("sales_paused"))
+    restaurant.sales_paused = sales_paused
+    restaurant.sales_paused_until = (
+        state.get("sales_paused_until") if sales_paused else None
+    )
+    restaurant.sales_pause_reason = (
+        state.get("sales_pause_reason") if sales_paused else None
+    )
+    if sales_paused:
+        restaurant.is_open_now = False
+        restaurant.open_message = state["message"]
+    elif state and state["has_schedule"] and restaurant.is_open:
+        restaurant.is_open_now = state["is_open_now"]
+        restaurant.open_message = state["message"]
+    elif restaurant.business_type in ("rental", "lodging") and not (
+        state and state["has_schedule"]
+    ):
+        restaurant.is_open_now = bool(restaurant.is_open)
+        restaurant.open_message = (
+            "Disponible para reservar" if restaurant.is_open else "No disponible"
+        )
+    else:
+        restaurant.is_open_now = False
+        restaurant.open_message = (
+            "Sin horario configurado"
+            if state and not state["has_schedule"]
+            else "Cerrado"
+        )
 
 
 def _slugify(value: str) -> str:
@@ -291,20 +333,7 @@ async def list_restaurants(
         )
         states = await open_state_map(db, [item.id for item in items])
         for item in items:
-            state = states.get(item.id)
-            if state and state["has_schedule"] and item.is_open:
-                item.is_open_now = state["is_open_now"]
-                item.open_message = state["message"]
-            elif item.business_type in ("rental", "lodging") and not (state and state["has_schedule"]):
-                item.is_open_now = bool(item.is_open)
-                item.open_message = "Disponible para reservar" if item.is_open else "No disponible"
-            else:
-                item.is_open_now = False
-                item.open_message = (
-                    "Sin horario configurado"
-                    if state and not state["has_schedule"]
-                    else "Cerrado"
-                )
+            _apply_listing_state(item, states.get(item.id))
         base, free, extra = await _delivery_pricing(db)
         await _apply_delivery_estimates(db, items, lat, lng, base, free, extra)
         result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
@@ -350,22 +379,7 @@ async def list_restaurants(
     restaurants = list(result.scalars().all())
     states = await open_state_map(db, [r.id for r in restaurants])
     for restaurant in restaurants:
-        state = states.get(restaurant.id)
-        if state and state["has_schedule"] and restaurant.is_open:
-            restaurant.is_open_now = state["is_open_now"]
-            restaurant.open_message = state["message"]
-        elif restaurant.business_type in ("rental", "lodging") and not (state and state["has_schedule"]):
-            restaurant.is_open_now = bool(restaurant.is_open)
-            restaurant.open_message = (
-                "Disponible para reservar" if restaurant.is_open else "No disponible"
-            )
-        else:
-            restaurant.is_open_now = False
-            restaurant.open_message = (
-                "Sin horario configurado"
-                if state and not state["has_schedule"]
-                else "Cerrado"
-            )
+        _apply_listing_state(restaurant, states.get(restaurant.id))
     items = [RestaurantListItem.model_validate(r) for r in restaurants]
     base, free, extra = await _delivery_pricing(db)
     await _apply_delivery_estimates(db, items, lat, lng, base, free, extra)
@@ -424,22 +438,7 @@ async def list_my_restaurants(
         restaurants = await my_restaurants(db, current_user)
     states = await open_state_map(db, [r.id for r in restaurants])
     for restaurant in restaurants:
-        state = states.get(restaurant.id)
-        if state and state["has_schedule"] and restaurant.is_open:
-            restaurant.is_open_now = state["is_open_now"]
-            restaurant.open_message = state["message"]
-        elif restaurant.business_type in ("rental", "lodging") and not (state and state["has_schedule"]):
-            restaurant.is_open_now = bool(restaurant.is_open)
-            restaurant.open_message = (
-                "Disponible para reservar" if restaurant.is_open else "No disponible"
-            )
-        else:
-            restaurant.is_open_now = False
-            restaurant.open_message = (
-                "Sin horario configurado"
-                if state and not state["has_schedule"]
-                else "Cerrado"
-            )
+        _apply_listing_state(restaurant, states.get(restaurant.id))
     return [RestaurantListItem.model_validate(r) for r in restaurants]
 
 
@@ -457,9 +456,7 @@ async def get_my_restaurant(
     if not restaurant:
         raise HTTPException(status_code=404, detail="No tienes un restaurante registrado")
     state = await restaurant_open_state(db, restaurant)
-    restaurant.is_open_now = state["is_open_now"]
-    restaurant.open_message = state["message"]
-    restaurant.today_hours = state["today_hours"]
+    _apply_open_state(restaurant, state)
     restaurant.viewer_role = await restaurant_role(db, restaurant.id, current_user)
     return await _set_effective_commission(db, restaurant)
 
@@ -633,9 +630,7 @@ async def get_public_restaurant(slug: str, db: AsyncSession = Depends(get_db)):
     if not restaurant:
         raise HTTPException(status_code=404, detail="Restaurante no encontrado")
     state = await restaurant_open_state(db, restaurant)
-    restaurant.is_open_now = state["is_open_now"]
-    restaurant.open_message = state["message"]
-    restaurant.today_hours = state["today_hours"]
+    _apply_open_state(restaurant, state)
     return await _set_effective_commission(db, restaurant)
 
 
@@ -671,9 +666,7 @@ async def get_restaurant(
     if expired and role is None and not is_admin:
         raise HTTPException(status_code=404, detail="Restaurante no disponible")
     state = await restaurant_open_state(db, restaurant)
-    restaurant.is_open_now = state["is_open_now"]
-    restaurant.open_message = state["message"]
-    restaurant.today_hours = state["today_hours"]
+    _apply_open_state(restaurant, state)
     restaurant.viewer_role = role
     restaurant.affiliated = not expired
     if restaurant.affiliation_expires_at is not None:
@@ -719,10 +712,91 @@ async def get_open_status(restaurant_id: str, db: AsyncSession = Depends(get_db)
         restaurant_id=restaurant.id,
         is_open_now=state["is_open_now"],
         message=state["message"],
+        sales_paused=bool(state.get("sales_paused")),
+        sales_paused_until=state.get("sales_paused_until"),
+        sales_pause_reason=state.get("sales_pause_reason"),
         today_hours=state["today_hours"],
         has_schedule=state["has_schedule"],
         next_open_at=state["next_open_at"],
         timezone=str(tz),
+    )
+
+
+@router.post(
+    "/{restaurant_id}/sales-pause", response_model=RestaurantSalesPauseOut
+)
+async def pause_restaurant_sales(
+    restaurant_id: str,
+    body: RestaurantSalesPauseRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Negocio no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(
+            status_code=403, detail="No tienes permiso para pausar ventas"
+        )
+    if restaurant.status != "active":
+        raise HTTPException(
+            status_code=400, detail="El negocio todavía no está activo"
+        )
+    if not restaurant.is_open:
+        raise HTTPException(
+            status_code=400,
+            detail="El negocio está cerrado. Actívalo antes de pausar ventas.",
+        )
+    now = datetime.now(timezone.utc)
+    restaurant.sales_paused_at = now
+    restaurant.sales_paused_until = (
+        now + timedelta(minutes=body.duration_minutes)
+        if body.duration_minutes is not None
+        else None
+    )
+    reason = (body.reason or "").strip()
+    restaurant.sales_pause_reason = reason[:120] or None
+    await db.commit()
+    await db.refresh(restaurant)
+    public_cache.clear()
+    state = await restaurant_open_state(db, restaurant)
+    return RestaurantSalesPauseOut(
+        restaurant_id=restaurant.id,
+        sales_paused=bool(state.get("sales_paused")),
+        sales_paused_until=state.get("sales_paused_until"),
+        sales_pause_reason=state.get("sales_pause_reason"),
+        message=state["message"],
+    )
+
+
+@router.post(
+    "/{restaurant_id}/sales-resume", response_model=RestaurantSalesPauseOut
+)
+async def resume_restaurant_sales(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Negocio no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(
+            status_code=403, detail="No tienes permiso para reanudar ventas"
+        )
+    restaurant.sales_paused_at = None
+    restaurant.sales_paused_until = None
+    restaurant.sales_pause_reason = None
+    await db.commit()
+    await db.refresh(restaurant)
+    public_cache.clear()
+    state = await restaurant_open_state(db, restaurant)
+    return RestaurantSalesPauseOut(
+        restaurant_id=restaurant.id,
+        sales_paused=False,
+        sales_paused_until=None,
+        sales_pause_reason=None,
+        message=state["message"],
     )
 
 
@@ -2120,10 +2194,9 @@ async def update_restaurant_profile(
 
     await db.commit()
     await db.refresh(restaurant)
+    public_cache.clear()
     state = await restaurant_open_state(db, restaurant)
-    restaurant.is_open_now = state["is_open_now"]
-    restaurant.open_message = state["message"]
-    restaurant.today_hours = state["today_hours"]
+    _apply_open_state(restaurant, state)
     return await _set_effective_commission(db, restaurant)
 
 
@@ -2157,10 +2230,9 @@ async def update_restaurant_commission(
     )
     await db.commit()
     await db.refresh(restaurant)
+    public_cache.clear()
     state = await restaurant_open_state(db, restaurant)
-    restaurant.is_open_now = state["is_open_now"]
-    restaurant.open_message = state["message"]
-    restaurant.today_hours = state["today_hours"]
+    _apply_open_state(restaurant, state)
     return await _set_effective_commission(db, restaurant)
 
 

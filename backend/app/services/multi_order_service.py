@@ -34,7 +34,7 @@ from app.services.order_service import (
 )
 from app.services.referral_service import apply_credit, preview_credit
 from app.services.rounding import round_half_down
-from app.services.schedule_service import restaurant_open_state
+from app.services.schedule_service import restaurant_open_state, sales_pause_status
 
 logger = logging.getLogger(__name__)
 DEFAULT_EMAIL_GRACE_ORDERS = 3
@@ -220,6 +220,12 @@ async def _load_restaurants(
                 ),
             )
         if check_open and not user.is_superuser:
+            pause = await sales_pause_status(db, restaurant)
+            if pause["sales_paused"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{restaurant.name}: {pause['message']}",
+                )
             state = await restaurant_open_state(db, restaurant)
             if not restaurant.is_open:
                 raise HTTPException(

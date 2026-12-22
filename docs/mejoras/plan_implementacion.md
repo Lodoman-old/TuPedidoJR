@@ -395,6 +395,30 @@ tres negocios ($15) + costo por servicio ($5).
 5. Al recoger o entregar, la ruta se cierra y se recalcula al abrirla de nuevo
    con las paradas pendientes.
 
+## 11. Pausa temporal de ventas (implementado)
+
+1. Migración 119 agrega a `restaurants`: `sales_paused_at`,
+   `sales_paused_until` y `sales_pause_reason`. Una pausa con
+   `sales_paused_until` nulo queda activa hasta reactivación manual.
+2. El estado efectivo se calcula en `schedule_service`: al vencer la hora, el
+   negocio se considera reactivado automáticamente sin job adicional y
+   respetando su horario normal.
+3. Endpoints de administración del negocio:
+   - `POST /api/v1/restaurants/{id}/sales-pause` con duración opcional
+     (5–720 minutos) y motivo opcional.
+   - `POST /api/v1/restaurants/{id}/sales-resume`.
+   Solo owner/manager o administrador pueden usarlos.
+4. La pausa bloquea pedidos nuevos normales, programados, con cita,
+   multinegocio, “volver a pedir” y checkouts con carrito viejo; los pedidos
+   ya aceptados siguen su curso.
+5. El panel del negocio muestra “Pausar ventas” / “Reanudar ventas ahora”,
+   con modal de duración (30 min, 1 h, 2 h, 4 h o manual) y motivo. La
+   pantalla de pedidos muestra el aviso activo con acceso rápido para
+   reanudar.
+6. Cliente: listado, detalle, página pública y carrito muestran “Pausado
+   temporalmente” con hora de regreso y bloquean la compra del negocio
+   pausado.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.

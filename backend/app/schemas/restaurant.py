@@ -182,6 +182,9 @@ class RestaurantOut(BaseModel):
     delivery_fee: Decimal
     is_open_now: bool | None = None
     open_message: str | None = None
+    sales_paused: bool = False
+    sales_paused_until: datetime | None = None
+    sales_pause_reason: str | None = None
     today_hours: list[dict] = []
     categories: list[MenuCategoryOut] = []
     menu: list[MenuItemOut] = []
@@ -213,6 +216,9 @@ class RestaurantListItem(BaseModel):
     distance_m: float | None = None
     is_open_now: bool | None = None
     open_message: str | None = None
+    sales_paused: bool = False
+    sales_paused_until: datetime | None = None
+    sales_pause_reason: str | None = None
     estimated_delivery_fee: Decimal | None = None
     show_address: bool = True
 
@@ -235,10 +241,26 @@ class RestaurantOpenStatus(BaseModel):
     restaurant_id: UUID
     is_open_now: bool
     message: str
+    sales_paused: bool = False
+    sales_paused_until: datetime | None = None
+    sales_pause_reason: str | None = None
     today_hours: list[dict] = []
     has_schedule: bool = False
     next_open_at: str | None = None
     timezone: str = "America/Mexico_City"
+
+
+class RestaurantSalesPauseRequest(BaseModel):
+    duration_minutes: int | None = Field(default=None, ge=5, le=720)
+    reason: str | None = Field(default=None, max_length=120)
+
+
+class RestaurantSalesPauseOut(BaseModel):
+    restaurant_id: UUID
+    sales_paused: bool
+    sales_paused_until: datetime | None = None
+    sales_pause_reason: str | None = None
+    message: str
 
 
 class EarningsOrderItem(BaseModel):

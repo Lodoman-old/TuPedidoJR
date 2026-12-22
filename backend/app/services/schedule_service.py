@@ -5,7 +5,7 @@ available (except rentals, which work by date and item availability). The
 manual ``Restaurant.is_open`` switch can always force the business closed.
 """
 import logging
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -249,6 +249,99 @@ def _today_hours(schedules: list[RestaurantSchedule], now: datetime) -> list[dic
     return result
 
 
+def _as_utc(moment: datetime | None) -> datetime | None:
+    if moment is None:
+        return None
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def _localize(moment: datetime | None, tz: ZoneInfo) -> datetime:
+    if moment is None:
+        return datetime.now(tz)
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=tz)
+    return moment.astimezone(tz)
+
+
+def _pause_message(until_local: datetime | None, now_local: datetime) -> str:
+    if until_local is None:
+        return "Ventas pausadas temporalmente. Vuelve pronto."
+    if until_local.date() == now_local.date():
+        day_label = "hoy"
+    elif until_local.date() == now_local.date() + timedelta(days=1):
+        day_label = "mañana"
+    else:
+        day_label = f"el {until_local.strftime('%d/%m')}"
+    return (
+        "Ventas pausadas temporalmente. Vuelve a recibir pedidos "
+        f"{day_label} a las {until_local.strftime('%H:%M')}."
+    )
+
+
+def sales_pause_state_from_values(
+    paused_at: datetime | None,
+    paused_until: datetime | None,
+    reason: str | None,
+    now_local: datetime,
+    tz: ZoneInfo,
+) -> dict:
+    """Evalúa la pausa temporal de ventas.
+
+    ``paused_at`` marca que hay una pausa; si ``paused_until`` ya pasó, la
+    pausa se considera terminada automáticamente. ``paused_until`` nulo con
+    ``paused_at`` presente significa pausa hasta reactivación manual.
+    """
+    if paused_at is None:
+        return {
+            "sales_paused": False,
+            "sales_paused_until": None,
+            "sales_pause_reason": None,
+            "message": "",
+        }
+    now_utc = _as_utc(now_local)
+    until_utc = _as_utc(paused_until)
+    if until_utc is not None and until_utc <= now_utc:
+        return {
+            "sales_paused": False,
+            "sales_paused_until": None,
+            "sales_pause_reason": None,
+            "message": "",
+        }
+    until_local = until_utc.astimezone(tz) if until_utc is not None else None
+    return {
+        "sales_paused": True,
+        "sales_paused_until": until_local,
+        "sales_pause_reason": reason,
+        "message": _pause_message(until_local, now_local),
+    }
+
+
+def _pause_fields(state: dict) -> dict:
+    return {
+        "sales_paused": bool(state.get("sales_paused")),
+        "sales_paused_until": state.get("sales_paused_until"),
+        "sales_pause_reason": state.get("sales_pause_reason"),
+    }
+
+
+async def sales_pause_status(
+    db: AsyncSession,
+    restaurant: Restaurant,
+    now: datetime | None = None,
+) -> dict:
+    tz = await get_timezone(db)
+    now_local = _localize(now, tz)
+    return sales_pause_state_from_values(
+        getattr(restaurant, "sales_paused_at", None),
+        getattr(restaurant, "sales_paused_until", None),
+        getattr(restaurant, "sales_pause_reason", None),
+        now_local,
+        tz,
+    )
+
+
 async def restaurant_open_state(
     db: AsyncSession,
     restaurant: Restaurant,
@@ -258,13 +351,31 @@ async def restaurant_open_state(
     """Return the effective opening state of a restaurant.
 
     Keys: ``is_open_now``, ``message``, ``today_hours``, ``has_schedule``,
-    ``next_open_at``.
+    ``next_open_at``, ``sales_paused``, ``sales_paused_until``,
+    ``sales_pause_reason``.
     """
     if schedules is None:
         schedules = await get_schedules(db, restaurant.id)
 
     tz = await get_timezone(db)
-    now = now.astimezone(tz) if now else datetime.now(tz)
+    now = _localize(now, tz)
+    pause = sales_pause_state_from_values(
+        getattr(restaurant, "sales_paused_at", None),
+        getattr(restaurant, "sales_paused_until", None),
+        getattr(restaurant, "sales_pause_reason", None),
+        now,
+        tz,
+    )
+
+    if pause["sales_paused"]:
+        return {
+            "is_open_now": False,
+            "message": pause["message"],
+            "today_hours": _today_hours(schedules, now),
+            "has_schedule": bool(schedules),
+            "next_open_at": None,
+            **_pause_fields(pause),
+        }
 
     if not restaurant.is_open:
         return {
@@ -273,6 +384,7 @@ async def restaurant_open_state(
             "today_hours": _today_hours(schedules, now),
             "has_schedule": bool(schedules),
             "next_open_at": None,
+            **_pause_fields(pause),
         }
 
     if not schedules:
@@ -286,6 +398,7 @@ async def restaurant_open_state(
                 "today_hours": [],
                 "has_schedule": False,
                 "next_open_at": None,
+                **_pause_fields(pause),
             }
         return {
             "is_open_now": False,
@@ -293,6 +406,7 @@ async def restaurant_open_state(
             "today_hours": [],
             "has_schedule": False,
             "next_open_at": None,
+            **_pause_fields(pause),
         }
 
     state = _evaluate(schedules, now)
@@ -307,6 +421,7 @@ async def restaurant_open_state(
         "today_hours": _today_hours(schedules, now),
         "has_schedule": True,
         "next_open_at": next_open_at.isoformat() if next_open_at else None,
+        **_pause_fields(pause),
     }
 
 
@@ -322,12 +437,39 @@ async def open_state_map(db: AsyncSession, restaurant_ids: list) -> dict:
     grouped: dict = {}
     for row in result.scalars().all():
         grouped.setdefault(row.restaurant_id, []).append(row)
+    pause_rows = await db.execute(
+        select(
+            Restaurant.id,
+            Restaurant.sales_paused_at,
+            Restaurant.sales_paused_until,
+            Restaurant.sales_pause_reason,
+        ).where(Restaurant.id.in_(restaurant_ids))
+    )
+    pause_meta = {row.id: row for row in pause_rows.all()}
 
     tz = await get_timezone(db)
     now = datetime.now(tz)
     states = {}
     for rid in restaurant_ids:
         schedules = grouped.get(rid, [])
+        meta = pause_meta.get(rid)
+        pause = sales_pause_state_from_values(
+            meta.sales_paused_at if meta else None,
+            meta.sales_paused_until if meta else None,
+            meta.sales_pause_reason if meta else None,
+            now,
+            tz,
+        )
+        if pause["sales_paused"]:
+            states[rid] = {
+                "is_open_now": False,
+                "message": pause["message"],
+                "today_hours": _today_hours(schedules, now),
+                "has_schedule": bool(schedules),
+                "next_open_at": None,
+                **_pause_fields(pause),
+            }
+            continue
         if not schedules:
             states[rid] = {
                 "is_open_now": None,
@@ -335,6 +477,7 @@ async def open_state_map(db: AsyncSession, restaurant_ids: list) -> dict:
                 "today_hours": [],
                 "has_schedule": False,
                 "next_open_at": None,
+                **_pause_fields(pause),
             }
             continue
         state = _evaluate(schedules, now)
@@ -344,5 +487,6 @@ async def open_state_map(db: AsyncSession, restaurant_ids: list) -> dict:
             "today_hours": _today_hours(schedules, now),
             "has_schedule": True,
             "next_open_at": None,
+            **_pause_fields(pause),
         }
     return states

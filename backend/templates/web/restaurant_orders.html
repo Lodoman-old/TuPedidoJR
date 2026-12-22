@@ -6,6 +6,7 @@
     <i class="bi bi-geo-alt"></i> Ubicación
   </a>
 </div>
+<div id="salesPauseBanner"></div>
 <div id="ordersContainer"></div>
 <div id="ordersLoading" class="text-center py-3"><div class="spinner-border text-primary"></div></div>
 
@@ -550,6 +551,41 @@
     return o ? o.status : null;
   }
 
+  async function loadSalesPauseBanner() {
+    const box = document.getElementById('salesPauseBanner');
+    if (!box) return;
+    try {
+      const info = await apiRequest('GET', `/restaurants/${RID}`);
+      if (!info?.sales_paused) {
+        box.innerHTML = '';
+        return;
+      }
+      const canResume = ['owner', 'manager', 'admin'].includes(info.viewer_role || '');
+      box.innerHTML = `<div class="alert alert-warning d-flex justify-content-between align-items-center gap-2 flex-wrap">
+        <div><i class="bi bi-pause-circle"></i> <strong>${esc(info.open_message || 'Ventas pausadas temporalmente. Vuelve pronto.')}</strong>
+          <div class="small mt-1">Los pedidos que ya tienes siguen su curso normal.</div>
+        </div>
+        ${canResume
+          ? '<button type="button" class="btn btn-sm btn-success" onclick="resumeSalesFromOrders()"><i class="bi bi-play-fill"></i> Reanudar ventas ahora</button>'
+          : `<a class="btn btn-sm btn-outline-dark" href="/web/restaurants/${RID}">Ir al panel del negocio</a>`}
+      </div>`;
+    } catch (e) {
+      box.innerHTML = '';
+    }
+  }
+
+  async function resumeSalesFromOrders() {
+    if (!window.confirm('¿Reanudar ventas ahora?')) return;
+    try {
+      await apiRequest('POST', `/restaurants/${RID}/sales-resume`, {});
+      showToast('Ventas reanudadas');
+      await loadSalesPauseBanner();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  }
+
+  loadSalesPauseBanner();
   loadOrders();
   setInterval(() => { if (!document.hidden) loadOrders(true); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadOrders(true); });

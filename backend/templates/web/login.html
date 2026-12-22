@@ -2,6 +2,152 @@
 {% block head_extra %}
 <style>
   html.guest-checking #loginForm { display: none; }
+  .login-card {
+    padding: 1.75rem;
+    border-radius: 20px;
+    border: 1px solid rgba(13, 27, 42, .05);
+    box-shadow: 0 16px 40px rgba(13, 27, 42, .08);
+  }
+  .login-card:hover { transform: none; }
+  .login-logo { height: 64px; width: auto; }
+  .login-subtitle { color: #6b778c; font-size: .9rem; }
+  .login-discover {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .45rem 1rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #FF9A3C 0%, #F58220 55%, #E85D04 100%);
+    border: 1px solid #E85D04;
+    color: #fff;
+    font-size: .8rem;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 5px 14px rgba(232, 93, 4, .28);
+    transition: all .18s ease;
+  }
+  .login-discover:hover,
+  .login-discover:focus-visible {
+    background: linear-gradient(135deg, #FFAD5C 0%, #F58220 50%, #D95304 100%);
+    border-color: #D95304;
+    color: #fff;
+    box-shadow: 0 7px 18px rgba(232, 93, 4, .38);
+    transform: translateY(-1px);
+  }
+  .login-divider {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: 1.15rem 0 .85rem;
+    color: #8b96a8;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .login-divider::before,
+  .login-divider::after {
+    content: "";
+    height: 1px;
+    background: #e4e9f1;
+    flex: 1;
+  }
+  .login-actions { display: grid; gap: .6rem; }
+  .login-action-btn,
+  .login-app-btn {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    width: 100%;
+    padding: .7rem .85rem;
+    border-radius: 13px;
+    text-decoration: none;
+    transition: all .18s ease;
+  }
+  .login-action-btn {
+    border: 1px solid #e0e6ef;
+    background: #fff;
+    color: #1b2f6b;
+  }
+  .login-action-btn:hover,
+  .login-action-btn:focus-visible {
+    color: #1b2f6b;
+    border-color: #b9c8ee;
+    background: #f8faff;
+    box-shadow: 0 6px 16px rgba(13, 27, 42, .07);
+    transform: translateY(-1px);
+  }
+  .login-action-primary {
+    background: linear-gradient(135deg, #f7f9ff 0%, #ecf2ff 100%);
+    border-color: #cad8ff;
+  }
+  .login-action-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    border-radius: 10px;
+    background: #eaf1ff;
+    color: #1b2f6b;
+    font-size: 1rem;
+  }
+  .login-icon-slate { background: #f1f4f8; color: #4b5b70; }
+  .login-icon-orange { background: #fff2e6; color: #c9620e; }
+  .login-action-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    text-align: left;
+    line-height: 1.25;
+  }
+  .login-action-title { font-size: .92rem; font-weight: 700; }
+  .login-action-sub {
+    margin-top: 2px;
+    color: #6f7b8f;
+    font-size: .75rem;
+    font-weight: 400;
+  }
+  .login-action-chevron {
+    margin-left: auto;
+    color: #9aa6b8;
+    font-size: .85rem;
+    transition: transform .18s ease;
+  }
+  .login-action-btn:hover .login-action-chevron,
+  .login-app-btn:hover .login-action-chevron {
+    transform: translateX(2px);
+    color: currentColor;
+  }
+  .login-app-btn {
+    margin-top: .75rem;
+    background: #0d1b2a;
+    color: #fff;
+  }
+  .login-app-btn:hover,
+  .login-app-btn:focus-visible {
+    background: #1b2f6b;
+    color: #fff;
+    box-shadow: 0 8px 18px rgba(13, 27, 42, .16);
+    transform: translateY(-1px);
+  }
+  .login-app-btn .login-action-icon {
+    background: rgba(255, 255, 255, .12);
+    color: #fff;
+  }
+  .login-app-btn .login-action-sub { color: rgba(255, 255, 255, .72); }
+  .login-app-btn .login-action-chevron { color: rgba(255, 255, 255, .75); }
+  @media (max-width: 575.98px) {
+    .login-card { padding: 1.25rem 1.05rem; }
+    .login-divider { margin: .85rem 0 .65rem; }
+    .login-actions { gap: .45rem; }
+    .login-action-btn,
+    .login-app-btn { padding: .6rem .75rem; }
+    .login-action-icon { width: 32px; height: 32px; flex-basis: 32px; }
+    .login-action-sub { display: none; }
+    .login-app-btn { margin-top: .55rem; }
+  }
 </style>
 <script>
   if (localStorage.getItem('tupedidojr_guest_token')) {
@@ -11,13 +157,16 @@
 {% endblock %}
 {% block navbar %}{% endblock %}
 {% block content %}
-<div class="row justify-content-center mt-5">
+<div class="row justify-content-center mt-3 mt-md-5">
   <div class="col-md-5 col-lg-4">
-    <div class="card p-4">
+    <div class="card login-card">
       <div class="text-center mb-4">
-        <img src="/static/logo.png" height="60" alt="TuPedidoJR">
-        <h4 class="mt-2">Iniciar sesión</h4>
-        <a href="/web/inicio" class="small text-muted">← Conoce TuPedidoJR</a>
+        <img src="/static/logo.png" class="login-logo" alt="TuPedidoJR">
+        <h4 class="mt-3 mb-1">Iniciar sesión</h4>
+        <p class="login-subtitle mb-3">Entra para continuar con tus pedidos</p>
+        <a href="/web/inicio" class="login-discover">
+          <i class="bi bi-compass"></i> Conoce TuPedidoJR <i class="bi bi-arrow-up-right"></i>
+        </a>
       </div>
       <div id="loginNotice" class="alert alert-warning d-none"></div>
       <div id="loginError" class="alert alert-danger d-none"></div>
@@ -45,16 +194,47 @@
         <input type="text" class="form-control" id="twoFactorCode" inputmode="numeric"
                autocomplete="one-time-code" placeholder="123456" maxlength="20">
         <button class="btn btn-primary w-100 mt-2" id="twoFactorBtn" type="button">Verificar</button>
-        <button class="btn btn-link w-100 mt-1" id="twoFactorBack" type="button">Volver</button>
+        <button class="btn btn-outline-secondary w-100 mt-2" id="twoFactorBack" type="button">
+          <i class="bi bi-arrow-left"></i> Volver
+        </button>
       </div>
-      <div class="text-center mt-3 small d-flex flex-column gap-1">
-        <a href="/web/register" id="registerLink">¿No tienes cuenta? Regístrate</a>
-        <a href="/web/forgot-password">Olvidé mi contraseña</a>
-        <a href="/web/register-restaurant">Registrar mi negocio</a>
+
+      <div class="login-divider"><span>Más opciones</span></div>
+      <div class="login-actions">
+        <a href="/web/register" id="registerLink" class="login-action-btn login-action-primary">
+          <span class="login-action-icon"><i class="bi bi-person-plus"></i></span>
+          <span class="login-action-text">
+            <span class="login-action-title">Crear una cuenta</span>
+            <span class="login-action-sub">Guarda tus direcciones y pide más rápido</span>
+          </span>
+          <i class="bi bi-chevron-right login-action-chevron"></i>
+        </a>
+        <a href="/web/forgot-password" class="login-action-btn">
+          <span class="login-action-icon login-icon-slate"><i class="bi bi-key"></i></span>
+          <span class="login-action-text">
+            <span class="login-action-title">Olvidé mi contraseña</span>
+            <span class="login-action-sub">Recupera el acceso a tu cuenta</span>
+          </span>
+          <i class="bi bi-chevron-right login-action-chevron"></i>
+        </a>
+        <a href="/web/register-restaurant" class="login-action-btn">
+          <span class="login-action-icon login-icon-orange"><i class="bi bi-shop"></i></span>
+          <span class="login-action-text">
+            <span class="login-action-title">Registrar mi negocio</span>
+            <span class="login-action-sub">Vende en TuPedidoJR</span>
+          </span>
+          <i class="bi bi-chevron-right login-action-chevron"></i>
+        </a>
       </div>
-      <div class="text-center mt-2">
-        <a href="/web/app" class="small"><i class="bi bi-phone"></i> Descargar la app / instalar en iPhone</a>
-      </div>
+
+      <a href="/web/app" class="login-app-btn">
+        <span class="login-action-icon"><i class="bi bi-phone"></i></span>
+        <span class="login-action-text">
+          <span class="login-action-title">Descargar la app</span>
+          <span class="login-action-sub">También disponible para instalar en iPhone</span>
+        </span>
+        <i class="bi bi-arrow-right login-action-chevron"></i>
+      </a>
     </div>
   </div>
 </div>

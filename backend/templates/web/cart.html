@@ -87,6 +87,38 @@
     </div>
   </div>
 </div>
+
+<div class="modal fade" id="upsellModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="upsellModalTitle">Complementos</h5>
+          <div class="small text-muted" id="upsellModalSubtitle"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3">
+          <div class="col-12 col-sm-7">
+            <input type="search" class="form-control form-control-sm" id="upsellModalSearch" placeholder="Buscar complemento por nombre..." autocomplete="off">
+          </div>
+          <div class="col-12 col-sm-5">
+            <select class="form-select form-select-sm" id="upsellModalCategory">
+              <option value="">Todas las categorías</option>
+            </select>
+          </div>
+        </div>
+        <div id="upsellModalList" class="row g-2"></div>
+        <div id="upsellModalEmpty" class="text-center text-muted small py-4 d-none">No hay complementos disponibles.</div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <span class="small text-muted" id="upsellModalHint">Puedes agregar varios complementos sin cerrar esta ventana.</span>
+        <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">Listo</button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -246,45 +278,148 @@ let scheduleState = { enabled: false, value: '' };
     document.getElementById('surchargeRow')?.classList.add('d-none');
   }
 
-  function upsellSectionHtml(cart, info, rid) {
-    if (!info || !Array.isArray(info.menu) || !rid) return '';
-    const rate = Number(info.effective_commission_percentage || 0) || 0;
-    const inCart = new Set((cart || []).map(i => String(i.menu_item_id)));
-    const eligible = info.menu.filter(item => (
+  let upsellModalState = { rid: null, info: null, items: [], rate: 0 };
+  const UPSELL_PREVIEW_COUNT = 4;
+
+  function upsellEligibleItems(info, excludeIds = new Set()) {
+    if (!info || !Array.isArray(info.menu)) return [];
+    const excluded = excludeIds || new Set();
+    return info.menu.filter(item => (
       item.is_upsell
       && item.is_available !== false
       && !item.open_price
       && !item.price_on_request
-      && !inCart.has(String(item.id))
+      && !excluded.has(String(item.id))
       && item.availability_status !== 'out_of_stock'
       && (item.stock_quantity == null || Number(item.stock_quantity) > 0)
-    )).slice(0, 4);
-    if (!eligible.length) return '';
-    const cards = eligible.map(item => {
-      const base = Number(item.price || 0);
-      const price = roundHalfDown(base * (1 + rate / 100));
-      const hasOptions = (item.option_groups || []).length > 0;
-      const action = hasOptions
-        ? `<a class="btn btn-sm btn-outline-primary flex-shrink-0" href="/web/restaurants/${esc(rid)}">Personalizar</a>`
-        : `<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" onclick="addUpsellToCart('${esc(rid)}', '${esc(item.id)}')">+ Agregar</button>`;
-      return `<div class="col-12 col-md-6">
+    ));
+  }
+
+  function upsellItemPrice(info, item) {
+    const rate = Number(info?.effective_commission_percentage || 0) || 0;
+    return roundHalfDown(Number(item.price || 0) * (1 + rate / 100));
+  }
+
+  function upsellActionHtml(rid, item) {
+    const hasOptions = (item.option_groups || []).length > 0;
+    return hasOptions
+      ? `<a class="btn btn-sm btn-outline-primary flex-shrink-0" href="/web/restaurants/${esc(rid)}">Personalizar</a>`
+      : `<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" onclick="addUpsellToCart('${esc(rid)}', '${esc(item.id)}')">+ Agregar</button>`;
+  }
+
+  function upsellSectionHtml(cart, info, rid) {
+    if (!info || !Array.isArray(info.menu) || !rid) return '';
+    const inCart = new Set((cart || []).map(i => String(i.menu_item_id)));
+    const allEligible = upsellEligibleItems(info, inCart);
+    if (!allEligible.length) return '';
+    const preview = allEligible.slice(0, UPSELL_PREVIEW_COUNT);
+    const cards = preview.map(item => `
+      <div class="col-12 col-md-6">
         <div class="d-flex justify-content-between align-items-center gap-2 border rounded p-2 h-100">
           <div class="min-w-0">
             <div class="small fw-semibold">${esc(item.name)}</div>
-            <div class="small text-muted">${money(price)}</div>
+            <div class="small text-muted">${money(upsellItemPrice(info, item))}</div>
+          </div>
+          ${upsellActionHtml(rid, item)}
+        </div>
+      </div>`).join('');
+    const allButton = allEligible.length > UPSELL_PREVIEW_COUNT
+      ? `<button type="button" class="btn btn-sm btn-link p-0 mt-2" onclick="openUpsellModal('${esc(rid)}')">
+           Ver todos los complementos (${allEligible.length}) <i class="bi bi-chevron-right"></i>
+         </button>`
+      : '';
+    return `<div class="card p-3 mb-3 border-warning upsell-card">
+      <div class="fw-bold mb-1"><i class="bi bi-plus-circle"></i> ¿Agregas algo más?</div>
+      <div class="small text-muted mb-2">Sugerencias de ${esc(info.name || 'este negocio')}${allEligible.length > UPSELL_PREVIEW_COUNT ? ` · mostrando ${preview.length} de ${allEligible.length}` : ''}</div>
+      <div class="row g-2">${cards}</div>
+      ${allButton}
+    </div>`;
+  }
+
+  function currentUpsellInfo(rid) {
+    return String(rid) === String(restaurantInfo?.id)
+      ? restaurantInfo
+      : multiRestaurantInfo[rid];
+  }
+
+  function renderUpsellModalList() {
+    const list = document.getElementById('upsellModalList');
+    const empty = document.getElementById('upsellModalEmpty');
+    if (!list || !empty) return;
+    const search = String(document.getElementById('upsellModalSearch')?.value || '').trim().toLowerCase();
+    const category = String(document.getElementById('upsellModalCategory')?.value || '');
+    const items = (upsellModalState.items || []).filter(item => {
+      const matchSearch = !search || String(item.name || '').toLowerCase().includes(search);
+      const matchCategory = !category || (
+        category === '__none__'
+          ? !item.category_id
+          : String(item.category_id || '') === category
+      );
+      return matchSearch && matchCategory;
+    });
+    list.innerHTML = items.map(item => {
+      const hasOptions = (item.option_groups || []).length > 0;
+      const image = item.image_url
+        ? `<img src="${esc(item.image_url)}" alt="${esc(item.name)}" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0" onerror="this.style.display='none'">`
+        : `<div class="d-flex align-items-center justify-content-center bg-light text-muted" style="width:64px;height:64px;border-radius:10px;flex-shrink:0"><i class="bi bi-image"></i></div>`;
+      const action = hasOptions
+        ? `<a class="btn btn-sm btn-outline-primary" href="/web/restaurants/${esc(upsellModalState.rid)}">Personalizar</a>`
+        : `<button type="button" class="btn btn-sm btn-outline-primary upsell-modal-add-btn" onclick="addUpsellToCart('${esc(upsellModalState.rid)}', '${esc(item.id)}', this)">+ Agregar</button>`;
+      return `<div class="col-12 col-md-6">
+        <div class="d-flex align-items-center gap-2 border rounded p-2 h-100">
+          ${image}
+          <div class="min-w-0 flex-grow-1">
+            <div class="fw-semibold small">${esc(item.name)}</div>
+            ${item.description ? `<div class="small text-muted text-truncate">${esc(item.description)}</div>` : ''}
+            <div class="small fw-bold">${money(upsellItemPrice(upsellModalState.info, item))}</div>
           </div>
           ${action}
         </div>
       </div>`;
     }).join('');
-    return `<div class="card p-3 mb-3 border-warning upsell-card">
-      <div class="fw-bold mb-1"><i class="bi bi-plus-circle"></i> ¿Agregas algo más?</div>
-      <div class="small text-muted mb-2">Sugerencias de ${esc(info.name || 'este negocio')}</div>
-      <div class="row g-2">${cards}</div>
-    </div>`;
+    list.classList.toggle('d-none', items.length === 0);
+    empty.classList.toggle('d-none', items.length > 0);
   }
 
-  function addUpsellToCart(rid, itemId) {
+  function openUpsellModal(rid) {
+    const info = currentUpsellInfo(rid);
+    if (!info) return;
+    const items = upsellEligibleItems(info);
+    if (!items.length) {
+      showToast('No hay complementos disponibles por ahora', 'info');
+      return;
+    }
+    upsellModalState = {
+      rid: String(rid),
+      info,
+      items,
+      rate: Number(info.effective_commission_percentage || 0) || 0,
+    };
+    const title = document.getElementById('upsellModalTitle');
+    const subtitle = document.getElementById('upsellModalSubtitle');
+    if (title) title.textContent = `Complementos de ${info.name || 'este negocio'}`;
+    if (subtitle) subtitle.textContent = `${items.length} producto${items.length === 1 ? '' : 's'} disponibles para agregar`;
+    const search = document.getElementById('upsellModalSearch');
+    if (search) search.value = '';
+    const category = document.getElementById('upsellModalCategory');
+    if (category) {
+      const categoryMap = new Map((info.categories || []).map(row => [String(row.id), row.name]));
+      const usedCategories = [...new Set(items.map(item => String(item.category_id || '')))];
+      category.innerHTML = '<option value="">Todas las categorías</option>' + usedCategories.map(catId => {
+        if (!catId) return '<option value="__none__">Sin categoría</option>';
+        return `<option value="${esc(catId)}">${esc(categoryMap.get(catId) || 'Categoría')}</option>`;
+      }).join('');
+      category.value = '';
+    }
+    renderUpsellModalList();
+    const modalEl = document.getElementById('upsellModal');
+    if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+
+  document.getElementById('upsellModalSearch')?.addEventListener('input', renderUpsellModalList);
+  document.getElementById('upsellModalCategory')?.addEventListener('change', renderUpsellModalList);
+
+  function addUpsellToCart(rid, itemId, button = null) {
     const info = String(rid) === String(restaurantInfo?.id)
       ? restaurantInfo
       : multiRestaurantInfo[rid];
@@ -311,6 +446,10 @@ let scheduleState = { enabled: false, value: '' };
     });
     if (added) {
       showToast(`${menuItem.name} agregado al carrito`);
+      if (button) {
+        button.textContent = 'Agregado ✓';
+        button.disabled = true;
+      }
       renderCart();
     }
   }

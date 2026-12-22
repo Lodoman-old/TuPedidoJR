@@ -123,6 +123,33 @@
 
 ## Pruebas visuales en navegador
 
+### Evidencias visuales
+
+Capturas tomadas en producción sobre la versión final del código, con un
+negocio temporal de QA:
+
+**1. Modal para pausar ventas**
+
+![Modal Pausar ventas](evidencias_pruebas_2026-12-22/01-modal-pausar-ventas.png)
+
+**2. Panel del negocio con ventas pausadas y acceso para reanudar**
+
+![Panel del negocio pausado](evidencias_pruebas_2026-12-22/02-panel-negocio-pausado.png)
+
+**3. Menú del cliente con el negocio pausado**
+
+![Menú del cliente con negocio pausado](evidencias_pruebas_2026-12-22/03-menu-cliente-pausado.png)
+
+**4. Carrito del cliente con aviso de pausa y compra bloqueada**
+
+![Carrito con alerta de pausa](evidencias_pruebas_2026-12-22/04-carrito-alerta-pausa.png)
+
+**5. Botón de confirmar pedido deshabilitado en el carrito**
+
+![Botón de confirmar pedido deshabilitado](evidencias_pruebas_2026-12-22/05-carrito-boton-deshabilitado.png)
+
+### Detalle de las pruebas visuales
+
 Se usó un negocio temporal y sesiones de owner y cliente en el navegador
 real contra producción:
 
@@ -158,10 +185,13 @@ real contra producción:
 
 ## Limpieza de datos temporales
 
-- Tag de la corrida final: `20261222145337`.
+- Tag de la corrida API final: `20261222145337`.
 - Datos creados: 5 usuarios, 3 negocios, 6 pedidos y 1 grupo multinegocio.
 - Resultado de limpieza:
   `{"deleted": true, "users": 5, "restaurants": 3, "orders": 6, "groups": 1}`.
+- Fixture temporal para las capturas visuales: tag `20261222151229`
+  (2 usuarios, 1 negocio, 0 pedidos); limpieza:
+  `{"deleted": true, "users": 2, "restaurants": 1, "orders": 0}`.
 - Verificación posterior en base de datos:
   `{"qa_users": 0, "qa_restaurants": 0, "qa_orders": 0}`.
 

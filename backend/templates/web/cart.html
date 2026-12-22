@@ -246,6 +246,75 @@ let scheduleState = { enabled: false, value: '' };
     document.getElementById('surchargeRow')?.classList.add('d-none');
   }
 
+  function upsellSectionHtml(cart, info, rid) {
+    if (!info || !Array.isArray(info.menu) || !rid) return '';
+    const rate = Number(info.effective_commission_percentage || 0) || 0;
+    const inCart = new Set((cart || []).map(i => String(i.menu_item_id)));
+    const eligible = info.menu.filter(item => (
+      item.is_upsell
+      && item.is_available !== false
+      && !item.open_price
+      && !item.price_on_request
+      && !inCart.has(String(item.id))
+      && item.availability_status !== 'out_of_stock'
+      && (item.stock_quantity == null || Number(item.stock_quantity) > 0)
+    )).slice(0, 4);
+    if (!eligible.length) return '';
+    const cards = eligible.map(item => {
+      const base = Number(item.price || 0);
+      const price = roundHalfDown(base * (1 + rate / 100));
+      const hasOptions = (item.option_groups || []).length > 0;
+      const action = hasOptions
+        ? `<a class="btn btn-sm btn-outline-primary flex-shrink-0" href="/web/restaurants/${esc(rid)}">Personalizar</a>`
+        : `<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" onclick="addUpsellToCart('${esc(rid)}', '${esc(item.id)}')">+ Agregar</button>`;
+      return `<div class="col-12 col-md-6">
+        <div class="d-flex justify-content-between align-items-center gap-2 border rounded p-2 h-100">
+          <div class="min-w-0">
+            <div class="small fw-semibold">${esc(item.name)}</div>
+            <div class="small text-muted">${money(price)}</div>
+          </div>
+          ${action}
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="card p-3 mb-3 border-warning upsell-card">
+      <div class="fw-bold mb-1"><i class="bi bi-plus-circle"></i> ¿Agregas algo más?</div>
+      <div class="small text-muted mb-2">Sugerencias de ${esc(info.name || 'este negocio')}</div>
+      <div class="row g-2">${cards}</div>
+    </div>`;
+  }
+
+  function addUpsellToCart(rid, itemId) {
+    const info = String(rid) === String(restaurantInfo?.id)
+      ? restaurantInfo
+      : multiRestaurantInfo[rid];
+    const menuItem = (info?.menu || []).find(item => String(item.id) === String(itemId));
+    if (!menuItem) return;
+    if ((menuItem.option_groups || []).length) {
+      window.location.href = `/web/restaurants/${rid}`;
+      return;
+    }
+    const rate = Number(info?.effective_commission_percentage || 0) || 0;
+    const basePrice = Number(menuItem.price || 0);
+    const price = roundHalfDown(basePrice * (1 + rate / 100));
+    const added = addToCart({
+      menu_item_id: menuItem.id,
+      name: menuItem.name,
+      price,
+      base_price: basePrice,
+      open_price: false,
+      price_note: menuItem.price_note || null,
+      option_ids: [],
+      option_names: [],
+      quantity: 1,
+      restaurant_id: String(rid),
+    });
+    if (added) {
+      showToast(`${menuItem.name} agregado al carrito`);
+      renderCart();
+    }
+  }
+
   function switchCartToCash() {
     const cash = document.querySelector('input[name="paymentMethod"][value="cash"]');
     if (cash) {
@@ -350,6 +419,11 @@ let scheduleState = { enabled: false, value: '' };
         El negocio capturará el precio al cobrar y el total se actualizará. Se paga en efectivo.
       </div>`;
     }
+    html += upsellSectionHtml(
+      cart,
+      restaurantInfo,
+      cart.find(item => item.restaurant_id)?.restaurant_id || sessionStorage.getItem('cartRestaurantId') || ''
+    );
 
     if (restaurantInfo && restaurantInfo.pickup_enabled) {
       html += `<div class="card p-3 mb-3">
@@ -653,6 +727,7 @@ let scheduleState = { enabled: false, value: '' };
           </div>
         </div>`;
       });
+      html += upsellSectionHtml(cart, info, rid);
       html += `<div class="input-group input-group-sm mt-2">
           <span class="input-group-text">Cupón</span>
           <input class="form-control multi-coupon-input" data-rid="${esc(rid)}" value="${esc(multiCoupons[rid] || '')}" placeholder="Cupón de este negocio (opcional)">

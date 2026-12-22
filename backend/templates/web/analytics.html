@@ -78,6 +78,13 @@
   <div id="analyticsKpis" class="row g-2 mb-3"></div>
   <div id="analyticsSegments" class="row g-2 mb-3"></div>
 
+  <div class="card p-3 mb-3" id="analyticsGrowthCard">
+    <h6 class="mb-1"><i class="bi bi-rocket-takeoff"></i> Crecimiento y recuperación</h6>
+    <p class="analytics-mini mb-2">Carritos recuperados, uso de membresías y búsquedas sin resultados.</p>
+    <div id="analyticsGrowth" class="row g-2"></div>
+    <div id="analyticsZeroSearches" class="mt-3"></div>
+  </div>
+
   <div class="row g-3">
     <div class="col-12 col-lg-5">
       <div class="card p-3 h-100">
@@ -330,6 +337,22 @@
         </div>
       </div>`).join('');
 
+    const growth = data.growth || {};
+    document.getElementById('analyticsGrowth').innerHTML = [
+      kpi('Carritos recordados', analyticsNumber(growth.cart_reminders_sent), 'Con recordatorio enviado'),
+      kpi('Carritos recuperados', analyticsNumber(growth.cart_recoveries), `${analyticsNumber(growth.reminded_recoveries)} tras recordatorio`),
+      kpi('Tasa de recuperación', analyticsPct(growth.cart_recovery_rate), 'Recuperados / recordados'),
+      kpi('Pedidos con membresía', analyticsNumber(growth.membership_orders), `${analyticsPct(growth.membership_share)} de entregados`),
+      kpi('Ahorro por membresía', analyticsMoney(growth.membership_savings), 'En pedidos entregados'),
+      kpi('Membresías activas', analyticsNumber(growth.active_memberships), `${analyticsNumber(growth.membership_renewals)} renovación(es)`),
+      kpi('Búsquedas', analyticsNumber(growth.searches_total), `${analyticsNumber(growth.searches_no_results)} sin resultados`),
+    ].join('');
+    const zeroSearches = growth.top_zero_searches || [];
+    document.getElementById('analyticsZeroSearches').innerHTML = zeroSearches.length
+      ? `<div class="small fw-bold mb-1">Búsquedas sin resultados más frecuentes</div>
+         <div class="d-flex flex-wrap gap-2">${zeroSearches.map(row => `<span class="badge bg-light text-dark border">${esc(row.query)} · ${analyticsNumber(row.count)}</span>`).join('')}</div>`
+      : '';
+
     const funnel = data.funnel || [];
     const funnelMax = Math.max(...funnel.map(row => Number(row.value || 0)), 1);
     document.getElementById('analyticsFunnel').innerHTML = funnel.map((row, index) => `
@@ -340,7 +363,8 @@
         </div>
         <div class="text-end small">
           <strong>${analyticsNumber(row.value)}</strong><br>
-          <span class="analytics-mini">${analyticsPct(row.percent)}</span>
+          <span class="analytics-mini">${analyticsPct(row.percent)} total</span>
+          ${index > 0 ? `<br><span class="analytics-mini">${analyticsPct(row.step_percent)} vs anterior</span>` : ''}
         </div>
       </div>`).join('');
 

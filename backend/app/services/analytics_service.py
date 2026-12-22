@@ -30,6 +30,7 @@ from app.models.rental_booking import RentalBooking
 from app.models.restaurant import Restaurant
 from app.models.review import Review
 from app.models.user import User
+from app.models.user_membership import UserMembership
 from app.services.restaurant_access import FINANCE_ROLES, have_role, my_restaurants
 from app.services.schedule_service import get_timezone, local_today
 
@@ -137,6 +138,131 @@ async def _event_totals(
         "cart_adds": int(row["cart_adds"] or 0),
         "checkouts": int(row["checkouts"] or 0),
         "item_views": int(row["item_views"] or 0),
+    }
+
+
+async def _growth_metrics(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    restaurant_ids: list | None,
+    delivered: list[Order],
+) -> dict:
+    conditions = ["created_at >= :start", "created_at < :end"]
+    params: dict = {"start": start, "end": end}
+    if restaurant_ids:
+        conditions.append("restaurant_id = ANY(CAST(:restaurant_ids AS uuid[]))")
+        params["restaurant_ids"] = [str(rid) for rid in restaurant_ids]
+    where = " AND ".join(conditions)
+    row = (
+        await db.execute(
+            text(
+                f"""
+                SELECT
+                  count(*) FILTER (WHERE event_type = 'cart_reminder_sent') AS reminders_sent,
+                  count(*) FILTER (WHERE event_type = 'cart_recovered') AS recoveries,
+                  count(*) FILTER (
+                    WHERE event_type = 'cart_recovered'
+                      AND COALESCE(event_data->>'reminded', 'false') = 'true'
+                  ) AS reminded_recoveries
+                FROM analytics_events
+                WHERE {where}
+                """
+            ),
+            params,
+        )
+    ).mappings().one()
+    reminders_sent = int(row["reminders_sent"] or 0)
+    recoveries = int(row["recoveries"] or 0)
+    reminded_recoveries = int(row["reminded_recoveries"] or 0)
+    search_summary = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                  count(*) AS total,
+                  count(*) FILTER (
+                    WHERE COALESCE((event_data->>'results')::int, 0) = 0
+                  ) AS no_results
+                FROM analytics_events
+                WHERE event_type = 'search'
+                  AND created_at >= :start AND created_at < :end
+                """
+            ),
+            {"start": start, "end": end},
+        )
+    ).mappings().one()
+    zero_rows = (
+        await db.execute(
+            text(
+                """
+                SELECT event_data->>'query' AS query, count(*) AS count
+                FROM analytics_events
+                WHERE event_type = 'search'
+                  AND created_at >= :start AND created_at < :end
+                  AND COALESCE((event_data->>'results')::int, 0) = 0
+                GROUP BY 1
+                ORDER BY count DESC
+                LIMIT 10
+                """
+            ),
+            {"start": start, "end": end},
+        )
+    ).mappings().all()
+    membership_orders = 0
+    membership_savings = Decimal("0.00")
+    for order in delivered:
+        if order.membership_id:
+            membership_orders += 1
+            membership_savings += _money(order.membership_discount)
+    now = datetime.now(timezone.utc)
+    active_memberships = int(
+        await db.scalar(
+            select(func.count(UserMembership.id)).where(
+                UserMembership.status == "active",
+                UserMembership.starts_at.is_not(None),
+                UserMembership.ends_at.is_not(None),
+                UserMembership.starts_at <= now,
+                UserMembership.ends_at >= now,
+            )
+        )
+        or 0
+    )
+    renewals = int(
+        await db.scalar(
+            select(func.count(UserMembership.id)).where(
+                UserMembership.renewal_of_id.is_not(None),
+                UserMembership.created_at >= start,
+                UserMembership.created_at < end,
+            )
+        )
+        or 0
+    )
+    recovery_rate = (
+        round(reminded_recoveries / reminders_sent * 100, 1)
+        if reminders_sent
+        else 0.0
+    )
+    membership_share = (
+        round(membership_orders / len(delivered) * 100, 1) if delivered else 0.0
+    )
+    return {
+        "cart_reminders_sent": reminders_sent,
+        "cart_recoveries": recoveries,
+        "reminded_recoveries": reminded_recoveries,
+        "cart_recovery_rate": recovery_rate,
+        "membership_orders": membership_orders,
+        "membership_share": membership_share,
+        "membership_savings": _serialize(membership_savings),
+        "active_memberships": active_memberships,
+        "membership_renewals": renewals,
+        "searches_total": int(search_summary["total"] or 0),
+        "searches_no_results": int(search_summary["no_results"] or 0),
+        "top_zero_searches": [
+            {"query": str(item["query"] or ""), "count": int(item["count"] or 0)}
+            for item in zero_rows
+            if item["query"]
+        ],
     }
 
 
@@ -575,6 +701,9 @@ async def analytics_summary(
     customer_history = await _customer_history(db, end, restaurant_ids)
     review_stats = await _review_stats(db, start, end, restaurant_ids)
     business_rows = await _business_map(db, restaurant_ids)
+    growth = await _growth_metrics(
+        db, start, end, restaurant_ids, delivered
+    )
 
     daily: dict[str, dict] = {}
     day = date_from
@@ -770,6 +899,14 @@ async def analytics_summary(
             "percent": conversion,
         },
     ]
+    for index, row in enumerate(funnel):
+        if index == 0:
+            row["step_percent"] = 100.0 if row["value"] else 0.0
+            continue
+        previous = funnel[index - 1]["value"]
+        row["step_percent"] = (
+            round(row["value"] / previous * 100, 1) if previous else 0.0
+        )
 
     business_list = []
     if current_user.is_superuser and not single:
@@ -818,6 +955,7 @@ async def analytics_summary(
             "rating_avg": review_stats["average"],
         },
         "funnel": funnel,
+        "growth": growth,
         "by_day": [
             {key: _serialize(value) for key, value in row.items()}
             for row in daily.values()

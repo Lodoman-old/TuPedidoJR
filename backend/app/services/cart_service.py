@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.analytics_event import AnalyticsEvent
 from app.models.anonymous_cart import AnonymousCart
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -160,6 +161,21 @@ async def delete_anonymous_cart(
     cart = await get_anonymous_cart(db, token)
     if not cart:
         return False
+    try:
+        db.add(
+            AnalyticsEvent(
+                restaurant_id=cart.restaurant_id,
+                user_id=cart.user_id,
+                event_type="cart_recovered",
+                path="/web/cart",
+                event_data={
+                    "reminded": bool(cart.reminder_sent_at),
+                    "channel": cart.reminder_channel or "",
+                },
+            )
+        )
+    except Exception:
+        pass
     await db.delete(cart)
     await db.flush()
     return True

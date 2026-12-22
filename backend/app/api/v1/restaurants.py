@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.api.deps import get_current_user, get_optional_user, require_superuser
 from app.db.session import get_db
+from app.models.analytics_event import AnalyticsEvent
 from app.models.menu_category import MenuCategory
 from app.models.menu_item import MenuItem
 from app.models.menu_item_stock_movement import MenuItemStockMovement
@@ -226,6 +227,26 @@ async def restaurant_counts(
     return counts
 
 
+async def _log_search(db: AsyncSession, query: str | None, results_count: int) -> None:
+    clean = (query or "").strip()
+    if len(clean) < 2:
+        return
+    try:
+        db.add(
+            AnalyticsEvent(
+                event_type="search",
+                path="/web/restaurants",
+                event_data={
+                    "query": clean[:100],
+                    "results": int(results_count),
+                },
+            )
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+
+
 @router.get("", response_model=list[RestaurantListItem])
 async def list_restaurants(
     lat: float | None = None,
@@ -260,6 +281,7 @@ async def list_restaurants(
     )
     cached = public_cache.get(cache_key)
     if cached is not None:
+        await _log_search(db, q, len(cached))
         return [RestaurantListItem.model_validate(row) for row in cached]
 
     if lat is not None and lng is not None and not services:
@@ -287,6 +309,7 @@ async def list_restaurants(
         await _apply_delivery_estimates(db, items, lat, lng, base, free, extra)
         result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
         public_cache.put(cache_key, [row.model_dump() for row in result])
+        await _log_search(db, q, len(result))
         return result
 
     stmt = select(Restaurant).where(
@@ -348,6 +371,7 @@ async def list_restaurants(
     await _apply_delivery_estimates(db, items, lat, lng, base, free, extra)
     result = _filter_restaurants(items, open_now, max_fee, min_rating, free_delivery, sort)
     public_cache.put(cache_key, [row.model_dump() for row in result])
+    await _log_search(db, q, len(result))
     return result
 
 
@@ -878,6 +902,15 @@ async def create_menu_item(
     db.add(item)
     await db.commit()
     await db.refresh(item)
+    if restaurant.inventory_enabled and item.stock_quantity is not None:
+        try:
+            from app.services.inventory_service import _alert_low_stock
+
+            await _alert_low_stock(db, restaurant, item)
+            await db.commit()
+            await db.refresh(item)
+        except Exception:
+            await db.rollback()
     return item
 
 
@@ -1394,6 +1427,19 @@ async def update_menu_item(
 
     await db.commit()
     await db.refresh(item)
+    if (
+        "stock_quantity" in data
+        and restaurant.inventory_enabled
+        and item.stock_quantity is not None
+    ):
+        try:
+            from app.services.inventory_service import _alert_low_stock
+
+            await _alert_low_stock(db, restaurant, item)
+            await db.commit()
+            await db.refresh(item)
+        except Exception:
+            await db.rollback()
     return item
 
 

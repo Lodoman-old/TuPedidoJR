@@ -8,10 +8,12 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.models.menu_item import MenuItem
 from app.models.menu_item_stock_movement import MenuItemStockMovement
 from app.models.order import Order
 from app.models.restaurant import Restaurant
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +38,11 @@ async def _alert_low_stock(
         if stock <= 0
         else f"{item.name}: quedan {stock} unidades."
     )
+    push_sent = False
     try:
         from app.services.push_service import send_to_user
 
-        await send_to_user(
+        stats = await send_to_user(
             db,
             restaurant.owner_id,
             title,
@@ -48,11 +51,39 @@ async def _alert_low_stock(
                 "type": "low_stock",
                 "menu_item_id": str(item.id),
                 "restaurant_id": str(restaurant.id),
+                "url": f"/web/restaurants/{restaurant.id}",
             },
             "amber",
         )
+        push_sent = int((stats or {}).get("sent") or 0) > 0
     except Exception:
         logger.exception("No se pudo avisar del stock bajo de %s", item.id)
+    if not push_sent:
+        try:
+            from app.services.email_service import send_low_stock_email
+
+            owner = await db.get(User, restaurant.owner_id)
+            if (
+                owner
+                and owner.is_active
+                and not owner.is_guest
+                and owner.email
+                and not owner.email.lower().endswith("@guest.tupedidojr.com")
+            ):
+                base_url = (settings.APP_URL or "").rstrip("/")
+                menu_url = f"{base_url}/web/restaurants/{restaurant.id}"
+                await send_low_stock_email(
+                    db,
+                    owner.email,
+                    owner.name or "",
+                    restaurant.name,
+                    item.name,
+                    stock,
+                    threshold,
+                    menu_url,
+                )
+        except Exception:
+            logger.exception("No se pudo enviar correo de stock bajo de %s", item.id)
     item.low_stock_alerted_at = now
 
 

@@ -418,6 +418,19 @@
           </div>
         </div>`;
 
+      const lowStockItems = (r.menu || []).filter(
+        item => item.stock_quantity != null
+          && Number(item.stock_quantity) <= Number(item.low_stock_threshold || 0)
+      );
+      if (r.viewer_role && r.inventory_enabled && lowStockItems.length) {
+        const names = lowStockItems.slice(0, 5).map(item => esc(item.name)).join(', ');
+        const extra = lowStockItems.length > 5 ? ` y ${lowStockItems.length - 5} más` : '';
+        header.innerHTML += `<div class="alert alert-warning small mt-2 mb-0">
+          <i class="bi bi-exclamation-triangle"></i> <strong>Inventario:</strong>
+          ${lowStockItems.length} producto(s) con stock bajo o agotado: ${names}${extra}.
+        </div>`;
+      }
+
       let owner = false;
       let canManage = false;
       let canFinance = false;
@@ -1290,6 +1303,11 @@
           <label class="form-check-label" for="itemOpenPrice">Precio abierto</label>
           <div class="form-text">El cliente pide el producto y tú escribes el precio al cobrar. Solo se paga en efectivo.</div>
         </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="itemIsUpsell">
+          <label class="form-check-label" for="itemIsUpsell">Sugerir como complemento en el carrito</label>
+          <div class="form-text">Aparece como “¿Agregas algo más?” cuando el cliente ya tiene productos de tu negocio en el carrito.</div>
+        </div>
         <div id="openPriceNoteWrap" class="mt-2 d-none">
           <label class="form-label small mb-1" for="itemPriceNote">Leyenda para el cliente</label>
           <input type="text" id="itemPriceNote" class="form-control" maxlength="100" placeholder="Ej. Precio según tamaño">
@@ -1322,6 +1340,7 @@
         await createMenuItem(RID, name, price, description, categoryId, {
           price_on_request: priceOnRequest,
           open_price: openPrice,
+          is_upsell: el.querySelector('#itemIsUpsell').checked,
           price_note: openPrice ? (priceNote || null) : null,
           ...(el.querySelector('#itemStock') ? {
             stock_quantity: el.querySelector('#itemStock').value === ''
@@ -1896,6 +1915,11 @@
           <label class="form-check-label" for="itemOpenPrice">Precio abierto</label>
           <div class="form-text">El cliente pide el producto y tú escribes el precio al cobrar. Solo se paga en efectivo.</div>
         </div>
+        <div class="form-check mt-2">
+          <input class="form-check-input" type="checkbox" id="itemIsUpsell" ${item.is_upsell ? 'checked' : ''}>
+          <label class="form-check-label" for="itemIsUpsell">Sugerir como complemento en el carrito</label>
+          <div class="form-text">Aparece como “¿Agregas algo más?” cuando el cliente ya tiene productos de tu negocio en el carrito.</div>
+        </div>
         <div id="openPriceNoteWrap" class="mt-2 ${item.open_price ? '' : 'd-none'}">
           <label class="form-label small mb-1" for="itemPriceNote">Leyenda para el cliente</label>
           <input type="text" id="itemPriceNote" class="form-control" maxlength="100" value="${esc(item.price_note || '')}" placeholder="Ej. Precio según tamaño">
@@ -1931,6 +1955,7 @@
           price,
           price_on_request: el.querySelector('#itemPriceOnRequest').checked,
           open_price: openPrice,
+          is_upsell: el.querySelector('#itemIsUpsell').checked,
           price_note: openPrice ? (priceNote || null) : null,
           category_id: categoryId,
           is_available: el.querySelector('#itemAvailable').checked,

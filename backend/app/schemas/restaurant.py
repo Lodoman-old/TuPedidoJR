@@ -27,6 +27,7 @@ class MenuItemOut(BaseModel):
     price_note: str | None = None
     image_url: str | None
     is_available: bool
+    is_upsell: bool = False
     preparation_time_min: int | None
     external_sku: str | None = None
     stock_quantity: int | None = None
@@ -96,6 +97,7 @@ class MenuItemCreate(BaseModel):
     open_price: bool = False
     price_note: str | None = Field(default=None, max_length=100)
     image_url: str | None = None
+    is_upsell: bool = False
     preparation_time_min: int | None = None
     stock_quantity: int | None = Field(default=None, ge=0)
     low_stock_threshold: int = Field(default=0, ge=0)
@@ -115,6 +117,7 @@ class MenuItemUpdate(BaseModel):
     price_note: str | None = Field(default=None, max_length=100)
     preparation_time_min: int | None = None
     is_available: bool | None = None
+    is_upsell: bool | None = None
     stock_quantity: int | None = Field(default=None, ge=0)
     low_stock_threshold: int | None = Field(default=None, ge=0)
 

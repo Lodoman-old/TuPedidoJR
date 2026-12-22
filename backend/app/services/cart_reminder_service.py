@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import async_session
+from app.models.analytics_event import AnalyticsEvent
 from app.models.anonymous_cart import AnonymousCart
 from app.models.restaurant import Restaurant
 from app.models.user import User
@@ -204,6 +205,18 @@ async def send_cart_reminders(
         if channel:
             cart.reminder_sent_at = now
             cart.reminder_channel = channel
+            try:
+                db.add(
+                    AnalyticsEvent(
+                        restaurant_id=cart.restaurant_id,
+                        user_id=cart.user_id,
+                        event_type="cart_reminder_sent",
+                        path="/web/cart",
+                        event_data={"channel": channel},
+                    )
+                )
+            except Exception:
+                pass
             stats["sent"] += 1
             stats[channel] += 1
             await db.commit()

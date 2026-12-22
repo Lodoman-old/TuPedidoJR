@@ -363,6 +363,49 @@ async def send_abandoned_cart_email(
     )
 
 
+async def send_low_stock_email(
+    db: AsyncSession,
+    to: str,
+    name: str,
+    restaurant_name: str,
+    item_name: str,
+    stock: int,
+    threshold: int,
+    menu_url: str,
+) -> tuple[bool, str]:
+    from html import escape
+
+    config = await email_config(db)
+    safe_name = escape(name or "")
+    safe_restaurant = escape(restaurant_name or "Tu negocio")
+    safe_item = escape(item_name or "Producto")
+    status_text = (
+        "se agotó"
+        if stock <= 0
+        else f"tiene stock bajo ({stock} unidad{'es' if stock != 1 else ''}; aviso desde {threshold})"
+    )
+    html = _email_shell(
+        "Alerta de inventario",
+        f"Hola {safe_name}, un producto de <strong>{safe_restaurant}</strong> necesita atención.",
+        f"""
+        <p><strong>{safe_item}</strong> {escape(status_text)}.</p>
+        <p>Revisa tu menú para reponer existencias o ajustar la disponibilidad.</p>
+        <p style="margin:22px 0">
+          <a href="{menu_url}" style="background:#F58220;color:#fff;padding:12px 20px;
+             border-radius:8px;text-decoration:none;font-weight:bold">Ver mi menú</a>
+        </p>
+        """,
+        logo_url=f"{config['public_url']}/static/logo.png",
+    )
+    return await send_email(
+        db,
+        to,
+        f"Alerta de inventario: {item_name} — TuPedidoJR",
+        html,
+        f"{item_name} {status_text} en {restaurant_name}. Revisa tu menú: {menu_url}",
+    )
+
+
 async def send_membership_renewal_email(
     db: AsyncSession,
     to: str,

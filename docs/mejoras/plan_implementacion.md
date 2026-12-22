@@ -358,6 +358,21 @@ tres negocios ($15) + costo por servicio ($5).
    vez, envíos y ganancia del repartidor sumados por subpedido y deuda de
    efectivo calculada sobre el total del grupo.
 
+## 9. Crecimiento: venta cruzada, inventario y embudo (implementado)
+
+1. **Venta cruzada / complementos:** migración 118 agrega `menu_items.is_upsell`.
+   El negocio marca productos como complementos desde el editor de menú y el
+   carrito (normal o multinegocio) muestra “¿Agregas algo más?” con productos
+   disponibles del mismo negocio.
+2. **Alertas de inventario:** al agotarse o bajar del umbral un producto se
+   envía push al dueño y, si no hay push, correo con enlace al menú; aplica al
+   descontar por pedido y al ajustar stock manualmente. El menú del negocio
+   muestra un aviso con los productos en stock bajo o agotados.
+3. **Panel de crecimiento:** la analítica suma recuperación de carritos
+   recordados/recuperados, tasa de recuperación, pedidos y ahorro por
+   membresía, membresías activas/renovaciones, búsquedas sin resultados más
+   frecuentes y conversión entre etapas del embudo.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.

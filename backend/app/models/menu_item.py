@@ -25,6 +25,7 @@ class MenuItem(TimestampMixin, Base):
     price_note = Column(String(100), nullable=True)
     image_url = Column(Text, nullable=True)
     is_available = Column(Boolean, default=True, nullable=False)
+    is_upsell = Column(Boolean, default=False, nullable=False)
     preparation_time_min = Column(Integer, nullable=True)
     external_sku = Column(String(100), nullable=True, index=True)
     availability_status = Column(String(20), default="in_stock", nullable=False)

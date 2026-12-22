@@ -211,6 +211,13 @@ async def test_pause_blocks_new_orders_and_shows_status(client, db_session):
     assert detail_data["is_open_now"] is False
     assert detail_data["sales_paused"] is True
 
+    onboarding = await client.get(
+        f"/api/v1/restaurants/{first.id}/onboarding",
+        headers=_headers(owner_token),
+    )
+    assert onboarding.status_code == 200, onboarding.text
+    assert "pausadas temporalmente" in onboarding.json()["status_message"].lower()
+
     listing = await client.get(
         "/api/v1/restaurants",
         params={"business_type": "restaurant"},

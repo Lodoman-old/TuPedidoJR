@@ -8,7 +8,7 @@ from app.models.business_service import BusinessService
 from app.models.menu_item import MenuItem
 from app.models.restaurant import Restaurant
 from app.models.restaurant_schedule import RestaurantSchedule
-from app.services.schedule_service import local_today
+from app.services.schedule_service import local_today, sales_pause_status
 
 
 async def business_onboarding(db: AsyncSession, restaurant: Restaurant) -> dict:
@@ -160,7 +160,13 @@ async def business_onboarding(db: AsyncSession, restaurant: Restaurant) -> dict:
             "Tu negocio está publicado. Ábrelo cuando estés listo para recibir pedidos."
         )
     else:
-        status_message = "Tu negocio está publicado y abierto."
+        pause = await sales_pause_status(db, restaurant)
+        if pause["sales_paused"]:
+            status_message = (
+                f"{pause['message']} Los pedidos existentes siguen su curso normal."
+            )
+        else:
+            status_message = "Tu negocio está publicado y abierto."
 
     next_step = next((item for item in items if not item["done"]), None)
     return {

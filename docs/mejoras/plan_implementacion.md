@@ -363,9 +363,10 @@ tres negocios ($15) + costo por servicio ($5).
 1. **Venta cruzada / complementos:** migración 118 agrega `menu_items.is_upsell`.
    El negocio marca productos como complementos desde el editor de menú y el
    carrito (normal o multinegocio) muestra una vista previa de hasta 4 productos
-   disponibles del mismo negocio y un modal “Ver todos los complementos” con
-   buscador, filtro por categoría y carga de varios productos sin cerrar la
-   ventana.
+   disponibles del mismo negocio y un botón “Ver todos los complementos” que
+   abre un modal con buscador, filtro por categoría y carga de varios productos
+   sin cerrar la ventana. Los productos con opciones se personalizan dentro del
+   carrito sin redirigir al menú.
 2. **Alertas de inventario:** al agotarse o bajar del umbral un producto se
    envía push al dueño y, si no hay push, correo con enlace al menú; aplica al
    descontar por pedido y al ajustar stock manualmente. El menú del negocio

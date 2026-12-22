@@ -119,6 +119,33 @@
     </div>
   </div>
 </div>
+
+<div class="modal fade" id="upsellCustomizeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="upsellCustomizeTitle">Personalizar complemento</h5>
+          <div class="small text-muted" id="upsellCustomizeSubtitle"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body" id="upsellCustomizeBody"></div>
+      <div class="modal-footer justify-content-between">
+        <div>
+          <div class="small text-muted">Total</div>
+          <div class="fw-bold fs-5" id="upsellCustomizeTotal">$0</div>
+        </div>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+          <button type="button" class="btn btn-sm btn-primary" id="upsellCustomizeAddBtn">
+            <i class="bi bi-cart-plus"></i> Agregar al carrito
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -303,7 +330,7 @@ let scheduleState = { enabled: false, value: '' };
   function upsellActionHtml(rid, item) {
     const hasOptions = (item.option_groups || []).length > 0;
     return hasOptions
-      ? `<a class="btn btn-sm btn-outline-primary flex-shrink-0" href="/web/restaurants/${esc(rid)}">Personalizar</a>`
+      ? `<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" onclick="openUpsellCustomizer('${esc(rid)}', '${esc(item.id)}')">Personalizar</button>`
       : `<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" onclick="addUpsellToCart('${esc(rid)}', '${esc(item.id)}')">+ Agregar</button>`;
   }
 
@@ -324,8 +351,9 @@ let scheduleState = { enabled: false, value: '' };
         </div>
       </div>`).join('');
     const allButton = allEligible.length > 0
-      ? `<button type="button" class="btn btn-sm btn-link p-0 mt-2" onclick="openUpsellModal('${esc(rid)}')">
-           ${allEligible.length === 1 ? 'Ver complemento (1)' : `Ver todos los complementos (${allEligible.length})`} <i class="bi bi-chevron-right"></i>
+      ? `<button type="button" class="btn btn-sm btn-outline-primary mt-2" onclick="openUpsellModal('${esc(rid)}')">
+           <i class="bi bi-grid-3x3-gap"></i>
+           ${allEligible.length === 1 ? 'Ver complemento (1)' : `Ver todos los complementos (${allEligible.length})`}
          </button>`
       : '';
     return `<div class="card p-3 mb-3 border-warning upsell-card">
@@ -363,7 +391,7 @@ let scheduleState = { enabled: false, value: '' };
         ? `<img src="${esc(item.image_url)}" alt="${esc(item.name)}" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex-shrink:0" onerror="this.style.display='none'">`
         : `<div class="d-flex align-items-center justify-content-center bg-light text-muted" style="width:64px;height:64px;border-radius:10px;flex-shrink:0"><i class="bi bi-image"></i></div>`;
       const action = hasOptions
-        ? `<a class="btn btn-sm btn-outline-primary" href="/web/restaurants/${esc(upsellModalState.rid)}">Personalizar</a>`
+        ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="openUpsellCustomizer('${esc(upsellModalState.rid)}', '${esc(item.id)}')">Personalizar</button>`
         : `<button type="button" class="btn btn-sm btn-outline-primary upsell-modal-add-btn" onclick="addUpsellToCart('${esc(upsellModalState.rid)}', '${esc(item.id)}', this)">+ Agregar</button>`;
       return `<div class="col-12 col-md-6">
         <div class="d-flex align-items-center gap-2 border rounded p-2 h-100">
@@ -418,6 +446,210 @@ let scheduleState = { enabled: false, value: '' };
 
   document.getElementById('upsellModalSearch')?.addEventListener('input', renderUpsellModalList);
   document.getElementById('upsellModalCategory')?.addEventListener('change', renderUpsellModalList);
+
+  let upsellCustomizeState = { rid: null, info: null, item: null, rate: 0 };
+
+  function upsellSelectionFromModal() {
+    const modalEl = document.getElementById('upsellCustomizeModal');
+    const item = upsellCustomizeState.item;
+    const rate = Number(upsellCustomizeState.rate || 0);
+    const groups = item?.option_groups || [];
+    const selected = [...(modalEl?.querySelectorAll('.upsell-option-choice:checked') || [])];
+    let unit = Number(item?.price || 0);
+    let replacement = null;
+    for (const group of groups) {
+      if ((group.pricing_mode || 'delta') !== 'replace') continue;
+      const chosen = selected.filter(input => String(input.dataset.groupId) === String(group.id));
+      if (!chosen.length) continue;
+      const price = Math.max(...chosen.map(input => Number(input.dataset.price || 0)));
+      replacement = replacement == null ? price : Math.max(replacement, price);
+    }
+    if (replacement != null) unit = replacement;
+    const optionIds = [];
+    const optionNames = [];
+    for (const group of groups) {
+      const chosen = selected.filter(input => String(input.dataset.groupId) === String(group.id));
+      if (!chosen.length) continue;
+      const pricing = group.pricing_mode || 'delta';
+      if (pricing === 'max') {
+        unit = Math.max(unit, ...chosen.map(input => Number(input.dataset.price || 0)));
+        chosen.forEach(input => {
+          optionIds.push(input.value);
+          optionNames.push(`${group.name}: ${input.dataset.optionName} (1/${chosen.length})`);
+        });
+      } else if (pricing === 'replace') {
+        chosen.forEach(input => {
+          optionIds.push(input.value);
+          optionNames.push(`${group.name}: ${input.dataset.optionName}`);
+        });
+      } else {
+        unit += chosen.reduce((sum, input) => sum + Number(input.dataset.price || 0), 0);
+        chosen.forEach(input => {
+          optionIds.push(input.value);
+          optionNames.push(`${group.name}: ${input.dataset.optionName}`);
+        });
+      }
+    }
+    unit = roundHalfDown(unit * (1 + rate / 100));
+    if (item?.open_price) unit = 0;
+    return { unit, optionIds, optionNames };
+  }
+
+  function updateUpsellCustomizeTotal() {
+    const modalEl = document.getElementById('upsellCustomizeModal');
+    const totalEl = document.getElementById('upsellCustomizeTotal');
+    if (!modalEl || !totalEl) return;
+    const qty = Math.max(1, Math.min(99, parseInt(modalEl.querySelector('#upsellCustomizeQty')?.value || '1', 10) || 1));
+    const selection = upsellSelectionFromModal();
+    totalEl.textContent = money(selection.unit * qty);
+  }
+
+  function renderUpsellCustomizer() {
+    const modalEl = document.getElementById('upsellCustomizeModal');
+    const body = document.getElementById('upsellCustomizeBody');
+    const title = document.getElementById('upsellCustomizeTitle');
+    const subtitle = document.getElementById('upsellCustomizeSubtitle');
+    const item = upsellCustomizeState.item;
+    const info = upsellCustomizeState.info;
+    const rate = Number(upsellCustomizeState.rate || 0);
+    if (!modalEl || !body || !item) return;
+    if (title) title.textContent = `Personalizar ${item.name}`;
+    if (subtitle) subtitle.textContent = `Agrega ${item.name} sin salir de tu carrito`;
+    const groups = item.option_groups || [];
+    const groupsHtml = groups.map(group => {
+      const options = (group.options || []).filter(option => option.is_available !== false);
+      const pricing = group.pricing_mode || 'delta';
+      const hint = pricing === 'replace'
+        ? 'Elige un tamaño o presentación.'
+        : (pricing === 'max'
+          ? `Elige hasta ${group.max_selections} ingredientes; el precio se divide en partes iguales.`
+          : (group.selection_type === 'single' ? 'Elige una opción.' : `Puedes elegir hasta ${group.max_selections}.`));
+      const choices = options.map(option => {
+        const delta = Number(option.price_delta || 0);
+        const deltaLabel = delta > 0
+          ? ` (+${money(roundHalfDown(delta * (1 + rate / 100)))})`
+          : '';
+        return `<div class="form-check">
+          <input class="form-check-input upsell-option-choice"
+                 type="${group.selection_type === 'single' ? 'radio' : 'checkbox'}"
+                 name="upsell_group_${esc(group.id)}" value="${esc(option.id)}"
+                 id="upsell_opt_${esc(option.id)}"
+                 data-group-id="${esc(group.id)}"
+                 data-option-name="${esc(option.name)}"
+                 data-price="${esc(option.price_delta || 0)}"
+                 data-can-alone="${option.can_be_alone === false ? 'false' : 'true'}">
+          <label class="form-check-label small" for="upsell_opt_${esc(option.id)}">
+            ${esc(option.name)}${pricing === 'replace' ? '' : deltaLabel}
+          </label>
+        </div>`;
+      }).join('');
+      return `<div class="mb-3 upsell-option-group" data-group-id="${esc(group.id)}"
+                   data-pricing="${esc(pricing)}" data-type="${esc(group.selection_type)}"
+                   data-min="${Number(group.min_selections || 0)}"
+                   data-max="${Number(group.max_selections || 1)}"
+                   data-required="${group.is_required ? 'true' : 'false'}">
+        <div class="fw-semibold small mb-1">${esc(group.name)} ${group.is_required ? '<span class="text-danger">*</span>' : ''}</div>
+        <div class="small text-muted mb-1">${esc(hint)}</div>
+        ${choices || '<div class="small text-muted">Sin opciones disponibles.</div>'}
+      </div>`;
+    }).join('');
+    body.innerHTML = `
+      ${item.image_url ? `<div class="mb-3"><img src="${esc(item.image_url)}" alt="${esc(item.name)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px" onerror="this.style.display='none'"></div>` : ''}
+      ${item.description ? `<p class="small text-muted">${esc(item.description)}</p>` : ''}
+      <div class="mb-3">
+        <label class="form-label small fw-semibold mb-1" for="upsellCustomizeQty">Cantidad</label>
+        <input type="number" min="1" max="99" step="1" value="1" id="upsellCustomizeQty" class="form-control form-control-sm" style="max-width:120px">
+      </div>
+      ${groupsHtml || '<div class="small text-muted">Este producto no tiene opciones para personalizar.</div>'}`;
+    body.querySelectorAll('.upsell-option-choice').forEach(input => {
+      input.addEventListener('change', () => {
+        const groupEl = input.closest('.upsell-option-group');
+        if (!groupEl) return;
+        const max = Number(groupEl.dataset.max || 1);
+        if (input.checked && groupEl.dataset.type !== 'single') {
+          const checked = [...groupEl.querySelectorAll('.upsell-option-choice:checked')];
+          if (checked.length > max) {
+            const removed = checked.find(el => el !== input);
+            if (removed) removed.checked = false;
+            showToast(`Puedes elegir hasta ${max} opciones en este grupo`, 'warning');
+          }
+        }
+        updateUpsellCustomizeTotal();
+      });
+    });
+    body.querySelector('#upsellCustomizeQty')?.addEventListener('input', updateUpsellCustomizeTotal);
+    updateUpsellCustomizeTotal();
+  }
+
+  function openUpsellCustomizer(rid, itemId) {
+    const info = currentUpsellInfo(rid) || upsellModalState.info;
+    const item = (info?.menu || []).find(row => String(row.id) === String(itemId));
+    if (!info || !item) return;
+    const upsellModalEl = document.getElementById('upsellModal');
+    const openUpsell = bootstrap.Modal.getInstance(upsellModalEl);
+    upsellCustomizeState = {
+      rid: String(rid),
+      info,
+      item,
+      rate: Number(info.effective_commission_percentage || 0) || 0,
+    };
+    const showCustomizer = () => {
+      renderUpsellCustomizer();
+      const modalEl = document.getElementById('upsellCustomizeModal');
+      if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    };
+    if (openUpsell && upsellModalEl?.classList.contains('show')) {
+      upsellModalEl.addEventListener('hidden.bs.modal', showCustomizer, { once: true });
+      openUpsell.hide();
+    } else {
+      showCustomizer();
+    }
+  }
+
+  document.getElementById('upsellCustomizeAddBtn')?.addEventListener('click', () => {
+    const modalEl = document.getElementById('upsellCustomizeModal');
+    const item = upsellCustomizeState.item;
+    if (!modalEl || !item) return;
+    const groups = [...modalEl.querySelectorAll('.upsell-option-group')];
+    for (const groupEl of groups) {
+      const chosen = [...groupEl.querySelectorAll('.upsell-option-choice:checked')];
+      const min = Number(groupEl.dataset.min || 0);
+      const max = Number(groupEl.dataset.max || 1);
+      const required = groupEl.dataset.required === 'true';
+      const groupName = groupEl.querySelector('.fw-semibold')?.textContent.trim() || 'opciones';
+      if (required && chosen.length < Math.max(min, 1)) {
+        showToast(`Elige una opción en ${groupName}`, 'warning');
+        return;
+      }
+      if (chosen.length < min || chosen.length > max) {
+        showToast(`Revisa las opciones de ${groupName}`, 'warning');
+        return;
+      }
+      if (groupEl.dataset.type === 'multiple' && chosen.length === 1 && chosen[0].dataset.canAlone === 'false') {
+        showToast(`Ese ingrediente no puede ir solo en ${groupName}`, 'warning');
+        return;
+      }
+    }
+    const qty = Math.max(1, Math.min(99, parseInt(modalEl.querySelector('#upsellCustomizeQty')?.value || '1', 10) || 1));
+    const selection = upsellSelectionFromModal();
+    const added = addToCart({
+      menu_item_id: item.id,
+      name: item.name,
+      price: selection.unit,
+      base_price: Number(item.price || 0),
+      open_price: Boolean(item.open_price),
+      price_note: item.price_note || null,
+      option_ids: selection.optionIds,
+      option_names: selection.optionNames,
+      quantity: qty,
+      restaurant_id: upsellCustomizeState.rid,
+    });
+    if (added) {
+      bootstrap.Modal.getInstance(modalEl)?.hide();
+      showToast(`${item.name} agregado al carrito`);
+      renderCart();
+    }
+  });
 
   function addUpsellToCart(rid, itemId, button = null) {
     const info = String(rid) === String(restaurantInfo?.id)

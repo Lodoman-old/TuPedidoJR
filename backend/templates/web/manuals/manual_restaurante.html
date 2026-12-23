@@ -134,6 +134,27 @@
 </ul>
 <div class="note">Si cambias el horario, guarda los cambios. Los clientes verán el nuevo estado en cuanto recarguen la página.</div>
 
+<h3>3.1.1 Pausa temporal de ventas</h3>
+<p>Si en algún momento no puedes recibir pedidos nuevos, usa el botón <strong>Pausar ventas</strong> del <strong>Panel del negocio</strong>. No necesitas cerrar tu horario ni desactivar tu página.</p>
+<ol>
+  <li>En el panel del negocio pulsa <strong>Pausar ventas</strong>.</li>
+  <li>Elige cuánto tiempo quieres pausar: <strong>30 minutos, 1 hora, 2 horas, 4 horas</strong> o <strong>Hasta que yo lo reactive</strong>.</li>
+  <li>Opcionalmente selecciona un motivo: mucha demanda, sin ingredientes, falta de personal u otro.</li>
+  <li>Confirma. El negocio queda marcado como <strong>Pausado temporalmente</strong> y se muestra la hora de regreso.</li>
+</ol>
+<ul>
+  <li>Mientras la pausa está activa <strong>no entran pedidos nuevos</strong>: no se pueden crear pedidos normales, programados, para recoger, multinegocio ni “volver a pedir”.</li>
+  <li>Los pedidos que <strong>ya tenías siguen su curso normal</strong> y puedes prepararlos y marcarlos como listos.</li>
+  <li>El cliente ve el negocio como <strong>“Pausado temporalmente”</strong>, con la hora de regreso, y no puede agregar productos ni confirmar pedidos de ese negocio.</li>
+  <li>Si elegiste un tiempo, el negocio <strong>se reanuda automáticamente</strong> al terminar, siempre que esté dentro de su horario de atención.</li>
+  <li>Para reanudar antes de tiempo, pulsa <strong>Reanudar ventas ahora</strong> en el panel del negocio o en la pantalla de Pedidos.</li>
+  <li>Solo el <strong>dueño, encargado o administrador</strong> puede pausar o reanudar ventas; el personal y la caja no tienen ese permiso.</li>
+  <li>La pantalla de <strong>Pedidos</strong> muestra un aviso cuando las ventas están pausadas y permite reanudarlas.</li>
+</ul>
+<div class="note">
+  <strong>Diferencia con “Recibiendo pedidos”.</strong> El interruptor <strong>Recibiendo pedidos</strong> del perfil cierra el negocio de forma permanente hasta que lo vuelvas a activar. La <strong>pausa temporal</strong> es para un rato: tiene hora de regreso, se reactiva sola y no cambia tu horario normal.
+</div>
+
 <h3>3.2 Agenda de citas (barberías, salones, consultorios y oficios)</h3>
 <p>Los negocios de servicios pueden trabajar con agenda en lugar de catálogo. En el panel del negocio entra a <strong>Agenda</strong> y activa el interruptor.</p>
 <ol>
@@ -288,6 +309,16 @@
   <strong>Productos perecederos.</strong> Si intentas marcar como en preparación o listo un pedido programado con mucha anticipación, el sistema te muestra una advertencia: en perecederos no es buena práctica prepararlo tan temprano. Puedes elegir <strong>Aceptar y preparar</strong> o <strong>Esperar</strong>. Si aceptas, se avisa al cliente. En productos no perecederos no aparece la advertencia.
 </div>
 <p>Si el administrador toma un pedido, lo verás como <strong>“En reparto por TuPedidoJR”</strong>. Si el pedido estaba pagado por transferencia y se cambia a recoger, el envío se reembolsa al cliente el siguiente día hábil.</p>
+
+<h3>3.7.0 Pedidos multinegocio</h3>
+<p>Un cliente puede combinar productos de hasta <strong>{{ multi_business_max|int }} negocios</strong> en un solo pedido cuando todos usan <strong>reparto de TuPedidoJR</strong>. Tu negocio recibe su parte como un subpedido normal dentro del grupo y la prepara con el mismo flujo.</p>
+<ul>
+  <li>El cliente hace <strong>un solo pago</strong> (efectivo o transferencia) y un <strong>solo repartidor</strong> recoge en cada negocio y entrega todo junto.</li>
+  <li>En <strong>Pedidos</strong> verás el subpedido de tu negocio; el resto de negocios se gestiona por separado.</li>
+  <li>El envío del grupo se calcula con la tarifa base según distancia más <strong>${{ '%.2f'|format(multi_business_extra|float) }}</strong> por cada negocio adicional. Tu ganancia y comisión se calculan sobre tu subpedido, igual que en un pedido normal.</li>
+  <li>Si tu negocio está en <strong>pausa temporal de ventas</strong>, no se pueden crear pedidos nuevos que te incluyan; los pedidos ya aceptados siguen su curso.</li>
+  <li>Los pedidos multinegocio solo aplican a negocios con reparto de la plataforma, no a negocios con reparto propio ni a pedidos para recoger.</li>
+</ul>
 
 <h3>3.7.1 Chat con el cliente y con el repartidor</h3>
 <p>En cada pedido del panel <strong>Pedidos</strong> aparece el botón <strong>Chat</strong>. Ahí puedes responder al cliente sin compartir tu teléfono ni abrir WhatsApp. Cuando el pedido ya tiene repartidor asignado, también aparece <strong>Chat repartidor</strong> para coordinar la recolección.</p>

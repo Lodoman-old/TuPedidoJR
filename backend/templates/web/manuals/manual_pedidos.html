@@ -16,6 +16,9 @@
   <tr><td>En reparto</td><td>El repartidor lo lleva al cliente.</td></tr>
   <tr><td>Entregado / Recogido</td><td>Pedido terminado.</td></tr>
 </table>
+<div class="note">
+  <strong>Pausa temporal de ventas.</strong> Si el negocio pausó ventas desde el panel, no entran pedidos nuevos (tampoco programados, para recoger o multinegocio), pero los pedidos que ya tenías siguen su flujo normal. En la pantalla de <strong>Pedidos</strong> verás un aviso con la hora de regreso y el botón <strong>Reanudar ventas ahora</strong> para dueño o encargado. La pausa temporal es distinta de <strong>Recibiendo pedidos</strong>: se reactiva sola al terminar el tiempo y no cambia el horario.
+</div>
 
 <h3>2. Pedido con entrega de plataforma</h3>
 <ol>
@@ -60,6 +63,17 @@
   <li><strong>Negocio ↔ repartidor:</strong> aparece como <strong>Chat repartidor</strong> cuando el pedido ya tiene repartidor. Sirve para avisar si el pedido aún no está listo, confirmar quién recoge y resolver retrasos sin llamadas.</li>
 </ul>
 <p>Los chats aceptan texto, varias fotos, PDF, notas de voz y ubicación; muestran estado Enviado/Entregado/Visto, el aviso “Escribiendo…”, permiten borrar tus mensajes, reportar y silenciar. Las fotos y audios se conservan 7 días después de completado el servicio y el texto 30 días.</p>
+
+<h3>2.5 Pedido multinegocio</h3>
+<p>Un cliente puede combinar productos de hasta <strong>{{ multi_business_max|int }} negocios</strong> con reparto de TuPedidoJR en un solo pedido. Se crea un grupo con un subpedido por negocio y el negocio solo prepara su parte.</p>
+<ul>
+  <li>El cliente hace <strong>un solo pago</strong> (efectivo o transferencia) y un <strong>solo repartidor</strong> recoge en cada negocio y entrega todo junto.</li>
+  <li>El envío se calcula con la tarifa base según distancia más <strong>${{ '%.2f'|format(multi_business_extra|float) }}</strong> por cada negocio adicional.</li>
+  <li>En tu panel el subpedido aparece como uno más: confírmalo, prepáralo y márcalo listo cuando tu parte esté lista. El repartidor no puede confirmar la entrega hasta recoger todos los subpedidos del grupo.</li>
+  <li>La comisión, la cuota fija y tu ganancia se calculan sobre tu subpedido, no sobre el total del grupo.</li>
+  <li>Si tu negocio pausa ventas temporalmente, no se pueden crear pedidos nuevos que te incluyan; los pedidos ya aceptados siguen su curso.</li>
+  <li>Los pedidos multinegocio requieren reparto de la plataforma y entrega a domicilio; no aplican a reparto propio ni a pedidos para recoger.</li>
+</ul>
 
 <h3>3. Costos del repartidor</h3>
 <p>Estos son los valores configurados actualmente para el reparto de la plataforma:</p>

@@ -250,6 +250,14 @@ pídele al usuario que la cambie al iniciar sesión.</p>
 </ul>
 <p>El monitor también detecta <strong>grupos de pedidos cercanos</strong> y calcula una ruta aproximada de recolección y entrega. Con la asignación automática activa, el sistema elige al repartidor disponible con cupo más cercano al primer negocio y le asigna el grupo. También puedes asignarlo manualmente desde la misma pantalla.</p>
 <p>Si un repartidor acepta uno de esos pedidos antes de que el sistema asigne el grupo, la asignación se cancela y se vuelve a calcular. Nunca se asigna a medias.</p>
+<h4>Pedidos multinegocio del cliente</h4>
+<p>Los clientes pueden combinar hasta <strong>{{ multi_business_max|int }} negocios</strong> con reparto de la plataforma en un solo pedido. Se crea un grupo con un subpedido por negocio, un solo pago (efectivo o transferencia) y un solo repartidor que recoge en cada negocio y entrega todo junto. El envío base se calcula por distancia más <strong>${{ '%.2f'|format(multi_business_extra|float) }}</strong> por cada negocio adicional.</p>
+<ul>
+  <li>En el monitor el grupo se muestra como un solo servicio; se asigna completo y nunca a medias.</li>
+  <li>Si un negocio pausa ventas, no se pueden crear pedidos nuevos que lo incluyan.</li>
+  <li>Los reportes y cortes separan los importes por cada negocio participante.</li>
+  <li>Si se cancela un subpedido desde la pantalla del pedido padre, los demás negocios del grupo continúan su flujo.</li>
+</ul>
 
 <h3>10. Métricas de reparto</h3>
 <p>En <strong>Métricas de reparto</strong> revisas el desempeño por repartidor y periodo:</p>

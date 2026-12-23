@@ -40,6 +40,8 @@ async def _manual_values(db: AsyncSession) -> dict:
     shipment_fee = await number("SHIPMENT_PLATFORM_FEE", "10.0")
     shipment_cod_max = await number("SHIPMENT_COD_MAX", "1500.0")
     shipment_return_percent = await number("SHIPMENT_RETURN_PERCENT", "50")
+    multi_business_max = await number("MULTI_BUSINESS_MAX_BUSINESSES", "3")
+    multi_business_extra = await number("MULTI_BUSINESS_EXTRA_FEE", "10.0")
     affiliation_fee = await number("AFFILIATION_ANNUAL_FEE", "500.0")
     affiliation_daily = (affiliation_fee / Decimal("365")).quantize(Decimal("0.01"))
     plan_1 = await number("AFFILIATION_PRICE_1", "60.0")
@@ -60,6 +62,8 @@ async def _manual_values(db: AsyncSession) -> dict:
         "shipment_fee": shipment_fee,
         "shipment_cod_max": shipment_cod_max,
         "shipment_return_percent": shipment_return_percent,
+        "multi_business_max": multi_business_max,
+        "multi_business_extra": multi_business_extra,
         "affiliation_fee": affiliation_fee,
         "affiliation_daily": affiliation_daily,
         "affiliation_plan_1": plan_1,

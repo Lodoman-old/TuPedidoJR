@@ -31,6 +31,9 @@
   Si un negocio muestra <strong>“Sin horario”</strong>, todavía no publicó sus horas de atención y no está disponible para pedidos. Cuando las publique verás <strong>“Abierto”</strong> o <strong>“Cerrado”</strong>. Las rentas aparecen como <strong>“Disponible”</strong> porque se reservan por fecha.
 </div>
 <div class="note">
+  <strong>Pausa temporal.</strong> Si un negocio aparece como <strong>“Pausado temporalmente”</strong>, podrás ver su menú, pero no agregar productos ni confirmar pedidos de ese negocio hasta que reanude ventas. La ficha muestra la hora de regreso. Si el negocio ya estaba en tu carrito y pausó, el botón <strong>Confirmar pedido</strong> se bloquea con el aviso correspondiente; puedes esperar a que reanude o quitar esos productos.
+</div>
+<div class="note">
   Algunos negocios no publican su domicilio porque solo venden en línea. Si necesitas la dirección para recoger un pedido, aparecerá en el detalle del pedido ya confirmado.
 </div>
 
@@ -166,6 +169,14 @@
   Puedes cancelar mientras el repartidor no haya comenzado la compra. Si ya hizo la compra, la cancelación se revisa con el repartidor y la plataforma.
 </div>
 
+<h3>2.6 Favoritos y volver a pedir</h3>
+<ul>
+  <li>En el listado de negocios y en la página de cada negocio puedes tocar el <strong>corazón</strong> para guardarlo en <strong>Tus favoritos</strong>.</li>
+  <li>En el detalle de un pedido <strong>entregado</strong> aparece el botón <strong>Volver a pedir</strong>. El sistema arma el carrito con el menú y precios actuales del negocio.</li>
+  <li>Si algún producto ya no está disponible o cambió de precio, se te avisa antes de continuar y se omiten los que no se pueden pedir.</li>
+  <li>Si aún no tienes sesión iniciada, al tocar el corazón o <strong>Volver a pedir</strong> se te pedirá entrar o crear tu cuenta; después se completa la acción.</li>
+</ul>
+
 <h3>3. Carrito, pago y saldo pendiente</h3>
 <figure class="shot">
   <img src="/static/manuals/cliente-carrito.png" alt="Carrito con dirección, método de pago, propina y saldo pendiente">
@@ -184,6 +195,27 @@
 <div class="note">
   <strong>Cupones.</strong> Los cupones los crea cada negocio y se aplican sobre el precio de sus productos. Si no aplica, el sistema te dice el motivo: pedido mínimo, cupón vencido, agotado o de otro negocio. Si el negocio te comparte un enlace con cupón, el código se carga automáticamente en el carrito: solo agrega productos y pulsa <strong>Aplicar</strong>.
 </div>
+
+<h4>Pedido multinegocio: varios negocios en un solo pedido</h4>
+<ul>
+  <li>Si agregas productos de más de un negocio, el carrito los agrupa como un <strong>pedido multinegocio</strong>. Puedes combinar hasta <strong>{{ multi_business_max|int }} negocios</strong>.</li>
+  <li>Todos los negocios deben tener <strong>reparto de TuPedidoJR</strong>; no se pueden combinar negocios con reparto propio.</li>
+  <li>Se hace <strong>un solo pago</strong> por todo el pedido: efectivo al recibir o transferencia (si está habilitada). No se puede mezclar efectivo y transferencia en el mismo grupo.</li>
+  <li>Un <strong>solo repartidor</strong> recoge en cada negocio y te entrega todo junto en una única dirección. La propina es una sola para ese repartidor.</li>
+  <li>El envío se calcula con la tarifa base del reparto (según la distancia) más <strong>${{ '%.2f'|format(multi_business_extra|float) }}</strong> por cada negocio adicional. Verás el desglose por negocio y el total antes de confirmar.</li>
+  <li>En el seguimiento ves un grupo con subpedidos: cada negocio prepara su parte y el repartidor no puede confirmar la entrega hasta haber recogido todos los pedidos del grupo.</li>
+  <li>Si uno de los negocios pausa ventas temporalmente, no podrás agregarlo a un pedido nuevo ni confirmar un carrito que ya lo incluya hasta que reanude.</li>
+  <li>En el carrito puedes aplicar un cupón por negocio cuando corresponda.</li>
+</ul>
+
+<h4>Complementos y personalización en el carrito</h4>
+<ul>
+  <li>Cuando tienes productos de un negocio en el carrito, puede aparecer la sección <strong>“¿Agregas algo más?”</strong> con hasta 4 productos sugeridos por el negocio (bebidas, postres, extras, etc.).</li>
+  <li>Si hay más sugerencias, pulsa <strong>Ver complemento (1)</strong> o <strong>Ver todos los complementos</strong> para abrir la ventana completa, donde puedes buscar por nombre, filtrar por categoría y agregar varios productos sin cerrar la ventana.</li>
+  <li>Si un producto complemento tiene opciones, pulsa <strong>Personalizar</strong>: se abre una ventana dentro del carrito para elegir opciones y cantidad sin salir de tu carrito.</li>
+  <li>Los productos con opciones obligatorias te avisan si falta elegir algo antes de agregarlo.</li>
+  <li>Los complementos se agregan al mismo pedido y al mismo negocio; no reinician tu carrito.</li>
+</ul>
 
 <h4>Si tienes un saldo pendiente</h4>
 <p>Cuando un pedido anterior no se entregó y era en efectivo, el total queda como <strong>saldo pendiente</strong>. Al pagar un nuevo pedido puedes elegir:</p>
@@ -260,6 +292,9 @@
 <div class="note">
   <strong>Recordatorio semanal.</strong> Si tienes pedidos entregados y pasas una semana sin pedir, puedes recibir un correo o push con una sugerencia para volver a pedir. Si no quieres recibirlo, responde al correo y te damos de baja.
 </div>
+<div class="note">
+  <strong>Reseñas.</strong> Si un pedido fue entregado y aún no lo calificas, aproximadamente <strong>2 horas después</strong> puedes recibir un recordatorio por push o correo para dejar tu reseña. Los puntos por reseñar se otorgan una sola vez por pedido.
+</div>
 
 <h3>6. Si el pedido no se puede entregar</h3>
 <figure class="shot">
@@ -299,6 +334,7 @@
   <li>Ganas puntos por cada compra, según la configuración de la plataforma.</li>
   <li>Puedes canjearlos al pagar; cada punto tiene un valor en pesos.</li>
   <li>Si un pedido se cancela, los puntos regresan a tu cuenta.</li>
+  <li>También puedes ganar puntos por calificar un pedido entregado; se acreditan una sola vez por pedido.</li>
   <li>Comparte tu código de referido para que tú y tu invitado ganen puntos.</li>
 </ul>
 

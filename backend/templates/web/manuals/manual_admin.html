@@ -150,6 +150,25 @@ pídele al usuario que la cambie al iniciar sesión.</p>
   Estas funciones se controlan en <strong>Configuración → Envíos</strong>: activar operación sin repartidores, espera del cliente, aviso al admin, cierre del negocio, recordatorio de programados y apoyo de reparto.
 </div>
 
+<h4>Recargos temporales de reparto</h4>
+<p>En <strong>Recargos por clima y operación</strong> puedes activar un recargo manual para lluvia, frío extremo, incidencias operativas u otro motivo.</p>
+<ul>
+  <li>El monto es fijo en <strong>pesos enteros</strong> (sin centavos) y la duración se configura en minutos; el recargo se apaga solo al terminar.</li>
+  <li>Al activar uno nuevo se desactiva el anterior. Puedes guardar una etiqueta visible para el cliente y notas internas.</li>
+  <li>El reparto se divide <strong>70% para el repartidor y 30% para TuPedidoJR</strong>, redondeando a pesos enteros.</li>
+  <li>Aplica solo a pedidos nuevos con reparto de TuPedidoJR, una vez por pedido aunque sea multinegocio; no aplica a recoger, reparto propio, pedidos programados ni pedidos ya creados.</li>
+  <li>La membresía no cubre el recargo. Si el pedido se cancela antes de entregarse, se reembolsa completo.</li>
+  <li>En el historial ves motivo, montos, vigencia, estado y quién lo activó o desactivó.</li>
+</ul>
+
+<h4>Membresías de clientes</h4>
+<p>En <strong>Membresías</strong> puedes crear y editar planes mensuales con envíos gratis, máximo por día, pedido mínimo, cobertura en km, envío cubierto hasta un monto, descuento porcentual y tope mensual del descuento. También ves las membresías de clientes, su estado, comprobante, vigencia y envíos usados.</p>
+<ul>
+  <li>El cliente paga por transferencia y sube comprobante; la validación automática con apiCEP/Banxico puede activarla y, si no confirma, tú puedes activarla manualmente desde la tabla.</li>
+  <li>La renovación anticipada del mismo plan se permite dentro de la ventana configurada (por defecto <strong>3 días</strong> antes de vencer); la nueva inicia al terminar la actual.</li>
+  <li>El ahorro visible del cliente se calcula con pedidos entregados: envíos cubiertos y descuento porcentual aplicado.</li>
+</ul>
+
 <h3>5. Validación de comprobantes</h3>
 <figure class="shot">
   <img src="/static/manuals/admin-comprobantes.png" alt="Pantalla de validación de comprobantes con grado de certeza">

@@ -83,8 +83,12 @@
   <tr><td>Radio incluido sin costo extra</td><td>{{ '%.1f'|format(free_radius|float) }} km</td></tr>
   <tr><td>Costo por kilómetro adicional</td><td>${{ '%.2f'|format(extra_km|float) }} por km</td></tr>
   <tr><td>Bono por hora pico</td><td>{% if peak_enabled %}${{ '%.2f'|format(peak_amount|float) }} por entrega{% else %}Desactivado{% endif %}</td></tr>
+  <tr><td>Recargo temporal de reparto</td><td>Solo si está activo: lo paga el cliente; 70% repartidor y 30% plataforma. El negocio no lo recibe.</td></tr>
 </table>
 <div class="note">El cliente paga el envío. El repartidor recibe ese envío más la propina y los bonos que tenga configurados. Esta página se actualiza automáticamente cuando el administrador cambia los costos.</div>
+<div class="note">
+  <strong>Recargos temporales.</strong> Por lluvia, frío extremo o incidencias operativas puede activarse un recargo manual. Aplica solo a pedidos nuevos con reparto de TuPedidoJR, una vez por pedido aunque sea multinegocio; no aplica a pedidos programados, para recoger ni de reparto propio. La membresía no lo cubre y, si el pedido se cancela antes de entregarse, se reembolsa completo. La comisión y la cuota fija de tu negocio no cambian.
+</div>
 
 <h3>4. Pedido con entrega propia</h3>
 <p>El negocio entrega con su propio personal.</p>
@@ -208,6 +212,8 @@
   <li>Consulta visitas, carrito, operaciones, conversión y ventas.</li>
   <li>Incluye pedidos de productos, citas de servicios, rentas y estancias de alojamiento.</li>
   <li>Revisa horas pico, días de la semana, productos más vendidos, servicios más solicitados, artículos más rentados y unidades más reservadas.</li>
+  <li>El <strong>embudo</strong> muestra visitas al negocio, carritos creados, inicios de pago y pedidos completados para ver dónde se pierden clientes.</li>
+  <li>El panel de <strong>crecimiento</strong> incluye productos sugeridos como complemento y sus ventas, productos con stock bajo, recordatorios de carrito y su recuperación, reseñas y puntos, membresías activas y renovaciones, y las búsquedas sin resultados más frecuentes.</li>
   <li>Descarga la información en CSV para Excel.</li>
   <li>Las visitas se empiezan a medir desde que se activó este módulo; las operaciones anteriores sí aparecen en ventas.</li>
 </ul>

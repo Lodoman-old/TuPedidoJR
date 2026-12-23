@@ -25,7 +25,7 @@
   <li>Agrega productos al carrito con el botón <strong>+</strong>.</li>
 </ol>
 <div class="note">
-  Un pedido solo puede incluir productos de un mismo negocio. Si agregas productos de otro, la plataforma te pedirá vaciar el carrito y empezar de nuevo.
+  Puedes pedir de un solo negocio o combinar hasta <strong>{{ multi_business_max|int }} negocios</strong> con reparto de TuPedidoJR en un <strong>pedido multinegocio</strong>. Si intentas agregar productos de otro tipo de negocio o superas el límite, la plataforma te avisará. Consulta los detalles en la sección del carrito.
 </div>
 <div class="note">
   Si un negocio muestra <strong>“Sin horario”</strong>, todavía no publicó sus horas de atención y no está disponible para pedidos. Cuando las publique verás <strong>“Abierto”</strong> o <strong>“Cerrado”</strong>. Las rentas aparecen como <strong>“Disponible”</strong> porque se reservan por fecha.
@@ -196,6 +196,17 @@
   <strong>Cupones.</strong> Los cupones los crea cada negocio y se aplican sobre el precio de sus productos. Si no aplica, el sistema te dice el motivo: pedido mínimo, cupón vencido, agotado o de otro negocio. Si el negocio te comparte un enlace con cupón, el código se carga automáticamente en el carrito: solo agrega productos y pulsa <strong>Aplicar</strong>.
 </div>
 
+<h4>Recargo temporal de reparto</h4>
+<div class="note">
+  Cuando hay <strong>lluvia, frío extremo o una incidencia operativa</strong>, TuPedidoJR puede activar un <strong>recargo temporal</strong> de reparto. Si está activo, verás una línea adicional en el carrito con el motivo y el monto antes de confirmar.
+  <ul class="mb-0 mt-2">
+    <li>Se cobra <strong>una sola vez por pedido</strong>, aunque sea multinegocio con 2 o 3 negocios.</li>
+    <li>Solo aplica a <strong>pedidos nuevos con reparto de TuPedidoJR</strong>; no aplica a recoger en el negocio, reparto propio ni pedidos programados.</li>
+    <li>La <strong>membresía no cubre este recargo</strong>.</li>
+    <li>Si el pedido se cancela antes de entregarse, el recargo se reembolsa junto con el pedido.</li>
+  </ul>
+</div>
+
 <h4>Pedido multinegocio: varios negocios en un solo pedido</h4>
 <ul>
   <li>Si agregas productos de más de un negocio, el carrito los agrupa como un <strong>pedido multinegocio</strong>. Puedes combinar hasta <strong>{{ multi_business_max|int }} negocios</strong>.</li>
@@ -215,6 +226,15 @@
   <li>Si un producto complemento tiene opciones, pulsa <strong>Personalizar</strong>: se abre una ventana dentro del carrito para elegir opciones y cantidad sin salir de tu carrito.</li>
   <li>Los productos con opciones obligatorias te avisan si falta elegir algo antes de agregarlo.</li>
   <li>Los complementos se agregan al mismo pedido y al mismo negocio; no reinician tu carrito.</li>
+</ul>
+
+<h4>Recordatorio de carrito abandonado</h4>
+<ul>
+  <li>Si dejas productos en el carrito sin completar el pedido, aproximadamente entre <strong>45 minutos y 24 horas después</strong> puedes recibir un recordatorio con un enlace para volver a tu carrito.</li>
+  <li>Si tienes cuenta registrada, el recordatorio llega por <strong>push</strong> y, si no tienes notificaciones activas, por <strong>correo</strong>.</li>
+  <li>Si compras como invitado, solo recibirás recordatorio por <strong>WhatsApp</strong> si verificaste tu teléfono y marcaste explícitamente la casilla para recibirlo.</li>
+  <li>El recordatorio se envía una sola vez por carrito abandonado. Los carritos viejos se limpian automáticamente después de <strong>30 días</strong>.</li>
+  <li>Al completar el pedido, el carrito se marca como convertido y ya no se te enviarán recordatorios de ese carrito.</li>
 </ul>
 
 <h4>Si tienes un saldo pendiente</h4>
@@ -336,6 +356,18 @@
   <li>Si un pedido se cancela, los puntos regresan a tu cuenta.</li>
   <li>También puedes ganar puntos por calificar un pedido entregado; se acreditan una sola vez por pedido.</li>
   <li>Comparte tu código de referido para que tú y tu invitado ganen puntos.</li>
+</ul>
+
+<h3>8.1 Membresía de envíos</h3>
+<p>En <strong>Mi perfil → Membresía de envíos</strong> puedes contratar un plan mensual para ahorrar en tus envíos y recibir beneficios en tus pedidos.</p>
+<ul>
+  <li>Cada plan muestra su precio, cuántos envíos incluye al mes, máximo por día, pedido mínimo, cobertura en kilómetros y hasta cuánto cubre de envío (por ejemplo, hasta <strong>$25</strong>).</li>
+  <li>Algunos planes incluyen además un porcentaje de descuento global en tus pedidos (por ejemplo, <strong>5%</strong>), con un <strong>tope máximo mensual</strong>.</li>
+  <li>La membresía cubre solo el envío base hasta el monto configurado y el descuento porcentual según el tope del plan; no cubre recargos temporales de reparto.</li>
+  <li>El pago se hace por <strong>transferencia</strong> y subes tu comprobante; si la validación automática no confirma, un administrador lo revisa. La membresía se activa al confirmarse el pago.</li>
+  <li>En tu perfil y en la página de membresía ves tu <strong>ahorro visible</strong>: total ahorrado, envíos cubiertos y descuento porcentual aplicado.</li>
+  <li><strong>Renovación anticipada:</strong> cuando tu membresía está por vencer (por defecto, en los últimos <strong>3 días</strong>), puedes renovar el mismo plan. La nueva membresía inicia cuando termina la actual y recibes aviso por push y correo.</li>
+  <li>Si tu plan no está por vencer, la página te indica cuándo podrás renovarlo.</li>
 </ul>
 
 <h3>9. Soporte</h3>

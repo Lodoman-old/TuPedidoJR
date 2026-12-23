@@ -114,7 +114,8 @@
     .brand img { height: 42px; width: auto; flex: 0 0 auto; object-fit: contain; }
     .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 600; color: #33465a; }
     .nav-links a:hover { color: var(--orange-dark); }
-    .nav-actions { display: flex; align-items: center; gap: 9px; }
+    .nav-actions { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+    .nav-actions .btn { flex-shrink: 0; }
     .nav-toggle { display: none; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 11px; font-size: 18px; }
     .hero {
       position: relative; overflow: hidden; color: #fff;
@@ -1047,7 +1048,8 @@
       if (sessionStorage.getItem('token')) {
         const login = document.getElementById('loginTop');
         login.href = '/web/restaurants';
-        login.innerHTML = '<i class="bi bi-grid"></i> Ir a la app';
+        login.innerHTML = '<i class="bi bi-grid"></i><span class="login-label"> Ir a la app</span>';
+        login.setAttribute('aria-label', 'Ir a la app');
       }
     } catch (e) { /* sin sesión */ }
 

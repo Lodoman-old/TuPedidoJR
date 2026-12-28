@@ -1,8 +1,11 @@
+import base64
+import io
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import segno
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +21,7 @@ from app.schemas.shipment import (
     ShipmentCreate,
     ShipmentDeliver,
     ShipmentFail,
+    ShipmentLabelOut,
     ShipmentOut,
     ShipmentPickup,
     ShipmentQuoteOut,
@@ -238,6 +242,53 @@ async def get_store_shipment(
     if str(shipment.store_id) != str(_uuid(store_id)):
         raise HTTPException(status_code=404, detail="Envío no encontrado")
     return shipment
+
+
+@store_router.get(
+    "/{store_id}/shipments/{shipment_id}/label",
+    response_model=ShipmentLabelOut,
+)
+async def get_shipment_label(
+    request: Request,
+    store_id: str,
+    shipment_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _require_store_role(db, _uuid(store_id), current_user)
+    shipment = await _shipment_or_404(db, shipment_id)
+    if str(shipment.store_id) != str(_uuid(store_id)):
+        raise HTTPException(status_code=404, detail="Envío no encontrado")
+    store = await db.get(Restaurant, shipment.store_id)
+    base_url = str(request.base_url).rstrip("/")
+    tracking_url = f"{base_url}/web/shipments/{shipment.public_token}"
+    qr = segno.make(tracking_url, error="q")
+    buffer = io.BytesIO()
+    qr.save(buffer, kind="png", scale=8, border=2, dark="#000000")
+    qr_data_url = (
+        "data:image/png;base64,"
+        + base64.b64encode(buffer.getvalue()).decode("ascii")
+    )
+    return ShipmentLabelOut(
+        shipment_id=shipment.id,
+        code=f"ENV-{str(shipment.id)[:6].upper()}",
+        store_name=store.name if store else "Negocio",
+        store_logo_url=store.logo_url if store else None,
+        recipient_name=shipment.recipient_name,
+        recipient_phone=shipment.recipient_phone,
+        delivery_address=shipment.delivery_address,
+        delivery_references=shipment.delivery_references,
+        package_description=shipment.package_description,
+        declared_value=shipment.declared_value,
+        amount_to_collect=shipment.amount_to_collect,
+        collect_amount=shipment.collect_amount,
+        shipping_paid_by=shipment.shipping_paid_by,
+        cod_status=shipment.cod_status,
+        status=shipment.status,
+        tracking_url=tracking_url,
+        qr_data_url=qr_data_url,
+        created_at=shipment.created_at,
+    )
 
 
 @store_router.post("/{store_id}/shipments/{shipment_id}/cancel", response_model=ShipmentOut)

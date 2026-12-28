@@ -144,6 +144,27 @@ class ShipmentTrackingStep(BaseModel):
     at: datetime | None = None
 
 
+class ShipmentLabelOut(BaseModel):
+    shipment_id: UUID
+    code: str
+    store_name: str
+    store_logo_url: str | None = None
+    recipient_name: str
+    recipient_phone: str
+    delivery_address: str
+    delivery_references: str | None = None
+    package_description: str
+    declared_value: Decimal
+    amount_to_collect: Decimal
+    collect_amount: Decimal
+    shipping_paid_by: str
+    cod_status: str
+    status: str
+    tracking_url: str
+    qr_data_url: str
+    created_at: datetime
+
+
 class ShipmentTrackingOut(BaseModel):
     shipment_id: UUID
     status: str

@@ -700,6 +700,34 @@ async def delivery_group_route(
     )
 
 
+@router.get("/shipments/{shipment_id}/route")
+async def delivery_shipment_route(
+    shipment_id: str,
+    lat: float | None = None,
+    lng: float | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    dp = await _get_dp(current_user, db)
+    return await delivery_route_service.shipment_route(
+        db, dp, shipment_id, lat=lat, lng=lng
+    )
+
+
+@router.get("/mandados/{mandado_id}/route")
+async def delivery_mandado_route(
+    mandado_id: str,
+    lat: float | None = None,
+    lng: float | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    dp = await _get_dp(current_user, db)
+    return await delivery_route_service.mandado_route(
+        db, dp, mandado_id, lat=lat, lng=lng
+    )
+
+
 @router.get("/orders", response_model=list[OrderOut])
 async def delivery_orders(
     db: AsyncSession = Depends(get_db),

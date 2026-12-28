@@ -150,6 +150,32 @@ class TestShipmentStore:
         assert resp.status_code == 400
         assert "contra entrega" in resp.text.lower()
 
+    async def test_printable_label_has_qr_and_no_secret_codes(
+        self, client, owner_token, other_token, store
+    ):
+        created = (await _create(client, owner_token, store, collect=250)).json()
+        resp = await client.get(
+            f"/api/v1/restaurants/{store.id}/shipments/{created['id']}/label",
+            headers=_headers(owner_token),
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["code"] == f"ENV-{created['id'][:6].upper()}"
+        assert data["store_name"] == "Tienda de Ropa"
+        assert data["recipient_name"] == "Ana López"
+        assert data["package_description"] == "Paquete de ropa"
+        assert Decimal(data["amount_to_collect"]) == Decimal("250.00")
+        assert created["public_token"] in data["tracking_url"]
+        assert data["qr_data_url"].startswith("data:image/png;base64,")
+        assert "pickup_code" not in data
+        assert "delivery_code" not in data
+
+        denied = await client.get(
+            f"/api/v1/restaurants/{store.id}/shipments/{created['id']}/label",
+            headers=_headers(other_token),
+        )
+        assert denied.status_code == 403
+
     async def test_other_user_cannot_list_or_create(self, client, other_token, store):
         listed = await client.get(
             f"/api/v1/restaurants/{store.id}/shipments", headers=_headers(other_token)

@@ -9,8 +9,10 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.delivery_person import DeliveryPerson
+from app.models.mandado import Mandado
 from app.models.order import Order
 from app.models.order_group import OrderGroup
+from app.models.shipment import Shipment
 from app.services.route_service import haversine_km, route_geometry
 
 
@@ -89,6 +91,42 @@ async def _order_delivery_point(db: AsyncSession, order_id) -> dict | None:
     if row and row["lat"] is not None and row["lng"] is not None:
         return {"lat": float(row["lat"]), "lng": float(row["lng"])}
     return None
+
+
+async def _shipment_delivery_point(db: AsyncSession, shipment_id) -> dict | None:
+    row = (
+        await db.execute(
+            text(
+                """
+                SELECT ST_Y(delivery_location::geometry) AS lat,
+                       ST_X(delivery_location::geometry) AS lng
+                FROM shipments WHERE id = :id
+                """
+            ),
+            {"id": shipment_id},
+        )
+    ).mappings().first()
+    if row and row["lat"] is not None and row["lng"] is not None:
+        return {"lat": float(row["lat"]), "lng": float(row["lng"])}
+    return None
+
+
+async def _mandado_points(db: AsyncSession, mandado_id) -> dict:
+    row = (
+        await db.execute(
+            text(
+                """
+                SELECT ST_Y(delivery_location::geometry) AS delivery_lat,
+                       ST_X(delivery_location::geometry) AS delivery_lng,
+                       ST_Y(pickup_location::geometry) AS pickup_lat,
+                       ST_X(pickup_location::geometry) AS pickup_lng
+                FROM mandados WHERE id = :id
+                """
+            ),
+            {"id": mandado_id},
+        )
+    ).mappings().first()
+    return dict(row) if row else {}
 
 
 def _nearest_sequence(stops: list[dict], origin: dict | None) -> list[dict]:
@@ -284,5 +322,133 @@ async def group_route(
         "mode": "group",
         "group_id": str(group.id),
         "title": f"Pedido múltiple #{str(group.id)[:8]}",
+    })
+    return payload
+
+
+async def shipment_route(
+    db: AsyncSession,
+    dp: DeliveryPerson,
+    shipment_id,
+    lat: float | None = None,
+    lng: float | None = None,
+) -> dict:
+    shipment_uuid = _parse_uuid(shipment_id, "Envío inválido")
+    shipment = await db.get(Shipment, shipment_uuid)
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Envío no encontrado")
+    if shipment.delivery_person_id != dp.id:
+        raise HTTPException(
+            status_code=403, detail="Este envío no te pertenece"
+        )
+    if shipment.status in ("delivered", "failed", "cancelled"):
+        raise HTTPException(
+            status_code=400,
+            detail="El envío ya no tiene una ruta activa",
+        )
+    origin = await _courier_origin(db, dp, lat, lng)
+    code = f"ENV-{str(shipment.id)[:6].upper()}"
+    stops: list[dict] = []
+    if shipment.status != "picked_up":
+        restaurants = await _restaurant_map(db, [shipment.store_id])
+        store = restaurants.get(str(shipment.store_id))
+        if store:
+            stops.append({
+                "type": "pickup",
+                "label": "Recoger paquete",
+                "order_id": str(shipment.id),
+                "code": code,
+                "name": store["name"] or "Negocio",
+                "address": store["address"] or "",
+                "lat": float(store["lat"]),
+                "lng": float(store["lng"]),
+            })
+    delivery = await _shipment_delivery_point(db, shipment.id)
+    if delivery:
+        stops.append({
+            "type": "delivery",
+            "label": "Entregar paquete",
+            "order_id": str(shipment.id),
+            "code": code,
+            "name": f"Entrega a {shipment.recipient_name}",
+            "address": shipment.delivery_address or "",
+            "lat": delivery["lat"],
+            "lng": delivery["lng"],
+        })
+    if not stops:
+        raise HTTPException(
+            status_code=400,
+            detail="No hay ubicaciones disponibles para calcular la ruta",
+        )
+    payload = await _build_route(db, origin, stops)
+    payload.update({
+        "mode": "shipment",
+        "shipment_id": str(shipment.id),
+        "title": f"Envío {code}",
+    })
+    return payload
+
+
+async def mandado_route(
+    db: AsyncSession,
+    dp: DeliveryPerson,
+    mandado_id,
+    lat: float | None = None,
+    lng: float | None = None,
+) -> dict:
+    mandado_uuid = _parse_uuid(mandado_id, "Mandado inválido")
+    mandado = await db.get(Mandado, mandado_uuid)
+    if not mandado:
+        raise HTTPException(status_code=404, detail="Mandado no encontrado")
+    if mandado.delivery_person_id != dp.id:
+        raise HTTPException(
+            status_code=403, detail="Este mandado no te pertenece"
+        )
+    if mandado.status in ("completed", "cancelled", "delivery_failed"):
+        raise HTTPException(
+            status_code=400,
+            detail="El mandado ya no tiene una ruta activa",
+        )
+    origin = await _courier_origin(db, dp, lat, lng)
+    points = await _mandado_points(db, mandado.id)
+    stops: list[dict] = []
+    pending_pickup = mandado.status in ("accepted", "buying")
+    if pending_pickup:
+        if points.get("pickup_lat") is None or points.get("pickup_lng") is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Confirma la tienda y su ubicación para calcular la ruta.",
+            )
+        stops.append({
+            "type": "pickup",
+            "label": "Comprar",
+            "order_id": str(mandado.id),
+            "code": str(mandado.id)[:6].upper(),
+            "name": mandado.pickup_address or "Punto de compra",
+            "address": mandado.pickup_address or "",
+            "lat": float(points["pickup_lat"]),
+            "lng": float(points["pickup_lng"]),
+        })
+    if points.get("delivery_lat") is not None and points.get("delivery_lng") is not None:
+        stops.append({
+            "type": "delivery",
+            "label": "Entregar",
+            "order_id": str(mandado.id),
+            "code": str(mandado.id)[:6].upper(),
+            "name": "Entrega al cliente",
+            "address": mandado.delivery_address or "",
+            "lat": float(points["delivery_lat"]),
+            "lng": float(points["delivery_lng"]),
+        })
+    if not stops:
+        raise HTTPException(
+            status_code=400,
+            detail="No hay ubicaciones disponibles para calcular la ruta",
+        )
+    payload = await _build_route(db, origin, stops)
+    payload.update({
+        "mode": "mandado",
+        "mandado_id": str(mandado.id),
+        "title": f"Mandado #{str(mandado.id)[:8]}",
     })
     return payload

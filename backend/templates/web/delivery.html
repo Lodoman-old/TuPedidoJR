@@ -850,6 +850,14 @@ async function openOrderDeliveryRoute(orderId) {
   await openDeliveryRoute(`/delivery/orders/${orderId}/route`);
 }
 
+async function openShipmentDeliveryRoute(shipmentId) {
+  await openDeliveryRoute(`/delivery/shipments/${shipmentId}/route`);
+}
+
+async function openMandadoDeliveryRoute(mandadoId) {
+  await openDeliveryRoute(`/delivery/mandados/${mandadoId}/route`);
+}
+
 document.getElementById('deliveryRouteModal')?.addEventListener('hidden.bs.modal', () => {
   if (deliveryRouteMap) {
     deliveryRouteMap.remove();
@@ -1460,6 +1468,9 @@ async function loadMandadosWeb() {
         } else if (m.status === 'purchased') {
           html += `<button class="btn btn-sm btn-success mt-2" onclick="deliverMandadoWeb('${m.id}')">Entregar mandado</button>`;
         }
+        if ((['accepted', 'buying'].includes(m.status) && m.pickup_address) || m.status === 'purchased') {
+          html += `<button class="btn btn-sm btn-outline-primary mt-2" onclick="openMandadoDeliveryRoute('${m.id}')"><i class="bi bi-map"></i> Ver ruta</button>`;
+        }
         if (['accepted', 'buying', 'purchased'].includes(m.status)) {
           html += `<button class="btn btn-sm btn-outline-danger mt-2" onclick="failMandadoWeb('${m.id}')">No se pudo entregar</button>`;
         }
@@ -1642,6 +1653,7 @@ async function loadShipmentsWeb() {
           html += `<button class="btn btn-sm btn-success mt-2" onclick="showShipmentDeliver('${s.id}', ${Number(s.amount_to_collect)})">Entregar</button>
                    <button class="btn btn-sm btn-outline-danger mt-2" onclick="failShipmentWeb('${s.id}')">No entregado</button>`;
         }
+        html += `<button class="btn btn-sm btn-outline-primary mt-2" onclick="openShipmentDeliveryRoute('${s.id}')"><i class="bi bi-map"></i> Ver ruta</button>`;
         html += `<button class="btn btn-sm btn-outline-dark mt-2" onclick="openServiceChat('shipment', '${s.id}', 'Chat con el negocio')"><i class="bi bi-shop"></i> Chat negocio</button>`;
         html += '</div>';
       }

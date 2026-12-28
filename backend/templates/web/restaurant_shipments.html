@@ -228,6 +228,7 @@
           <td><span class="badge bg-${STATUS_COLORS[s.status] || 'secondary'}">${STATUS_LABELS[s.status] || s.status}</span></td>
           <td class="text-end">
             ${s.delivery_person_id ? `<button class="btn btn-sm btn-outline-dark me-1" onclick="openServiceChat('shipment', '${s.id}', 'Chat con el repartidor')"><i class="bi bi-chat-dots"></i></button>` : ''}
+            <button class="btn btn-sm btn-outline-secondary me-1" title="Imprimir ficha" aria-label="Imprimir ficha" onclick="printShipmentLabel('${s.id}')"><i class="bi bi-printer"></i></button>
             <button class="btn btn-sm btn-outline-primary" onclick="openDetail('${s.id}')"><i class="bi bi-eye"></i></button>
           </td>
         </tr>`).join('')}</tbody></table></div>`;
@@ -416,9 +417,126 @@
         <a class="btn btn-sm btn-outline-success" target="_blank" href="${trackingUrl(s)}"><i class="bi bi-geo-alt"></i> Ver seguimiento</a>
         <button class="btn btn-sm btn-outline-primary" onclick="copyTracking('${s.public_token}')"><i class="bi bi-clipboard"></i> Copiar link</button>
         <a class="btn btn-sm btn-outline-secondary" target="_blank" href="https://wa.me/?text=${encodeURIComponent('Sigue tu envío: ' + trackingUrl(s))}"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+        <button class="btn btn-sm btn-outline-dark" onclick="printShipmentLabel('${s.id}')"><i class="bi bi-printer"></i> Imprimir ficha</button>
         ${s.status === 'pending' ? `<button class="btn btn-sm btn-outline-danger" onclick="cancelShipment('${s.id}')"><i class="bi bi-x-circle"></i> Cancelar</button>` : ''}
       </div>`;
     new bootstrap.Modal(document.getElementById('shipmentDetailModal')).show();
+  }
+
+  async function printShipmentLabel(id) {
+    const win = window.open('', '_blank', 'width=860,height=780');
+    if (win) {
+      win.document.write('<!doctype html><html><body style="font-family:system-ui,sans-serif;padding:24px;color:#111">Preparando ficha...</body></html>');
+      win.document.close();
+    }
+    try {
+      const label = await apiRequest('GET', `/restaurants/${RID}/shipments/${id}/label`);
+      if (!win) {
+        showToast('Permite las ventanas emergentes para imprimir la ficha', 'warning');
+        return;
+      }
+      const collect = Number(label.amount_to_collect || 0);
+      const refs = label.delivery_references
+        ? `<div class="ref"><strong>Referencias:</strong> ${esc(label.delivery_references)}</div>`
+        : '';
+      const html = `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ficha ${esc(label.code)}</title>
+<style>
+  @page { size: 148mm 105mm; margin: 5mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px; background: #eef2f7; color: #111; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .toolbar { max-width: 720px; margin: 0 auto 14px; display: flex; gap: 8px; justify-content: flex-end; }
+  .toolbar button { border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+  .toolbar .print { background: #0d1b2a; color: #fff; }
+  .toolbar .close { background: #fff; color: #0d1b2a; border: 1px solid #cbd5e1; }
+  .sheet { max-width: 720px; margin: 0 auto; background: #fff; border: 2px solid #111; border-radius: 12px; padding: 20px 22px; }
+  .head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 12px; margin-bottom: 14px; }
+  .brand { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; color: #64748b; }
+  .store { font-size: 20px; font-weight: 800; line-height: 1.2; margin-top: 2px; }
+  .code-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: #64748b; text-align: right; font-weight: 700; }
+  .code { font-size: 26px; font-weight: 900; letter-spacing: .04em; white-space: nowrap; }
+  .body { display: flex; gap: 18px; align-items: flex-start; }
+  .main { flex: 1; min-width: 0; }
+  .side { flex: 0 0 142px; text-align: center; }
+  .qr { width: 132px; height: 132px; display: block; margin: 0 auto 4px; }
+  .qr-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #64748b; }
+  .section-label { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #64748b; margin-bottom: 2px; }
+  .recipient { font-size: 21px; font-weight: 800; line-height: 1.2; }
+  .phone { font-size: 15px; font-weight: 700; margin: 2px 0 6px; }
+  .address { font-size: 15px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+  .ref { font-size: 12px; color: #475569; margin-top: 4px; line-height: 1.35; }
+  .details { margin-top: 12px; border-top: 1px solid #cbd5e1; padding-top: 8px; font-size: 12px; line-height: 1.45; }
+  .collect { margin-top: 14px; border-radius: 10px; padding: 10px 14px; border: 2px solid #111; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .collect .title { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; font-weight: 800; }
+  .collect .amount { font-size: 25px; font-weight: 900; white-space: nowrap; }
+  .collect.paid { background: #f1f5f9; }
+  .collect.cod { background: #fff3e6; border-color: #c2410c; color: #9a3412; }
+  .foot { margin-top: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 10px; color: #475569; }
+  .foot .url { overflow-wrap: anywhere; }
+  @media print {
+    body { padding: 0; background: #fff; }
+    .no-print { display: none !important; }
+    .sheet { max-width: none; margin: 0; border-width: 2px; border-radius: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <button class="print" onclick="window.print()">Imprimir</button>
+    <button class="close" onclick="window.close()">Cerrar</button>
+  </div>
+  <div class="sheet">
+    <div class="head">
+      <div>
+        <div class="brand">TuPedidoJR · Ficha de envío</div>
+        <div class="store">${esc(label.store_name)}</div>
+      </div>
+      <div>
+        <div class="code-label">Folio</div>
+        <div class="code">${esc(label.code)}</div>
+      </div>
+    </div>
+    <div class="body">
+      <div class="main">
+        <div class="section-label">Entregar a</div>
+        <div class="recipient">${esc(label.recipient_name)}</div>
+        <div class="phone">${esc(label.recipient_phone)}</div>
+        <div class="address">${esc(label.delivery_address)}</div>
+        ${refs}
+        <div class="details">
+          <div><strong>Paquete:</strong> ${esc(label.package_description)}</div>
+          ${Number(label.declared_value || 0) > 0 ? `<div><strong>Valor declarado:</strong> ${money(label.declared_value)}</div>` : ''}
+          <div><strong>Condición:</strong> ${collect > 0 ? 'Cobro contra entrega' : 'Sin cobro (ya pagado)'}</div>
+        </div>
+      </div>
+      <div class="side">
+        <img class="qr" src="${label.qr_data_url}" alt="QR de seguimiento">
+        <div class="qr-label">Seguimiento</div>
+      </div>
+    </div>
+    <div class="collect ${collect > 0 ? 'cod' : 'paid'}">
+      <div class="title">${collect > 0 ? 'Cobrar al recibir' : 'Sin cobro al recibir'}</div>
+      <div class="amount">${collect > 0 ? money(collect) : 'YA PAGADO'}</div>
+    </div>
+    <div class="foot">
+      <span>El cliente recibe un código de 4 dígitos para confirmar la entrega.</span>
+      <span class="url">${esc(label.tracking_url)}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => { try { win.print(); } catch (e) { /* usuario puede imprimir desde el botón */ } }, 500);
+    } catch (e) {
+      try { win?.close(); } catch (_) { /* ventana ya cerrada */ }
+      showToast(e.message || 'No se pudo preparar la ficha', 'danger');
+    }
   }
 
   async function copyTracking(token) {

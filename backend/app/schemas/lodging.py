@@ -162,6 +162,7 @@ class LodgingReviewOut(BaseModel):
     photos: list[str] = Field(default_factory=list)
     reply: str | None = None
     replied_at: datetime | None = None
+    attended_at: datetime | None = None
     author: str
     unit_name: str | None = None
     created_at: datetime

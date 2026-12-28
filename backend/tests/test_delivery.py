@@ -408,3 +408,130 @@ class TestUpdateLocation:
             json={"lat": 19.44, "lng": -99.14},
         )
         assert resp.status_code == 401
+
+
+class TestBatchAccept:
+    async def _create_ready_order(self, client, token, restaurant):
+        from app.models.menu_item import MenuItem
+
+        detail = await client.get(f"/api/v1/restaurants/{restaurant.id}")
+        item_id = detail.json()["menu"][0]["id"]
+        created = await client.post(
+            "/api/v1/orders",
+            json={
+                "restaurant_id": str(restaurant.id),
+                "items": [{"menu_item_id": item_id, "quantity": 1}],
+                "delivery_address": "Address 123",
+                "delivery_location": {"lat": 19.43, "lng": -99.13},
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert created.status_code == 201, created.text
+        order_id = created.json()["id"]
+        await client.patch(
+            f"/api/v1/orders/{order_id}/status",
+            json={"status": "ready"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        return order_id
+
+    async def test_accept_multiple_orders_in_one_trip(
+        self, client: AsyncClient, db_session, user_token, delivery_token,
+        delivery_person, seeded_restaurant,
+    ):
+        from app.models.order import Order
+
+        first = await self._create_ready_order(client, user_token, seeded_restaurant)
+        second = await self._create_ready_order(client, user_token, seeded_restaurant)
+        resp = await client.post(
+            "/api/v1/delivery/accept-batch",
+            json={"order_ids": [first, second]},
+            headers={"Authorization": f"Bearer {delivery_token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["accepted"] == 2
+        assert set(data["order_ids"]) == {first, second}
+        for order_id in (first, second):
+            order = await db_session.get(Order, uuid.UUID(order_id))
+            await db_session.refresh(order)
+            assert order.delivery_person_id == delivery_person.id
+            assert order.status == "ready"
+        await db_session.refresh(delivery_person)
+        assert str(delivery_person.current_order_id) in {first, second}
+
+    async def test_batch_rejects_all_if_one_order_is_not_available(
+        self, client: AsyncClient, db_session, user_token, delivery_token,
+        delivery_person, seeded_restaurant,
+    ):
+        from app.models.order import Order
+
+        ready = await self._create_ready_order(client, user_token, seeded_restaurant)
+        detail = await client.get(f"/api/v1/restaurants/{seeded_restaurant.id}")
+        item_id = detail.json()["menu"][0]["id"]
+        created = await client.post(
+            "/api/v1/orders",
+            json={
+                "restaurant_id": str(seeded_restaurant.id),
+                "items": [{"menu_item_id": item_id, "quantity": 1}],
+                "delivery_address": "Address 123",
+                "delivery_location": {"lat": 19.43, "lng": -99.13},
+            },
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        pending = created.json()["id"]
+        resp = await client.post(
+            "/api/v1/delivery/accept-batch",
+            json={"order_ids": [ready, pending]},
+            headers={"Authorization": f"Bearer {delivery_token}"},
+        )
+        assert resp.status_code == 400
+        assert "ya no está disponible" in resp.json()["detail"].lower()
+        order = await db_session.get(Order, uuid.UUID(ready))
+        await db_session.refresh(order)
+        assert order.delivery_person_id is None
+
+    async def test_batch_respects_active_service_limit(
+        self, client: AsyncClient, db_session, user_token, delivery_token,
+        delivery_person, seeded_restaurant,
+    ):
+        from app.services.setting_service import set_setting
+
+        await set_setting(db_session, "MAX_ACTIVE_SERVICES", "1")
+        await set_setting(db_session, "WARN_ACTIVE_SERVICES", "0")
+        await db_session.commit()
+
+        first = await self._create_ready_order(client, user_token, seeded_restaurant)
+        second = await self._create_ready_order(client, user_token, seeded_restaurant)
+        too_many = await client.post(
+            "/api/v1/delivery/accept-batch",
+            json={"order_ids": [first, second]},
+            headers={"Authorization": f"Bearer {delivery_token}"},
+        )
+        assert too_many.status_code == 400
+        assert "solo puedes aceptar 1 pedido" in too_many.json()["detail"].lower()
+
+        accepted = await client.post(
+            "/api/v1/delivery/accept-batch",
+            json={"order_ids": [first]},
+            headers={"Authorization": f"Bearer {delivery_token}"},
+        )
+        assert accepted.status_code == 200, accepted.text
+        full = await client.post(
+            "/api/v1/delivery/accept-batch",
+            json={"order_ids": [second]},
+            headers={"Authorization": f"Bearer {delivery_token}"},
+        )
+        assert full.status_code == 400
+        assert "límite es 1" in full.json()["detail"].lower()
+
+    async def test_batch_rejects_non_courier(
+        self, client: AsyncClient, user_token, seeded_restaurant
+    ):
+        order_id = await self._create_ready_order(client, user_token, seeded_restaurant)
+        resp = await client.post(
+            "/api/v1/delivery/accept-batch",
+            json={"order_ids": [order_id]},
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert resp.status_code == 403

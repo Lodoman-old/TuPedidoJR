@@ -160,6 +160,8 @@ let rechargesEnabled = false;
 let courierCatalog = null;
 let courierProviderAvailable = true;
 let courierRecargaRows = [];
+let selectedAvailableOrders = new Set();
+let availableOrdersCache = [];
 
 function esc(v) {
   return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
@@ -460,6 +462,11 @@ async function loadAvailable(silent = false) {
       listAvailableDeliveryGroups(gpsCoords?.lat, gpsCoords?.lng).catch(() => []),
     ]);
     const groupRows = Array.isArray(groups) ? groups : [];
+    const availableOrderIds = new Set(orders.map(o => o.id));
+    [...selectedAvailableOrders].forEach(id => {
+      if (!availableOrderIds.has(id)) selectedAvailableOrders.delete(id);
+    });
+    availableOrdersCache = orders;
     const ids = [...orders.map(o => o.id), ...groupRows.map(g => `g:${g.group_id}`)];
     setTabBadge('availableBadge', ids.length);
     if (!firstAvailableLoad) {
@@ -484,6 +491,28 @@ async function loadAvailable(silent = false) {
     if (!gpsCoords) {
       html += '<div class="alert alert-warning py-2 small">Activa <strong>Mi ubicación</strong> para ver la distancia y el tiempo al negocio.</div>';
     }
+    const maxServices = Number(serviceLimits.max) || 5;
+    const activeServices = Number(serviceLimits.active) || 0;
+    const remainingSlots = Math.max(0, maxServices - activeServices);
+    if (orders.length) {
+      const allSelected = orders.every(o => selectedAvailableOrders.has(o.id));
+      html += `<div class="dp-card border-success mb-2" id="batchAcceptBar">
+        <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+          <strong><i class="bi bi-signpost-split"></i> Arma un viaje con varios pedidos</strong>
+          <span class="badge bg-light text-dark border" id="batchSelectedBadge">${selectedAvailableOrders.size} seleccionado(s)</span>
+        </div>
+        <div class="small text-muted mt-1">Marca varios pedidos disponibles y acéptalos juntos. Después podrás ver su ruta agrupada en <strong>Mis repartos</strong>.</div>
+        <div class="small mt-1">${remainingSlots > 0
+          ? `Puedes aceptar hasta <strong>${remainingSlots}</strong> pedido(s) más (límite: ${maxServices} servicios activos).`
+          : `<span class="text-danger fw-bold">Ya tienes ${activeServices} de ${maxServices} servicios activos. Termina uno para aceptar más.</span>`}</div>
+        <div class="d-flex gap-2 flex-wrap mt-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="batchSelectAllBtn" onclick="toggleSelectAllAvailable()">${allSelected ? 'Quitar todos' : 'Seleccionar todos'}</button>
+          <button type="button" class="btn btn-sm btn-success" id="batchAcceptBtn" onclick="acceptSelectedOrders()" ${selectedAvailableOrders.size ? '' : 'disabled'}>
+            <i class="bi bi-check2-all"></i> Aceptar seleccionados (<span id="batchAcceptCount">${selectedAvailableOrders.size}</span>)
+          </button>
+        </div>
+      </div>`;
+    }
     for (const g of groupRows) {
       const count = (g.businesses || []).length;
       const distance = g.distance_km != null ? `${g.distance_km} km` : '—';
@@ -506,7 +535,9 @@ async function loadAvailable(silent = false) {
       const badgeColor = statusBadgeColors[o.status] || 'secondary';
       const distance = o.distance_km != null ? `${o.distance_km} km` : '—';
       const eta = o.eta_min != null ? `~${o.eta_min} min` : '—';
-      html += `<div class="dp-card">
+      const selectedForTrip = selectedAvailableOrders.has(o.id);
+      const selectionLocked = !selectedForTrip && selectedAvailableOrders.size >= remainingSlots;
+      html += `<div class="dp-card${selectedForTrip ? ' border-success' : ''}">
         <div class="d-flex justify-content-between">
           <h6>#${o.id.slice(0, 8)} <span class="badge bg-${badgeColor}">${statusLabels[o.status] || "Desconocido"}</span></h6>
           <small>${money0(o.total)}</small>
@@ -516,6 +547,10 @@ async function loadAvailable(silent = false) {
         <small>Artículos: ${(o.items || []).length}</small>
         ${Number(o.surcharge_total || 0) > 0 ? `<div class="small text-warning fw-bold mt-1">Incluye ${esc(surchargeLabelText(o.surcharge_label))}: +${money0(o.surcharge_total)} (para ti +${money0(o.surcharge_courier)})</div>` : ''}
         ${o.requires_courier_approval && ['pending', 'awaiting_courier'].includes(o.status) ? `<div class="small text-warning fw-bold mt-1">${o.status === 'pending' ? 'Pedido lejano: acéptalo para reservarlo. El negocio todavía debe confirmarlo.' : 'Pedido lejano: si lo aceptas, el negocio empezará a prepararlo y tú te comprometes a entregarlo.'}</div>` : ''}
+        <label class="d-flex align-items-center gap-2 mt-2 mb-0 ${selectionLocked ? 'text-muted' : ''}">
+          <input type="checkbox" class="form-check-input batch-order-check" data-id="${o.id}" ${selectedForTrip ? 'checked' : ''} ${selectionLocked ? 'disabled' : ''} onchange="toggleAvailableSelection('${o.id}', this.checked)">
+          <span class="small">Incluir en viaje</span>
+        </label>
         <button class="btn btn-sm btn-success mt-2" onclick="acceptOrder('${o.id}')">Aceptar pedido</button>
       </div>`;
     }
@@ -523,6 +558,87 @@ async function loadAvailable(silent = false) {
   } catch (e) {
     if (!silent) el.innerHTML = `<div class="alert alert-danger">${e.message}</div>`;
   }
+}
+
+function updateBatchAcceptBar() {
+  const count = selectedAvailableOrders.size;
+  const countEl = document.getElementById('batchAcceptCount');
+  if (countEl) countEl.textContent = String(count);
+  const badge = document.getElementById('batchSelectedBadge');
+  if (badge) badge.textContent = `${count} seleccionado(s)`;
+  const btn = document.getElementById('batchAcceptBtn');
+  if (btn) btn.disabled = count === 0;
+  const orders = availableOrdersCache || [];
+  const allSelected = orders.length > 0 && orders.every(o => selectedAvailableOrders.has(o.id));
+  const selectAll = document.getElementById('batchSelectAllBtn');
+  if (selectAll) selectAll.textContent = allSelected ? 'Quitar todos' : 'Seleccionar todos';
+  const remaining = Math.max(0, (Number(serviceLimits.max) || 5) - (Number(serviceLimits.active) || 0));
+  document.querySelectorAll('.batch-order-check').forEach(cb => {
+    const checked = selectedAvailableOrders.has(cb.dataset.id);
+    cb.checked = checked;
+    cb.disabled = !checked && count >= remaining;
+    cb.closest('.dp-card')?.classList.toggle('border-success', checked);
+  });
+}
+
+function toggleAvailableSelection(orderId, checked) {
+  if (checked) selectedAvailableOrders.add(orderId);
+  else selectedAvailableOrders.delete(orderId);
+  updateBatchAcceptBar();
+}
+
+function toggleSelectAllAvailable() {
+  const orders = availableOrdersCache || [];
+  if (!orders.length) return;
+  const allSelected = orders.every(o => selectedAvailableOrders.has(o.id));
+  if (allSelected) {
+    selectedAvailableOrders.clear();
+  } else {
+    const remaining = Math.max(0, (Number(serviceLimits.max) || 5) - (Number(serviceLimits.active) || 0));
+    if (remaining <= 0) {
+      showToast('Ya tienes el máximo de servicios activos.', 'danger');
+      return;
+    }
+    selectedAvailableOrders.clear();
+    orders.slice(0, remaining).forEach(o => selectedAvailableOrders.add(o.id));
+    if (orders.length > remaining) {
+      showToast(`Solo puedes aceptar ${remaining} pedido(s) más por el límite de servicios activos.`, 'warning');
+    }
+  }
+  updateBatchAcceptBar();
+}
+
+function confirmAcceptBatch(count) {
+  const active = Number(serviceLimits.active) || 0;
+  const max = Number(serviceLimits.max) || 5;
+  const warn = Number(serviceLimits.warn) || 0;
+  if (active + count > max) {
+    showToast(`Solo puedes aceptar ${Math.max(0, max - active)} pedido(s) más. Tienes ${active} de ${max} servicios activos.`, 'danger');
+    return false;
+  }
+  if (warn > 0 && active + count >= warn) {
+    return confirm(`Ya tienes ${active} servicios activos. Si aceptas ${count}, tendrás ${active + count} de ${max}. ¿Continuar?`);
+  }
+  return true;
+}
+
+async function acceptSelectedOrders() {
+  const ids = [...selectedAvailableOrders];
+  if (!ids.length) {
+    showToast('Selecciona al menos un pedido', 'warning');
+    return;
+  }
+  if (!confirmAcceptBatch(ids.length)) return;
+  try {
+    const res = await acceptDeliveryOrdersBatch(ids);
+    const accepted = Number(res?.accepted) || ids.length;
+    selectedAvailableOrders.clear();
+    showToast(`${accepted} pedido(s) aceptados — ve a Mis repartos`);
+    if (gpsWatchId == null) startGps();
+    loadAvailable(true);
+    refreshTabBadges();
+    switchTab('myorders');
+  } catch (e) { showToast('Error: ' + e.message, 'danger'); }
 }
 
 async function acceptGroupOrder(groupId) {
@@ -542,6 +658,7 @@ async function acceptOrder(oid) {
   if (!confirmAcceptService()) return;
   try {
     await acceptDeliveryOrder(oid);
+    selectedAvailableOrders.delete(oid);
     showToast('Pedido aceptado — ve a Mis repartos');
     if (gpsWatchId == null) startGps();
     const availBadge = document.getElementById('availableBadge');
@@ -557,6 +674,17 @@ async function acceptOrder(oid) {
 }
 
 // ===== TAB: Mis repartos =====
+function groupedRouteCard() {
+  return `<div class="dp-card border-success">
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+      <h6 class="mb-0"><i class="bi bi-signpost-split"></i> Ruta agrupada</h6>
+      <span class="badge bg-success">Varios servicios</span>
+    </div>
+    <div class="small text-muted mt-1">Combina tus pedidos, envíos y mandados activos en un solo mapa con el orden sugerido de recogidas y entregas.</div>
+    <button class="btn btn-sm btn-success mt-2" onclick="openGroupedDeliveryRoute()"><i class="bi bi-map"></i> Ver ruta agrupada</button>
+  </div>`;
+}
+
 function renderDeliveryGroupCard(groupOrders) {
   const active = groupOrders.filter(o => !['cancelled', 'delivery_failed'].includes(o.status));
   if (!active.length) return '';
@@ -646,8 +774,11 @@ async function loadMyOrders() {
         .map(o => o.parent_order_id ? `g:${o.parent_order_id}` : `o:${o.id}`)
     );
     setTabBadge('myordersActiveBadge', activeKeys.size);
-    if (!orders.length) { el.innerHTML = '<p class="text-muted text-center py-4">No tienes repartos activos</p>'; return; }
-    let html = '';
+    if (!orders.length) {
+      el.innerHTML = groupedRouteCard() + '<p class="text-muted text-center py-4">No tienes repartos activos</p>';
+      return;
+    }
+    let html = groupedRouteCard();
     const groups = {};
     const singles = [];
     for (const o of orders) {
@@ -759,7 +890,11 @@ function renderDeliveryRouteModal(data) {
   }
   const stopsEl = document.getElementById('deliveryRouteStops');
   if (stopsEl) {
-    stopsEl.innerHTML = stops.map((stop, index) => `
+    const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+    const warningHtml = warnings.length
+      ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> ${warnings.map(w => esc(w)).join('<br>')}</div>`
+      : '';
+    stopsEl.innerHTML = warningHtml + stops.map((stop, index) => `
       <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-start gap-2 flex-wrap">
         <div class="min-w-0">
           <div class="small">
@@ -844,6 +979,10 @@ async function openDeliveryRoute(endpoint) {
 
 async function openGroupDeliveryRoute(groupId) {
   await openDeliveryRoute(`/delivery/groups/${groupId}/route`);
+}
+
+async function openGroupedDeliveryRoute() {
+  await openDeliveryRoute('/delivery/route/grouped');
 }
 
 async function openOrderDeliveryRoute(orderId) {
@@ -1433,8 +1572,11 @@ async function loadMandadosWeb() {
   try {
     const mandados = await listMandados();
     const available = mandados.filter(m => m.status === 'pending' && !m.delivery_person_id);
-    const active = mandados.filter(m => m.delivery_person_id && ['accepted', 'purchased'].includes(m.status));
-    let html = '';
+    const active = mandados.filter(m => m.delivery_person_id && ['accepted', 'buying', 'purchased'].includes(m.status));
+    let html = active.length ? `<div class="dp-card border-success d-flex justify-content-between align-items-center gap-2 flex-wrap">
+      <div><strong><i class="bi bi-signpost-split"></i> Ruta agrupada</strong><div class="small text-muted">Incluye tus pedidos, envíos y mandados activos.</div></div>
+      <button class="btn btn-sm btn-success" onclick="openGroupedDeliveryRoute()"><i class="bi bi-map"></i> Ver ruta agrupada</button>
+    </div>` : '';
 
     html += '<h6>Mandados disponibles</h6>';
     if (available.length) {
@@ -1625,7 +1767,11 @@ async function loadShipmentsWeb() {
     const available = rows.filter(s => s.status === 'pending' && !s.delivery_person_id);
     const active = rows.filter(s => s.delivery_person_id && ['accepted', 'picked_up'].includes(s.status));
     const done = rows.filter(s => s.delivery_person_id && ['delivered', 'failed'].includes(s.status)).slice(0, 5);
-    let html = '<h6>Envíos disponibles</h6>';
+    let html = active.length ? `<div class="dp-card border-success d-flex justify-content-between align-items-center gap-2 flex-wrap">
+      <div><strong><i class="bi bi-signpost-split"></i> Ruta agrupada</strong><div class="small text-muted">Incluye tus pedidos, envíos y mandados activos.</div></div>
+      <button class="btn btn-sm btn-success" onclick="openGroupedDeliveryRoute()"><i class="bi bi-map"></i> Ver ruta agrupada</button>
+    </div>` : '';
+    html += '<h6>Envíos disponibles</h6>';
     if (available.length) {
       for (const s of available) {
         html += `<div class="dp-card">

@@ -28,6 +28,7 @@ class ReviewOut(BaseModel):
     photos: list[str] = Field(default_factory=list)
     reply: str | None = None
     replied_at: datetime | None = None
+    attended_at: datetime | None = None
     author: str | None = None
     points_awarded: int = 0
     created_at: datetime

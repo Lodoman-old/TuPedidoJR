@@ -14,6 +14,7 @@ from sqlalchemy import select, text
 from app.db.session import async_session
 from app.core.config import settings
 from app.models.delivery_person import DeliveryPerson
+from app.models.lodging_review import LodgingReview
 from app.models.mandado import Mandado
 from app.models.order import Order
 from app.models.order_chat_message import OrderChatMessage
@@ -28,13 +29,13 @@ from app.models.push_token import PushToken
 from app.models.phone_verification import PhoneVerification
 from app.models.reservation import Reservation
 from app.models.restaurant import Restaurant
+from app.models.review import Review
 from app.models.shipment import Shipment
 from app.models.store_request import StoreRequest
 from app.models.restaurant_user import RestaurantUser
 from app.models.setting import Setting
 from app.models.user import User
-from app.services.restaurant_access import ORDER_ROLES
-from app.services.restaurant_access import ORDER_ROLES
+from app.services.restaurant_access import MANAGE_ROLES, ORDER_ROLES
 from app.services.chat_realtime import publish
 
 logger = logging.getLogger(__name__)
@@ -2845,3 +2846,81 @@ async def bootstrap_push_settings() -> None:
     except Exception:
         logger.exception("FCM: no se pudo inicializar desde variables de entorno")
 
+
+
+def _review_author_name(name: str | None) -> str:
+    parts = str(name or "").strip().split()
+    if not parts:
+        return "Un cliente"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0]}."
+
+
+async def notify_business_review(review_id: str, source: str = "order") -> None:
+    """Avisa al negocio de una resena nueva; destaca las bajas (3 estrellas o menos)."""
+    try:
+        async with async_session() as db:
+            if source == "lodging":
+                review = await db.get(LodgingReview, review_id)
+            else:
+                review = await db.get(Review, review_id)
+            if not review or not review.restaurant_id:
+                return
+            restaurant = await db.get(Restaurant, review.restaurant_id)
+            if not restaurant:
+                return
+            rating = int(review.rating or 0)
+            if source == "lodging":
+                booking = await db.get(RentalBooking, review.booking_id)
+                author = _review_author_name(booking.client_name if booking else None)
+            else:
+                author_name = await db.scalar(
+                    select(User.name).where(User.id == review.user_id)
+                )
+                author = _review_author_name(author_name)
+            members = await db.execute(
+                select(RestaurantUser.user_id).where(
+                    RestaurantUser.restaurant_id == restaurant.id,
+                    RestaurantUser.is_active.is_(True),
+                    RestaurantUser.role.in_(MANAGE_ROLES),
+                )
+            )
+            user_ids = {restaurant.owner_id, *members.scalars().all()}
+            comment = " ".join(str(review.comment or "").split())
+            if len(comment) > 90:
+                comment = comment[:90].rstrip() + "…"
+            if rating <= 2:
+                title = f"Reseña baja ({rating}★) · {restaurant.name}"
+                style = "red"
+            elif rating == 3:
+                title = f"Reseña de 3★ · {restaurant.name}"
+                style = "amber"
+            else:
+                title = f"Nueva reseña ({rating}★) · {restaurant.name}"
+                style = "green"
+            body = (
+                f"{author}: {comment}"
+                if comment
+                else f"{author} calificó sin dejar comentario."
+            )
+            url = f"/web/restaurants/{restaurant.id}#reviewsSection"
+            data = {
+                "type": "business_review",
+                "review_id": str(review.id),
+                "restaurant_id": str(restaurant.id),
+                "rating": str(rating),
+                "url": url,
+            }
+            for user_id in user_ids:
+                if user_id:
+                    await send_to_user(db, user_id, title, body, data, style)
+    except Exception:
+        logger.exception("Push business-review notification failed for %s", review_id)
+
+
+def schedule_business_review(review_id: str, source: str = "order") -> None:
+    try:
+        asyncio.create_task(notify_business_review(review_id, source))
+    except RuntimeError:
+        logger.debug("No event loop for push notification")

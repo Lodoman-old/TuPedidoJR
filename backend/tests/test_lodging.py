@@ -541,8 +541,16 @@ class TestLodgingOwner:
         assert any(row["id"] == booking_id for row in bookings.json())
 
     async def test_guest_can_review_after_checkout(
-        self, client, lodging, owner_token, customer_token,
+        self, client, lodging, owner_token, customer_token, monkeypatch,
     ):
+        from app.services import push_service
+
+        scheduled = []
+        monkeypatch.setattr(
+            push_service,
+            "schedule_business_review",
+            lambda review_id, source="order": scheduled.append((str(review_id), source)),
+        )
         restaurant, unit = lodging
         check_in = date.today() + timedelta(days=60)
         check_out = check_in + timedelta(days=2)
@@ -590,6 +598,25 @@ class TestLodgingOwner:
         assert review.json()["author"].startswith("Huésped")
         assert review.json()["photos"] == ["/static/uploads/habitacion.webp"]
         lodging_review_id = review.json()["id"]
+        assert scheduled == [(lodging_review_id, "lodging")]
+
+        denied_attend = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/reviews/{lodging_review_id}/attend",
+            headers=_headers(customer_token),
+        )
+        assert denied_attend.status_code == 403
+        attended = await client.post(
+            f"/api/v1/lodging/{restaurant.id}/reviews/{lodging_review_id}/attend",
+            headers=_headers(owner_token),
+        )
+        assert attended.status_code == 200, attended.text
+        assert attended.json()["attended_at"] is not None
+        reopened = await client.delete(
+            f"/api/v1/lodging/{restaurant.id}/reviews/{lodging_review_id}/attend",
+            headers=_headers(owner_token),
+        )
+        assert reopened.status_code == 200, reopened.text
+        assert reopened.json()["attended_at"] is None
 
         duplicate = await client.post(
             f"/api/v1/lodging/{restaurant.id}/bookings/{booking_id}/review",
@@ -611,9 +638,11 @@ class TestLodgingOwner:
         )
         assert replied.status_code == 200, replied.text
         assert replied.json()["reply"] == "Gracias por hospedarte con nosotros"
+        assert replied.json()["attended_at"] is not None
 
         listing = await client.get(f"/api/v1/lodging/{restaurant.id}/reviews")
         assert listing.json()[0]["reply"] == "Gracias por hospedarte con nosotros"
+        assert listing.json()[0]["attended_at"] is not None
 
         detail = await client.get(f"/api/v1/lodging/{restaurant.id}")
         assert detail.status_code == 200

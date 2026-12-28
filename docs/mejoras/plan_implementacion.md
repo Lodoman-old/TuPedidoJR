@@ -419,6 +419,53 @@ tres negocios ($15) + costo por servicio ($5).
    temporalmente” con hora de regreso y bloquean la compra del negocio
    pausado.
 
+## 12. Rutas para envíos y mandados y ficha imprimible (implementado)
+
+1. Endpoints `GET /api/v1/delivery/shipments/{id}/route` y
+   `GET /api/v1/delivery/mandados/{id}/route` reutilizan el cálculo de rutas
+   del repartidor. En envíos muestran negocio → cliente; en mandados,
+   tienda de compra → cliente cuando la tienda está confirmada.
+2. El panel del repartidor agrega “Ver ruta” en envíos activos y mandados
+   con tienda confirmada.
+3. Ficha imprimible de envíos: `GET /api/v1/restaurants/{store_id}/shipments/{shipment_id}/label`
+   devuelve datos del envío y un QR de seguimiento (PNG en base64). El panel
+   del negocio imprime la ficha con folio ENV-, destinatario, dirección,
+   referencias, paquete, cobro contra entrega (o “ya pagado”) y link de
+   seguimiento, sin imprimir los códigos de recolección/entrega.
+
+## 13. Alertas y respuestas rápidas de reseñas (implementado)
+
+1. Migración 120 agrega `attended_at` y `attended_by` a `reviews` y
+   `lodging_reviews`.
+2. Al crear una reseña de pedido o de estancia se envía un aviso push al
+   dueño y encargados: “Nueva reseña”, “Reseña de 3★” o “Reseña baja” (rojo
+   si es de 2★ o menos), con enlace a la sección de reseñas del negocio.
+   La página del negocio también detecta reseñas nuevas y avisa en pantalla.
+3. Endpoints `POST /api/v1/reviews/{id}/attend`, `DELETE /api/v1/reviews/{id}/attend`
+   y sus equivalentes de alojamiento marcan o reabren la reseña. Responder
+   también la marca como atendida.
+4. La sección “Opiniones de clientes” agrega filtros (Todas, Por atender,
+   Sin responder, Bajas ≤3★, Atendidas), etiquetas de estado, alerta de
+   reseñas bajas sin atender y respuestas rápidas sugeridas según la
+   calificación.
+
+## 14. Rutas agrupadas para el repartidor (implementado)
+
+1. `POST /api/v1/delivery/accept-batch` acepta varios pedidos disponibles en
+   una sola operación (todo o nada). Valida disponibilidad, límite de
+   servicios activos, modo de reparto y vencimiento de aprobación; aplica
+   el bono por pedido y la prima de hora pico igual que la aceptación
+   individual.
+2. `GET /api/v1/delivery/route/grouped` combina todos los servicios activos
+   del repartidor (pedidos, pedidos múltiples, envíos y mandados) en una
+   ruta única. Ordena las paradas por cercanía desde la ubicación del
+   repartidor respetando que cada recogida/compra ocurra antes de su
+   entrega; omite mandados sin tienda confirmada y devuelve avisos.
+3. El panel del repartidor agrega casillas “Incluir en viaje”, botón
+   “Aceptar seleccionados (N)” y “Seleccionar todos” en Disponibles, y
+   “Ver ruta agrupada” en Mis repartos, Mandados y Envíos, usando el mismo
+   modal de mapa con Google Maps y Waze.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.

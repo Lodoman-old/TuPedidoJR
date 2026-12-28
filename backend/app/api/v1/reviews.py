@@ -14,6 +14,7 @@ from app.models.restaurant import Restaurant
 from app.models.review import Review
 from app.models.user import User
 from app.schemas.review import ReviewCreate, ReviewOut, ReviewReplyIn
+from app.services import push_service
 from app.services.loyalty_service import award_review_points
 from app.services.restaurant_access import MANAGE_ROLES, have_role
 
@@ -58,6 +59,7 @@ def _review_out(
         "photos": list(review.photos or []),
         "reply": review.reply,
         "replied_at": review.replied_at,
+        "attended_at": review.attended_at,
         "author": author,
         "points_awarded": int(points_awarded or 0),
         "created_at": review.created_at,
@@ -124,6 +126,8 @@ async def create_review(
 
     await db.commit()
     await db.refresh(review)
+    if body.restaurant_id:
+        push_service.schedule_business_review(str(review.id))
     return _review_out(
         review,
         _author_name(current_user.name),
@@ -187,13 +191,9 @@ async def get_delivery_reviews(
     return [_review_out(review, None) for review in result.scalars().all()]
 
 
-@router.post("/{review_id}/reply", response_model=ReviewOut)
-async def reply_review(
-    review_id: str,
-    body: ReviewReplyIn,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
+async def _managed_review(
+    db: AsyncSession, review_id: str, current_user: User
+) -> Review:
     try:
         review_uuid = uuid.UUID(review_id)
     except ValueError:
@@ -202,15 +202,63 @@ async def reply_review(
     if not review or not review.restaurant_id:
         raise HTTPException(status_code=404, detail="Reseña no encontrada")
     if not await have_role(db, review.restaurant_id, current_user, MANAGE_ROLES):
-        raise HTTPException(status_code=403, detail="No puedes responder esta reseña")
+        raise HTTPException(status_code=403, detail="No puedes gestionar esta reseña")
+    return review
 
+
+async def _review_response(db: AsyncSession, review: Review) -> dict:
+    author = await db.scalar(select(User.name).where(User.id == review.user_id))
+    return _review_out(review, _author_name(author))
+
+
+@router.post("/{review_id}/reply", response_model=ReviewOut)
+async def reply_review(
+    review_id: str,
+    body: ReviewReplyIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    review = await _managed_review(db, review_id, current_user)
     reply = body.reply.strip()
     if len(reply) < 2:
         raise HTTPException(status_code=400, detail="Escribe una respuesta")
+    now = datetime.now(timezone.utc)
     review.reply = reply
-    review.replied_at = datetime.now(timezone.utc)
+    review.replied_at = now
     review.replied_by = current_user.id
+    if not review.attended_at:
+        review.attended_at = now
+        review.attended_by = current_user.id
     await db.commit()
     await db.refresh(review)
-    author = await db.scalar(select(User.name).where(User.id == review.user_id))
-    return _review_out(review, _author_name(author))
+    return await _review_response(db, review)
+
+
+@router.post("/{review_id}/attend", response_model=ReviewOut)
+async def attend_review(
+    review_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    review = await _managed_review(db, review_id, current_user)
+    if not review.attended_at:
+        review.attended_at = datetime.now(timezone.utc)
+        review.attended_by = current_user.id
+        await db.commit()
+        await db.refresh(review)
+    return await _review_response(db, review)
+
+
+@router.delete("/{review_id}/attend", response_model=ReviewOut)
+async def reopen_review(
+    review_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    review = await _managed_review(db, review_id, current_user)
+    if review.attended_at:
+        review.attended_at = None
+        review.attended_by = None
+        await db.commit()
+        await db.refresh(review)
+    return await _review_response(db, review)

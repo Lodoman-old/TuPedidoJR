@@ -250,6 +250,7 @@ async def lodging_review_rows(
             "photos": list(review.photos or []),
             "reply": review.reply,
             "replied_at": review.replied_at,
+            "attended_at": review.attended_at,
             "author": reviewer_name(booking.client_name),
             "unit_name": unit_name,
             "created_at": review.created_at,

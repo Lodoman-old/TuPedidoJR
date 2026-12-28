@@ -13,6 +13,10 @@ class LocationUpdate(BaseModel):
     speed_kmh: float | None = None
 
 
+class DeliveryBatchAcceptIn(BaseModel):
+    order_ids: list[UUID] = Field(..., min_length=1, max_length=5)
+
+
 class DeliveryPersonOut(BaseModel):
     id: UUID
     name: str

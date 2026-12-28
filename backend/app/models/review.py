@@ -19,3 +19,7 @@ class Review(TimestampMixin, Base):
     replied_by = Column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    attended_at = Column(DateTime(timezone=True), nullable=True)
+    attended_by = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

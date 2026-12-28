@@ -21,6 +21,7 @@ from app.models.shipment import Shipment
 from app.models.user import User
 from app.schemas.delivery import (
     AvailabilityUpdate,
+    DeliveryBatchAcceptIn,
     DeliveryEarningsItem,
     DeliveryEarningsOut,
     DeliveryPayoutOut,
@@ -37,7 +38,11 @@ from app.schemas.cash_advance import CashAdvanceCreate, CashAdvanceOut
 from app.services.cash_advance_service import create_advance_request
 from app.services.courier_limits import active_service_count, ensure_can_accept, service_limits
 from app.services.geo_service import find_nearby_delivery_persons
-from app.services import delivery_route_service, multi_order_delivery_service
+from app.services import (
+    delivery_batch_service,
+    delivery_route_service,
+    multi_order_delivery_service,
+)
 from app.services.loyalty_service import award_on_delivery
 from app.services.order_service import get_setting_value
 from app.services.order_serialization import order_out
@@ -240,6 +245,17 @@ async def deliver_multi_group(
 ):
     return await multi_order_delivery_service.deliver_group(
         db, UUID(group_id), current_user
+    )
+
+
+@router.post("/accept-batch")
+async def accept_orders_batch(
+    body: DeliveryBatchAcceptIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await delivery_batch_service.accept_orders_batch(
+        db, current_user, body.order_ids
     )
 
 
@@ -670,6 +686,19 @@ async def update_delivery_profile(
     await db.commit()
     await db.refresh(dp)
     return _profile_out(dp, current_user)
+
+
+@router.get("/route/grouped")
+async def delivery_grouped_route(
+    lat: float | None = None,
+    lng: float | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    dp = await _get_dp(current_user, db)
+    return await delivery_route_service.grouped_route(
+        db, dp, lat=lat, lng=lng
+    )
 
 
 @router.get("/orders/{order_id}/route")

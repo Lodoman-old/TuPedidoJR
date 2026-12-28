@@ -413,3 +413,240 @@ async def test_route_geometry_uses_osrm_geojson(client, db_session, monkeypatch)
     assert result["coordinates"][-1] == [20.640, -100.990]
     assert captured["params"]["overview"] == "full"
     assert captured["params"]["geometries"] == "geojson"
+
+
+async def test_grouped_route_combines_orders_shipments_and_mandados(
+    client, db_session
+):
+    from app.models.order_group import OrderGroup
+
+    data = await _setup(client, db_session)
+    order_ready = Order(
+        id=uuid.uuid4(),
+        user_id=data["customer_id"],
+        restaurant_id=data["restaurants"][0].id,
+        delivery_person_id=data["dp"].id,
+        status="ready",
+        delivery_mode="platform",
+        subtotal=Decimal("100.00"),
+        delivery_fee=Decimal("25.00"),
+        total=Decimal("125.00"),
+        delivery_address="Calle Cliente 10",
+        delivery_location="SRID=4326;POINT(-100.988 20.638)",
+        payment_method="cash",
+        payment_status="pending",
+    )
+    order_picked = Order(
+        id=uuid.uuid4(),
+        user_id=data["customer_id"],
+        restaurant_id=data["restaurants"][1].id,
+        delivery_person_id=data["dp"].id,
+        status="picked_up",
+        delivery_mode="platform",
+        subtotal=Decimal("80.00"),
+        delivery_fee=Decimal("20.00"),
+        total=Decimal("100.00"),
+        delivery_address="Calle Cliente 20",
+        delivery_location="SRID=4326;POINT(-100.980 20.636)",
+        payment_method="cash",
+        payment_status="pending",
+    )
+    group = OrderGroup(
+        id=uuid.uuid4(),
+        user_id=data["customer_id"],
+        status="preparing",
+        delivery_address="Calle Grupo 30",
+        delivery_location="SRID=4326;POINT(-100.986 20.634)",
+        total=Decimal("200.00"),
+        payment_method="cash",
+        payment_status="pending",
+    )
+    db_session.add_all([order_ready, order_picked, group])
+    await db_session.flush()
+    group_orders = []
+    for index, restaurant in enumerate(data["restaurants"]):
+        child = Order(
+            id=uuid.uuid4(),
+            user_id=data["customer_id"],
+            restaurant_id=restaurant.id,
+            parent_order_id=group.id,
+            delivery_person_id=data["dp"].id,
+            status="ready",
+            delivery_mode="platform",
+            subtotal=Decimal("75.00"),
+            delivery_fee=Decimal("25.00") if index == 0 else Decimal("10.00"),
+            total=Decimal("100.00"),
+            delivery_address="Calle Grupo 30",
+            delivery_location="SRID=4326;POINT(-100.986 20.634)",
+            payment_method="cash",
+            payment_status="pending",
+        )
+        db_session.add(child)
+        group_orders.append(child)
+    shipment = Shipment(
+        id=uuid.uuid4(),
+        store_id=data["restaurants"][1].id,
+        created_by_id=data["customer_id"],
+        delivery_person_id=data["dp"].id,
+        status="accepted",
+        recipient_name="Laura Envío",
+        recipient_phone="4120000000",
+        delivery_address="Calle Envío 40",
+        delivery_location="SRID=4326;POINT(-100.978 20.632)",
+        package_description="Ropa",
+    )
+    mandado = Mandado(
+        id=uuid.uuid4(),
+        user_id=data["customer_id"],
+        delivery_person_id=data["dp"].id,
+        description="Comprar medicina",
+        estimated_budget=Decimal("100.00"),
+        delivery_fee=Decimal("20.00"),
+        delivery_fee_estimated=Decimal("20.00"),
+        estimated_total=Decimal("130.00"),
+        status="accepted",
+        pickup_address="Farmacia Centro",
+        pickup_location="SRID=4326;POINT(-100.992 20.643)",
+        pickup_confirmed_at=datetime.now(timezone.utc),
+        delivery_address="Calle Mandado 50",
+        delivery_location="SRID=4326;POINT(-100.976 20.630)",
+    )
+    unconfirmed = Mandado(
+        id=uuid.uuid4(),
+        user_id=data["customer_id"],
+        delivery_person_id=data["dp"].id,
+        description="Comprar pan",
+        estimated_budget=Decimal("50.00"),
+        delivery_fee=Decimal("20.00"),
+        delivery_fee_estimated=Decimal("20.00"),
+        estimated_total=Decimal("80.00"),
+        status="accepted",
+        delivery_address="Calle Pan 60",
+        delivery_location="SRID=4326;POINT(-100.974 20.628)",
+    )
+    db_session.add_all([shipment, mandado, unconfirmed])
+    await db_session.commit()
+
+    resp = await client.get(
+        "/api/v1/delivery/route/grouped",
+        params={"lat": 20.644, "lng": -100.994},
+        headers=_headers(data["courier_token"]),
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload["mode"] == "grouped"
+    assert payload["title"].startswith("Ruta agrupada")
+    assert payload["service_count"] == 5
+    stops = payload["stops"]
+    assert [stop["sequence"] for stop in stops] == list(
+        range(1, len(stops) + 1)
+    )
+    # Recogida de pedido, entrega de pedido, grupo, envío y mandado confirmado.
+    assert len(stops) == 10
+    order_pickup_index = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "order"
+        and stop["type"] == "pickup"
+        and stop["order_id"] == str(order_ready.id)
+    )
+    order_delivery_index = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "order"
+        and stop["type"] == "delivery"
+        and stop["order_id"] == str(order_ready.id)
+    )
+    assert order_pickup_index < order_delivery_index
+    picked_delivery = next(
+        stop for stop in stops
+        if stop["service_type"] == "order"
+        and stop["type"] == "delivery"
+        and stop["order_id"] == str(order_picked.id)
+    )
+    assert picked_delivery["label"] == "Entregar pedido"
+    assert not any(
+        stop["order_id"] == str(order_picked.id) and stop["type"] == "pickup"
+        for stop in stops
+    )
+    group_pickups = [
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "group" and stop["type"] == "pickup"
+    ]
+    group_delivery = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "group" and stop["type"] == "delivery"
+    )
+    assert len(group_pickups) == 2
+    assert all(index < group_delivery for index in group_pickups)
+    assert "pedido múltiple" in stops[group_delivery]["label"].lower()
+    shipment_pickup = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "shipment" and stop["type"] == "pickup"
+    )
+    shipment_delivery = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "shipment" and stop["type"] == "delivery"
+    )
+    assert shipment_pickup < shipment_delivery
+    assert "Laura Envío" in stops[shipment_delivery]["name"]
+    mandado_pickup = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "mandado" and stop["type"] == "pickup"
+    )
+    mandado_delivery = next(
+        i for i, stop in enumerate(stops)
+        if stop["service_type"] == "mandado" and stop["type"] == "delivery"
+    )
+    assert mandado_pickup < mandado_delivery
+    assert stops[mandado_pickup]["name"] == "Farmacia Centro"
+    assert not any(stop["order_id"] == str(unconfirmed.id) for stop in stops)
+    assert any("confirma la tienda" in w.lower() for w in payload["warnings"])
+    assert all("_requires" not in stop and "_provides" not in stop for stop in stops)
+    assert len(payload["geometry"]) >= 3
+
+
+async def test_grouped_route_requires_active_services(client, db_session):
+    data = await _setup(client, db_session)
+    resp = await client.get(
+        "/api/v1/delivery/route/grouped",
+        headers=_headers(data["courier_token"]),
+    )
+    assert resp.status_code == 400
+    assert "servicios activos" in resp.json()["detail"].lower()
+
+
+def test_optimized_sequence_respects_pickup_before_delivery():
+    from app.services.delivery_route_service import _optimized_sequence
+
+    origin = {"lat": 20.640, "lng": -100.990}
+    stops = [
+        {
+            "id": "b_del",
+            "lat": 20.635,
+            "lng": -100.985,
+            "_requires": ["bp"],
+            "_provides": ["bd"],
+        },
+        {
+            "id": "b_pick",
+            "lat": 20.632,
+            "lng": -100.982,
+            "_requires": [],
+            "_provides": ["bp"],
+        },
+        {
+            "id": "a_del",
+            "lat": 20.641,
+            "lng": -100.989,
+            "_requires": ["ap"],
+            "_provides": ["ad"],
+        },
+        {
+            "id": "a_pick",
+            "lat": 20.6405,
+            "lng": -100.9905,
+            "_requires": [],
+            "_provides": ["ap"],
+        },
+    ]
+    ordered = [stop["id"] for stop in _optimized_sequence(stops, origin)]
+    assert ordered == ["a_pick", "a_del", "b_pick", "b_del"]

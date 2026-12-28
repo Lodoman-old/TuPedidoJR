@@ -121,6 +121,9 @@ async function listAvailableDeliveryOrders() {
 async function acceptDeliveryOrder(orderId) {
   return await apiRequest('POST', `/delivery/accept/${orderId}`);
 }
+async function acceptDeliveryOrdersBatch(orderIds) {
+  return await apiRequest('POST', '/delivery/accept-batch', { order_ids: orderIds });
+}
 async function pickupDeliveryOrder(orderId) {
   return await apiRequest('POST', `/delivery/pickup/${orderId}`);
 }

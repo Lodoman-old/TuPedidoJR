@@ -18,6 +18,7 @@ from app.models.lodging_review import LodgingReview
 from app.models.rental_booking import RentalBooking, RentalBookingItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
+from app.services import push_service
 from app.services.audit_service import log_action
 from app.schemas.lodging import (
     LodgingBlockIn,
@@ -826,6 +827,7 @@ async def review_lodging_booking(
         restaurant.rating = round(float(average), 1)
     await db.commit()
     await db.refresh(review)
+    push_service.schedule_business_review(str(review.id), source="lodging")
     return {
         "id": review.id,
         "rating": int(review.rating),
@@ -833,10 +835,45 @@ async def review_lodging_booking(
         "photos": list(review.photos or []),
         "reply": review.reply,
         "replied_at": review.replied_at,
+        "attended_at": review.attended_at,
         "author": author,
         "unit_name": unit_name,
         "created_at": review.created_at,
     }
+
+
+async def _lodging_review_response(
+    db: AsyncSession, review: LodgingReview
+) -> dict:
+    booking = await db.get(RentalBooking, review.booking_id)
+    unit_name = booking.items[0].name if booking and booking.items else None
+    author = reviewer_name(booking.client_name if booking else None)
+    return {
+        "id": review.id,
+        "rating": int(review.rating),
+        "comment": review.comment,
+        "photos": list(review.photos or []),
+        "reply": review.reply,
+        "replied_at": review.replied_at,
+        "attended_at": review.attended_at,
+        "author": author,
+        "unit_name": unit_name,
+        "created_at": review.created_at,
+    }
+
+
+async def _managed_lodging_review(
+    db: AsyncSession, restaurant: Restaurant, review_id: str, current_user: User
+) -> LodgingReview:
+    await _manage(db, restaurant, current_user)
+    try:
+        review_uuid = uuid.UUID(review_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reseña no encontrada") from None
+    review = await db.get(LodgingReview, review_uuid)
+    if not review or review.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Reseña no encontrada")
+    return review
 
 
 @router.post(
@@ -851,37 +888,61 @@ async def reply_lodging_review(
     current_user: User = Depends(get_current_user),
 ):
     restaurant = await _lodging_restaurant(db, restaurant_id)
-    await _manage(db, restaurant, current_user)
-    try:
-        review_uuid = uuid.UUID(review_id)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Reseña no encontrada") from None
-    review = await db.get(LodgingReview, review_uuid)
-    if not review or review.restaurant_id != restaurant.id:
-        raise HTTPException(status_code=404, detail="Reseña no encontrada")
+    review = await _managed_lodging_review(db, restaurant, review_id, current_user)
 
     reply = body.reply.strip()
     if len(reply) < 2:
         raise HTTPException(status_code=400, detail="Escribe una respuesta")
+    now = datetime.now(timezone.utc)
     review.reply = reply
-    review.replied_at = datetime.now(timezone.utc)
+    review.replied_at = now
     review.replied_by = current_user.id
+    if not review.attended_at:
+        review.attended_at = now
+        review.attended_by = current_user.id
     await db.commit()
     await db.refresh(review)
-    booking = await db.get(RentalBooking, review.booking_id)
-    unit_name = booking.items[0].name if booking and booking.items else None
-    author = reviewer_name(booking.client_name if booking else None)
-    return {
-        "id": review.id,
-        "rating": int(review.rating),
-        "comment": review.comment,
-        "photos": list(review.photos or []),
-        "reply": review.reply,
-        "replied_at": review.replied_at,
-        "author": author,
-        "unit_name": unit_name,
-        "created_at": review.created_at,
-    }
+    return await _lodging_review_response(db, review)
+
+
+@router.post(
+    "/{restaurant_id}/reviews/{review_id}/attend",
+    response_model=LodgingReviewOut,
+)
+async def attend_lodging_review(
+    restaurant_id: str,
+    review_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    review = await _managed_lodging_review(db, restaurant, review_id, current_user)
+    if not review.attended_at:
+        review.attended_at = datetime.now(timezone.utc)
+        review.attended_by = current_user.id
+        await db.commit()
+        await db.refresh(review)
+    return await _lodging_review_response(db, review)
+
+
+@router.delete(
+    "/{restaurant_id}/reviews/{review_id}/attend",
+    response_model=LodgingReviewOut,
+)
+async def reopen_lodging_review(
+    restaurant_id: str,
+    review_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await _lodging_restaurant(db, restaurant_id)
+    review = await _managed_lodging_review(db, restaurant, review_id, current_user)
+    if review.attended_at:
+        review.attended_at = None
+        review.attended_by = None
+        await db.commit()
+        await db.refresh(review)
+    return await _lodging_review_response(db, review)
 
 
 @router.post("/{restaurant_id}/blocks", response_model=LodgingBookingOut, status_code=201)

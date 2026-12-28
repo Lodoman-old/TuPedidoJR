@@ -1183,6 +1183,7 @@ async function listAvailableDeliveryGroups(lat, lng) {
 async function acceptDeliveryGroup(groupId) { return await apiRequest('POST', `/delivery/accept-group/${groupId}`); }
 async function deliverDeliveryGroup(groupId) { return await apiRequest('POST', `/delivery/deliver-group/${groupId}`); }
 async function acceptDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/accept/${orderId}`); }
+async function acceptDeliveryOrdersBatch(orderIds) { return await apiRequest('POST', '/delivery/accept-batch', { order_ids: orderIds }); }
 async function pickupDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/pickup/${orderId}`); }
 async function deliverDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/deliver/${orderId}`); }
 async function requestCashAdvance(orderId, notes) {
@@ -2654,6 +2655,8 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
             target = '/web/reservations/' + data.reservation_id;
           } else if (data.type === 'restaurant_reservation' && data.restaurant_id) {
             target = '/web/restaurants/' + data.restaurant_id + '/reservations';
+          } else if (data.type === 'business_review' && data.url) {
+            target = data.url;
           } else if (data.type === 'restaurant_store_request' && data.store_id) {
             target = '/web/restaurants/' + data.store_id + '/requests';
           } else if (data.type === 'store_request' && data.request_id) {

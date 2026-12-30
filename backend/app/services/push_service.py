@@ -2924,3 +2924,73 @@ def schedule_business_review(review_id: str, source: str = "order") -> None:
         asyncio.create_task(notify_business_review(review_id, source))
     except RuntimeError:
         logger.debug("No event loop for push notification")
+
+
+async def notify_courier_reassigned(
+    order_id: str, old_courier_id: str, new_courier_id: str
+) -> None:
+    """Avisa al repartidor anterior, al nuevo y al cliente del cambio."""
+    try:
+        async with async_session() as db:
+            order = await db.get(Order, order_id)
+            if not order:
+                return
+            restaurant = await db.get(Restaurant, order.restaurant_id)
+            business_name = restaurant.name if restaurant else "el negocio"
+            if order.parent_order_id:
+                label = f"pedido múltiple #{str(order.parent_order_id)[:8]}"
+            else:
+                label = f"pedido #{str(order.id)[:8]}"
+            old_dp = await db.get(DeliveryPerson, old_courier_id)
+            if old_dp:
+                await send_to_user(
+                    db,
+                    old_dp.user_id,
+                    "Pedido reasignado",
+                    f"El {label} de {business_name} fue asignado a otro repartidor.",
+                    {
+                        "type": "assigned_order",
+                        "order_id": str(order.id),
+                        "status": order.status,
+                    },
+                    "amber",
+                )
+            new_dp = await db.get(DeliveryPerson, new_courier_id)
+            if new_dp:
+                await send_to_user(
+                    db,
+                    new_dp.user_id,
+                    "Pedido asignado",
+                    f"Se te asignó el {label} de {business_name}. Revisa su estado en Mis repartos.",
+                    {
+                        "type": "assigned_order",
+                        "order_id": str(order.id),
+                        "status": order.status,
+                    },
+                    "green",
+                )
+            await send_to_user(
+                db,
+                order.user_id,
+                "Nuevo repartidor asignado",
+                f"Tu {label} ahora lo entregará otro repartidor.",
+                {
+                    "type": "order_status",
+                    "order_id": str(order.id),
+                    "status": order.status,
+                },
+                "amber",
+            )
+    except Exception:
+        logger.exception("Push courier-reassigned failed for %s", order_id)
+
+
+def schedule_courier_reassigned(
+    order_id: str, old_courier_id: str, new_courier_id: str
+) -> None:
+    try:
+        asyncio.create_task(
+            notify_courier_reassigned(order_id, old_courier_id, new_courier_id)
+        )
+    except RuntimeError:
+        logger.debug("No event loop for push notification")

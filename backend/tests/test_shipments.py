@@ -62,7 +62,12 @@ async def courier(client: AsyncClient, db_session):
     })
     token = resp.json()["access_token"]
     user = await db_session.get(User, uuid.UUID(decode_access_token(token)["sub"]))
-    dp = DeliveryPerson(user_id=user.id, vehicle_type="motorcycle", is_available=True)
+    dp = DeliveryPerson(
+        user_id=user.id,
+        vehicle_type="motorcycle",
+        is_available=True,
+        current_location="SRID=4326;POINT(-100.9940 20.6450)",
+    )
     db_session.add(dp)
     await db_session.commit()
     await db_session.refresh(dp)

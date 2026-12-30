@@ -41,6 +41,7 @@ from app.schemas.restaurant import (CategoryCreate, EarningsLodgingItem, Earning
                                     RestaurantSalesPauseOut, RestaurantSalesPauseRequest,
                                     RestaurantCommissionUpdate,
                                     RestaurantScheduleUpdate, ScheduleEntry,
+                                    ClosureCreate, ClosureOut,
                                     AffiliationProof, AffiliationMethod)
 from app.models.receipt_validation import ReceiptValidation
 from app.services.affiliation_payment_service import (
@@ -75,6 +76,7 @@ from app.services.menu_import_service import (
 from app.services.push_service import schedule_available_order, schedule_courier_preparing, schedule_courier_ready, schedule_customer_scheduled_approved, schedule_customer_scheduled_rejected, schedule_order_price_update, schedule_order_status, schedule_admin_payout_request
 from app.services.scheduled_service import ScheduledOrderError, enforce_scheduled_rules
 from app.services.schedule_service import (
+    get_closures,
     get_schedules,
     get_timezone,
     local_today,
@@ -109,11 +111,14 @@ def _apply_open_state(restaurant: Restaurant, state: dict) -> Restaurant:
     restaurant.sales_paused = bool(state.get("sales_paused"))
     restaurant.sales_paused_until = state.get("sales_paused_until")
     restaurant.sales_pause_reason = state.get("sales_pause_reason")
+    restaurant.closure_active = bool(state.get("closure_active"))
+    restaurant.closure_until = state.get("closure_until")
     return restaurant
 
 
 def _apply_listing_state(restaurant, state: dict | None) -> None:
     sales_paused = bool(state and state.get("sales_paused"))
+    closure_active = bool(state and state.get("closure_active"))
     restaurant.sales_paused = sales_paused
     restaurant.sales_paused_until = (
         state.get("sales_paused_until") if sales_paused else None
@@ -121,7 +126,12 @@ def _apply_listing_state(restaurant, state: dict | None) -> None:
     restaurant.sales_pause_reason = (
         state.get("sales_pause_reason") if sales_paused else None
     )
-    if sales_paused:
+    restaurant.closure_active = closure_active
+    restaurant.closure_until = state.get("closure_until") if closure_active else None
+    if closure_active:
+        restaurant.is_open_now = False
+        restaurant.open_message = state["message"]
+    elif sales_paused:
         restaurant.is_open_now = False
         restaurant.open_message = state["message"]
     elif state and state["has_schedule"] and restaurant.is_open:
@@ -715,6 +725,8 @@ async def get_open_status(restaurant_id: str, db: AsyncSession = Depends(get_db)
         sales_paused=bool(state.get("sales_paused")),
         sales_paused_until=state.get("sales_paused_until"),
         sales_pause_reason=state.get("sales_pause_reason"),
+        closure_active=bool(state.get("closure_active")),
+        closure_until=state.get("closure_until"),
         today_hours=state["today_hours"],
         has_schedule=state["has_schedule"],
         next_open_at=state["next_open_at"],
@@ -942,6 +954,92 @@ async def update_restaurant_schedule(
     await db.commit()
     await db.refresh(restaurant)
     return created
+
+
+@router.get("/{restaurant_id}/closures", response_model=list[ClosureOut])
+async def list_restaurant_closures(
+    restaurant_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+    return await get_closures(db, restaurant.id)
+
+
+@router.post(
+    "/{restaurant_id}/closures", response_model=ClosureOut, status_code=201
+)
+async def create_restaurant_closure(
+    restaurant_id: str,
+    body: ClosureCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.models.restaurant_closure import RestaurantClosure
+
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+    if body.end_date < body.start_date:
+        raise HTTPException(
+            status_code=400,
+            detail="La fecha de fin no puede ser anterior a la fecha de inicio.",
+        )
+    today = await local_today(db)
+    if body.end_date < today:
+        raise HTTPException(
+            status_code=400, detail="La fecha de fin ya pasó."
+        )
+    if (body.end_date - body.start_date).days > 366:
+        raise HTTPException(
+            status_code=400,
+            detail="El cierre no puede durar más de un año.",
+        )
+    closure = RestaurantClosure(
+        restaurant_id=restaurant.id,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        reason=(body.reason or "").strip() or None,
+        created_by=current_user.id,
+    )
+    db.add(closure)
+    await db.commit()
+    await db.refresh(closure)
+    public_cache.clear()
+    return closure
+
+
+@router.delete("/{restaurant_id}/closures/{closure_id}", status_code=204)
+async def delete_restaurant_closure(
+    restaurant_id: str,
+    closure_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.models.restaurant_closure import RestaurantClosure
+
+    restaurant = await db.get(Restaurant, restaurant_id)
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurante no encontrado")
+    if not await have_role(db, restaurant.id, current_user, MANAGE_ROLES):
+        raise HTTPException(status_code=403, detail="No eres dueño de este restaurante")
+    try:
+        closure_uuid = UUID(closure_id)
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(status_code=404, detail="Cierre no encontrado") from None
+    closure = await db.get(RestaurantClosure, closure_uuid)
+    if not closure or closure.restaurant_id != restaurant.id:
+        raise HTTPException(status_code=404, detail="Cierre no encontrado")
+    await db.delete(closure)
+    await db.commit()
+    public_cache.clear()
+    return Response(status_code=204)
 
 
 @router.post("/{restaurant_id}/menu", response_model=MenuItemOut, status_code=201)

@@ -49,7 +49,11 @@ async def build_reorder(
             status_code=400,
             detail="El negocio no está recibiendo pedidos en este momento.",
         )
-    if state and state.get("has_schedule") and not state.get("is_open_now"):
+    if (
+        state
+        and (state.get("has_schedule") or state.get("closure_active"))
+        and not state.get("is_open_now")
+    ):
         message = state.get("message") or "El negocio está cerrado."
         raise HTTPException(
             status_code=400,

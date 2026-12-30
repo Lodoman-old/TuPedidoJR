@@ -466,6 +466,42 @@ tres negocios ($15) + costo por servicio ($5).
    “Ver ruta agrupada” en Mis repartos, Mandados y Envíos, usando el mismo
    modal de mapa con Google Maps y Waze.
 
+## 15. Alertas de demora, reasignación, cierres, validación de ubicación y resumen semanal (implementado)
+
+1. Migración 121 agrega la tabla `restaurant_closures` (cierres y
+   vacaciones programadas) y `orders.delay_alert_at` para no repetir avisos.
+2. **Días de cierre y vacaciones:** endpoints
+   `GET/POST /api/v1/restaurants/{id}/closures` y
+   `DELETE /api/v1/restaurants/{id}/closures/{closure_id}`. El estado del
+   negocio (`restaurant_open_state`, `open_state_map` y `schedule_state_at`)
+   considera los cierres: el negocio aparece cerrado con el motivo y se
+   bloquean pedidos nuevos, programados, multinegocio y “volver a pedir”.
+   El perfil del negocio permite agregar y quitar cierres.
+3. **Validación de ubicación al entregar:** `geofence_service` valida que el
+   repartidor esté dentro del radio configurado (`DELIVERY_GEOFENCE_ENABLED`,
+   `DELIVERY_GEOFENCE_RADIUS_KM`, 0.25 km por defecto) al confirmar entregas
+   de pedidos, pedidos múltiples, envíos y mandados. El panel del repartidor
+   envía la ubicación actual; si está lejos o sin ubicación, se rechaza con
+   un mensaje claro.
+4. **Reasignar pedidos activos:** `POST /api/v1/admin/orders/{id}/reassign-courier`
+   cambia un pedido activo (o su pedido múltiple completo) a otro repartidor
+   disponible con cupo. Actualiza `current_order_id`, registra
+   `order.reassign_courier` en auditoría y envía avisos push al repartidor
+   anterior, al nuevo y al cliente. El monitor de reparto agrega la tarjeta
+   “Pedidos activos asignados”.
+5. **Alertas de demora:** loop `delay_alert_loop` cada 2 minutos. Cuando un
+   pedido supera su hora prometida más `DELAY_ALERT_GRACE_MIN`, envía push al
+   cliente (“Tu pedido se retrasa” con nueva ETA), al negocio (“Pedido
+   retrasado”) y al repartidor asignado, una sola vez por servicio
+   (`delay_alert_at`). `DELAY_ALERT_ENABLED` permite desactivarlo.
+6. **Resumen semanal:** el correo existente de cada lunes ahora incluye
+   comparación de ventas y pedidos contra la semana anterior y cancelaciones;
+   además envía una notificación push al dueño y encargados
+   (`BUSINESS_SUMMARY_PUSH_ENABLED`).
+7. Configuración nueva en **Comisiones y ajustes**: `DELAY_ALERT_ENABLED`,
+   `DELAY_ALERT_GRACE_MIN`, `DELIVERY_GEOFENCE_ENABLED`,
+   `DELIVERY_GEOFENCE_RADIUS_KM` y `BUSINESS_SUMMARY_PUSH_ENABLED`.
+
 ## Orden sugerido de implementación
 
 1. Pedido multinegocio (modelo aprobado): Fase 0, Fase 1 y Fase 2.

@@ -441,6 +441,26 @@ function syncLocationTracking() {
   window.setCourierTracking?.(true);
 }
 
+function getCurrentDeliveryCoords(timeoutMs = 8000) {
+  if (gpsCoords && gpsCoords.lat != null && gpsCoords.lng != null) {
+    return Promise.resolve(gpsCoords);
+  }
+  return new Promise(resolve => {
+    if (!navigator.geolocation) {
+      resolve(null);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        gpsCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        resolve(gpsCoords);
+      },
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 30000 }
+    );
+  });
+}
+
 // ===== TAB: Disponibles =====
 const statusLabels = { pending: 'Pendiente', confirmed: 'Confirmado', awaiting_courier: 'Esperando repartidor', preparing: 'Preparando', ready: 'Listo', in_delivery: 'En reparto', picked_up: 'Recogido', delivered: 'Entregado', cancelled: 'Cancelado', delivery_failed: 'No entregado' };
 const payoutStatusLabels = { pending: 'Pendiente', paid: 'Pagada', confirmed: 'Confirmada', cancelled: 'Cancelada' };
@@ -754,7 +774,8 @@ async function deliverGroupOrder(groupId) {
     : '';
   if (!window.confirm(`¿Confirmar entrega de todo el pedido múltiple?\nTotal del grupo: ${money0(total)}${surchargeNote}\nTu ganancia de reparto: ${money0(earnings)}${cashNote}`)) return;
   try {
-    await deliverDeliveryGroup(groupId);
+    const coords = await getCurrentDeliveryCoords();
+    await deliverDeliveryGroup(groupId, coords);
     showToast('Pedido múltiple entregado');
     closeDeliveryRouteModal();
     loadMyOrders();
@@ -1108,7 +1129,8 @@ function deliverOrder(oid) {
     const btn = modal.querySelector('#confirmDeliverBtn');
     btn.disabled = true;
     try {
-      await deliverDeliveryOrder(order.id);
+      const coords = await getCurrentDeliveryCoords();
+      await deliverDeliveryOrder(order.id, coords);
       bsModal.hide();
       if (isCash) {
         const change = received - total;
@@ -1745,7 +1767,8 @@ async function submitPurchase(mid) {
 
 async function deliverMandadoWeb(mid) {
   try {
-    await deliverMandado(mid);
+    const coords = await getCurrentDeliveryCoords();
+    await deliverMandado(mid, coords);
     showToast('Mandado entregado');
     loadMandadosWeb();
     refreshTabBadges();
@@ -1906,6 +1929,7 @@ async function submitShipmentDeliver(id, amount) {
     status.innerHTML = '<div class="alert alert-warning py-2">Sube una foto de entrega.</div>';
     return;
   }
+  const coords = await getCurrentDeliveryCoords();
   try {
     status.textContent = 'Subiendo foto...';
     const uploaded = await uploadDocument(file);
@@ -1913,6 +1937,8 @@ async function submitShipmentDeliver(id, amount) {
       delivery_code: code,
       delivery_photo_url: uploaded.url,
       cash_collected: Number(amount) > 0 ? cash : 0,
+      lat: coords?.lat ?? null,
+      lng: coords?.lng ?? null,
     });
     showToast('Envío entregado');
     loadShipmentsWeb();

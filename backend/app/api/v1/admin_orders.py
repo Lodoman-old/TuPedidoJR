@@ -79,6 +79,21 @@ async def courier_alerts(
     return await delivery_ops_service.courier_alert_rows(db)
 
 
+@router.post("/orders/{order_id}/reassign-courier", response_model=OrderOut)
+async def reassign_courier(
+    order_id: str,
+    body: AdminAssignCourierRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_superuser),
+):
+    from app.services.delivery_reassign_service import reassign_order_courier
+
+    order, _affected = await reassign_order_courier(
+        db, order_id, body.courier_id, current_user.id
+    )
+    return await _out(db, order)
+
+
 @router.post("/orders/{order_id}/assign-courier", response_model=OrderOut)
 async def assign_courier(
     order_id: str,

@@ -198,6 +198,11 @@ async def delivery_monitor(db: AsyncSession) -> dict:
                         "code": str(order.id)[:8],
                         "status": order.status,
                         "status_label": STATUS_LABELS.get(order.status, order.status),
+                        "parent_order_id": (
+                            str(order.parent_order_id)
+                            if order.parent_order_id
+                            else None
+                        ),
                     }
                     for order in current
                 ],

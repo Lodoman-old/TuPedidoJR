@@ -22,6 +22,7 @@ from app.models.user import User
 from app.schemas.delivery import (
     AvailabilityUpdate,
     DeliveryBatchAcceptIn,
+    DeliveryConfirmIn,
     DeliveryEarningsItem,
     DeliveryEarningsOut,
     DeliveryPayoutOut,
@@ -240,11 +241,16 @@ async def accept_multi_group(
 @router.post("/deliver-group/{group_id}")
 async def deliver_multi_group(
     group_id: str,
+    body: DeliveryConfirmIn | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     return await multi_order_delivery_service.deliver_group(
-        db, UUID(group_id), current_user
+        db,
+        UUID(group_id),
+        current_user,
+        lat=body.lat if body else None,
+        lng=body.lng if body else None,
     )
 
 
@@ -409,6 +415,7 @@ async def pickup_order(
 @router.post("/deliver/{order_id}", response_model=OrderOut)
 async def deliver_order(
     order_id: str,
+    body: DeliveryConfirmIn | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -429,6 +436,17 @@ async def deliver_order(
         raise HTTPException(status_code=400, detail="Este pedido no te pertenece")
     if order.status != "picked_up":
         raise HTTPException(status_code=400, detail="El pedido no ha sido recogido")
+
+    from app.services.geofence_service import ensure_delivery_near_entity
+
+    await ensure_delivery_near_entity(
+        db,
+        dp,
+        "orders",
+        order.id,
+        lat=body.lat if body else None,
+        lng=body.lng if body else None,
+    )
 
     order.status = "delivered"
     if order.delivered_at is None:

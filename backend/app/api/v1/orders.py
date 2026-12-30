@@ -662,7 +662,9 @@ async def create_order(
                 status_code=409,
                 detail="El negocio no está recibiendo pedidos en este momento.",
             )
-        if open_state["has_schedule"] and not open_state["is_open_now"]:
+        if (
+            open_state["has_schedule"] or open_state.get("closure_active")
+        ) and not open_state["is_open_now"]:
             raise HTTPException(
                 status_code=409,
                 detail=f"El negocio está cerrado. {open_state['message']}",

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.restaurant import Restaurant
+from app.models.restaurant_closure import RestaurantClosure
 from app.models.restaurant_schedule import RestaurantSchedule
 from app.services.order_service import get_setting_value
 
@@ -114,12 +115,67 @@ async def minutes_to_close(
     return max(int(seconds // 60), 0)
 
 
+def closure_message(closure: RestaurantClosure, today: date) -> str:
+    reason = (closure.reason or "vacaciones").strip() or "vacaciones"
+    if closure.end_date <= today:
+        return f"Cerrado por {reason}. Vuelve mañana."
+    return f"Cerrado por {reason} hasta el {closure.end_date.strftime('%d/%m')}."
+
+
+def active_closure(
+    closures: list[RestaurantClosure] | None, target_date: date
+) -> RestaurantClosure | None:
+    for closure in closures or []:
+        if closure.start_date <= target_date <= closure.end_date:
+            return closure
+    return None
+
+
+async def get_closures(
+    db: AsyncSession,
+    restaurant_id,
+    *,
+    include_past: bool = False,
+) -> list[RestaurantClosure]:
+    query = select(RestaurantClosure).where(
+        RestaurantClosure.restaurant_id == restaurant_id
+    )
+    if not include_past:
+        today = await local_today(db)
+        query = query.where(RestaurantClosure.end_date >= today)
+    query = query.order_by(
+        RestaurantClosure.start_date, RestaurantClosure.end_date
+    )
+    return list((await db.execute(query)).scalars().all())
+
+
 async def schedule_state_at(
     db: AsyncSession,
     restaurant: Restaurant,
     target: datetime,
 ) -> dict:
     """Evalúa si una fecha/hora programada cae dentro del horario."""
+    tz = await get_timezone(db)
+    if target.tzinfo is None:
+        local_target = target.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
+    else:
+        local_target = target.astimezone(tz)
+    closure_rows = (
+        await db.execute(
+            select(RestaurantClosure).where(
+                RestaurantClosure.restaurant_id == restaurant.id,
+                RestaurantClosure.start_date <= local_target.date(),
+                RestaurantClosure.end_date >= local_target.date(),
+            )
+        )
+    ).scalars().all()
+    closure = active_closure(list(closure_rows), local_target.date())
+    if closure:
+        return {
+            "has_schedule": True,
+            "is_open": False,
+            "message": closure_message(closure, local_target.date()),
+        }
     schedules = await get_schedules(db, restaurant.id)
     if not schedules:
         return {
@@ -127,11 +183,6 @@ async def schedule_state_at(
             "is_open": None,
             "message": "El negocio no tiene horario configurado.",
         }
-    tz = await get_timezone(db)
-    if target.tzinfo is None:
-        local_target = target.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
-    else:
-        local_target = target.astimezone(tz)
     state = _evaluate(schedules, local_target)
     return {
         "has_schedule": True,
@@ -377,6 +428,29 @@ async def restaurant_open_state(
             **_pause_fields(pause),
         }
 
+    closure_rows = (
+        await db.execute(
+            select(RestaurantClosure).where(
+                RestaurantClosure.restaurant_id == restaurant.id,
+                RestaurantClosure.start_date <= now.date(),
+                RestaurantClosure.end_date >= now.date(),
+            )
+        )
+    ).scalars().all()
+    closure = active_closure(list(closure_rows), now.date())
+    if closure:
+        return {
+            "is_open_now": False,
+            "message": closure_message(closure, now.date()),
+            "today_hours": _today_hours(schedules, now),
+            "has_schedule": bool(schedules),
+            "next_open_at": None,
+            "closure_active": True,
+            "closure_reason": closure.reason,
+            "closure_until": closure.end_date.isoformat(),
+            **_pause_fields(pause),
+        }
+
     if not restaurant.is_open:
         return {
             "is_open_now": False,
@@ -449,6 +523,20 @@ async def open_state_map(db: AsyncSession, restaurant_ids: list) -> dict:
 
     tz = await get_timezone(db)
     now = datetime.now(tz)
+    closure_rows = (
+        await db.execute(
+            select(RestaurantClosure)
+            .where(
+                RestaurantClosure.restaurant_id.in_(restaurant_ids),
+                RestaurantClosure.start_date <= now.date(),
+                RestaurantClosure.end_date >= now.date(),
+            )
+            .order_by(RestaurantClosure.end_date)
+        )
+    ).scalars().all()
+    closures_by_restaurant: dict = {}
+    for closure in closure_rows:
+        closures_by_restaurant.setdefault(closure.restaurant_id, closure)
     states = {}
     for rid in restaurant_ids:
         schedules = grouped.get(rid, [])
@@ -467,6 +555,20 @@ async def open_state_map(db: AsyncSession, restaurant_ids: list) -> dict:
                 "today_hours": _today_hours(schedules, now),
                 "has_schedule": bool(schedules),
                 "next_open_at": None,
+                **_pause_fields(pause),
+            }
+            continue
+        closure = closures_by_restaurant.get(rid)
+        if closure:
+            states[rid] = {
+                "is_open_now": False,
+                "message": closure_message(closure, now.date()),
+                "today_hours": _today_hours(schedules, now),
+                "has_schedule": bool(schedules),
+                "next_open_at": None,
+                "closure_active": True,
+                "closure_reason": closure.reason,
+                "closure_until": closure.end_date.isoformat(),
                 **_pause_fields(pause),
             }
             continue

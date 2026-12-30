@@ -31,6 +31,7 @@ from app.services.appointment_reminder_service import appointment_reminder_loop
 from app.services.security_summary_service import security_summary_loop
 from app.services.reengagement_service import customer_winback_loop
 from app.services.business_summary_service import business_summary_loop
+from app.services.delay_alert_service import delay_alert_loop
 from app.services.onboarding_reminder_service import onboarding_reminder_loop
 from app.services.courier_timeout_service import courier_timeout_loop
 from app.services.delivery_ops_service import delivery_ops_loop
@@ -69,6 +70,7 @@ async def lifespan(app: FastAPI):
     security_task = asyncio.create_task(security_summary_loop())
     winback_task = asyncio.create_task(customer_winback_loop())
     business_summary_task = asyncio.create_task(business_summary_loop())
+    delay_alert_task = asyncio.create_task(delay_alert_loop())
     onboarding_task = asyncio.create_task(onboarding_reminder_loop())
     cep_retry_task = asyncio.create_task(cep_retry_loop())
     transfer_timeout_task = asyncio.create_task(transfer_timeout_loop())
@@ -86,6 +88,7 @@ async def lifespan(app: FastAPI):
     security_task.cancel()
     winback_task.cancel()
     business_summary_task.cancel()
+    delay_alert_task.cancel()
     onboarding_task.cancel()
     cep_retry_task.cancel()
     transfer_timeout_task.cancel()

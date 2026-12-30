@@ -137,6 +137,7 @@ class Order(TimestampMixin, Base):
     review_requested_at = Column(DateTime(timezone=True), nullable=True)
     review_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
     review_points_awarded = Column(Boolean, default=False, nullable=False)
+    delay_alert_at = Column(DateTime(timezone=True), nullable=True)
 
     @property
     def recharge_total(self):

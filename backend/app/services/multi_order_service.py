@@ -232,7 +232,9 @@ async def _load_restaurants(
                     status_code=409,
                     detail=f"{restaurant.name} no está recibiendo pedidos en este momento.",
                 )
-            if state["has_schedule"] and not state["is_open_now"]:
+            if (
+                state["has_schedule"] or state.get("closure_active")
+            ) and not state["is_open_now"]:
                 raise HTTPException(
                     status_code=409,
                     detail=f"{restaurant.name} está cerrado. {state['message']}",

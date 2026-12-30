@@ -672,6 +672,7 @@ class TestCashAdvances:
         dp = DeliveryPerson(
             user_id=decode_access_token(token)["sub"],
             vehicle_type="motorcycle", is_available=True, rating=4.5,
+            current_location="SRID=4326;POINT(-100.99 20.64)",
         )
         db_session.add(dp)
         await db_session.commit()

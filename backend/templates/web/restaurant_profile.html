@@ -272,6 +272,33 @@
         <button class="btn btn-primary mt-3" id="saveScheduleBtn"><i class="bi bi-clock"></i> Guardar horario</button>
       </div>
 
+      <div class="card p-3 mb-3" id="cierres">
+        <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+          <div>
+            <h6 class="mb-0"><i class="bi bi-calendar-x"></i> Días de cierre y vacaciones</h6>
+            <small class="text-muted">Programa fechas en las que no atenderás. Esos días no se aceptan pedidos y tu negocio aparece como cerrado.</small>
+          </div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="closureStart">Desde</label>
+            <input type="date" id="closureStart" class="form-control form-control-sm">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small mb-1" for="closureEnd">Hasta</label>
+            <input type="date" id="closureEnd" class="form-control form-control-sm">
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label small mb-1" for="closureReason">Motivo (opcional)</label>
+            <input type="text" id="closureReason" class="form-control form-control-sm" maxlength="120" placeholder="Ej. Vacaciones, día festivo">
+          </div>
+          <div class="col-12 col-md-2 d-flex align-items-end">
+            <button type="button" class="btn btn-sm btn-primary w-100" id="addClosureBtn" onclick="addClosure()"><i class="bi bi-plus-lg"></i> Agregar</button>
+          </div>
+        </div>
+        <div id="closureList" class="small text-muted">Cargando...</div>
+      </div>
+
       <div class="card p-3 mb-3">
         <h6 class="mb-1">Dirección y ubicación</h6>
         <p class="small text-muted mb-2">
@@ -328,6 +355,7 @@
 
   let restaurant = null;
   let scheduleState = [];
+  let closuresState = [];
   let rmap = null;
   let rmarker = null;
   let picked = { lat: null, lng: null };
@@ -512,6 +540,7 @@
     fillBusinessForm();
     setupQrCard();
     await loadSchedule();
+    await loadClosures();
     await loadLocationAndMap();
     await loadAffiliationPayment();
   }
@@ -765,6 +794,74 @@
       el('saveScheduleBtn').disabled = false;
     }
   });
+
+  // ===== Cierres y vacaciones =====
+  function formatClosureRange(closure) {
+    const fmt = value => {
+      const d = new Date(value + 'T12:00:00');
+      return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+    return closure.start_date === closure.end_date
+      ? fmt(closure.start_date)
+      : `${fmt(closure.start_date)} al ${fmt(closure.end_date)}`;
+  }
+
+  async function loadClosures() {
+    try {
+      closuresState = (await getRestaurantClosures(RID)) || [];
+    } catch (e) {
+      closuresState = [];
+    }
+    renderClosures();
+  }
+
+  function renderClosures() {
+    const box = el('closureList');
+    if (!box) return;
+    if (!closuresState.length) {
+      box.innerHTML = '<div class="text-muted">Sin cierres programados.</div>';
+      return;
+    }
+    box.innerHTML = closuresState.map(c => `<div class="d-flex justify-content-between align-items-center gap-2 border rounded p-2 mb-1 flex-wrap">
+      <div><strong>${esc(formatClosureRange(c))}</strong>${c.reason ? ` · ${esc(c.reason)}` : ''}</div>
+      <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeClosure('${c.id}')" title="Quitar cierre" aria-label="Quitar cierre">&times;</button>
+    </div>`).join('');
+  }
+
+  async function addClosure() {
+    const start = el('closureStart')?.value;
+    const end = el('closureEnd')?.value || start;
+    const reason = (el('closureReason')?.value || '').trim();
+    if (!start) { showToast('Elige la fecha de inicio del cierre', 'warning'); return; }
+    if (end < start) { showToast('La fecha de fin no puede ser anterior al inicio', 'danger'); return; }
+    const btn = el('addClosureBtn');
+    try {
+      if (btn) btn.disabled = true;
+      await createRestaurantClosure(RID, {
+        start_date: start,
+        end_date: end,
+        reason: reason || null,
+      });
+      el('closureReason').value = '';
+      showToast('Cierre programado');
+      await loadClosures();
+    } catch (e) {
+      showToast(e.message || 'No se pudo guardar el cierre', 'danger');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function removeClosure(closureId) {
+    if (!confirm('¿Quitar este cierre programado?')) return;
+    try {
+      await deleteRestaurantClosure(RID, closureId);
+      showToast('Cierre eliminado');
+      await loadClosures();
+    } catch (e) {
+      showToast(e.message || 'No se pudo eliminar el cierre', 'danger');
+    }
+  }
 
   // ===== Ubicación =====
   function initMap(lat, lng) {

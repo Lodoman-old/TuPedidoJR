@@ -1,4 +1,4 @@
-"""Resumen semanal para negocios: ventas, comisiones y productos top."""
+"""Resumen semanal para negocios: ventas, comisiones, productos top y comparativa."""
 import asyncio
 import logging
 from datetime import timedelta
@@ -7,8 +7,10 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.session import async_session
+from app.models.user import User
 from app.services.email_service import send_email
 from app.services.order_service import get_setting_value
+from app.services.push_service import send_to_user
 from app.services.schedule_service import local_now
 from app.services.setting_service import set_setting
 
@@ -28,6 +30,35 @@ WHERE restaurant_id = :rid
   AND COALESCE(delivered_at, placed_at) >= :since
 """
 
+BUSINESS_STATS_RANGE_SQL = BUSINESS_STATS_SQL + """
+  AND COALESCE(delivered_at, placed_at) < :until
+"""
+
+CANCELLATIONS_SQL = """
+SELECT count(*) AS cancelled
+FROM orders
+WHERE restaurant_id = :rid
+  AND status = 'cancelled'
+  AND COALESCE(cancelled_at, placed_at) >= :since
+  AND COALESCE(cancelled_at, placed_at) < :until
+"""
+
+
+def _comparison_text(current: float, previous: float, *, money: bool = False) -> str:
+    diff = current - previous
+    if previous > 0:
+        pct = round((diff / previous) * 100)
+        if pct > 0:
+            return f"+{pct}% vs. semana anterior"
+        if pct < 0:
+            return f"{pct}% vs. semana anterior"
+        return "igual que la semana anterior"
+    if current > 0:
+        return "sin ventas la semana anterior"
+    if money:
+        return "sin ventas en ambas semanas"
+    return "sin pedidos en ambas semanas"
+
 
 async def maybe_send_weekly_business_summary() -> None:
     async with async_session() as db:
@@ -40,12 +71,17 @@ async def maybe_send_weekly_business_summary() -> None:
             return
 
         since = now - timedelta(days=7)
+        previous_since = since - timedelta(days=7)
+        until = now + timedelta(seconds=1)
         base = (await get_setting_value(db, "APP_PUBLIC_URL", settings.APP_URL)).rstrip("/")
+        push_enabled = (
+            await get_setting_value(db, "BUSINESS_SUMMARY_PUSH_ENABLED", "true")
+        ).lower() == "true"
         businesses = (
             await db.execute(
                 text(
                     """
-                    SELECT r.id, r.name, r.slug
+                    SELECT r.id, r.name, r.slug, r.owner_id
                     FROM restaurants r
                     WHERE r.status = 'active'
                       AND r.affiliation_expires_at IS NOT NULL
@@ -57,13 +93,40 @@ async def maybe_send_weekly_business_summary() -> None:
         ).mappings().all()
 
         for business in businesses:
+            params = {"rid": business["id"], "since": since, "until": until}
             stats = (
+                await db.execute(text(BUSINESS_STATS_SQL), params)
+            ).mappings().one()
+            previous = (
                 await db.execute(
-                    text(BUSINESS_STATS_SQL),
-                    {"rid": business["id"], "since": since},
+                    text(BUSINESS_STATS_RANGE_SQL),
+                    {
+                        "rid": business["id"],
+                        "since": previous_since,
+                        "until": since,
+                    },
                 )
             ).mappings().one()
-            if not stats["orders"]:
+            cancelled = int(
+                (
+                    await db.execute(text(CANCELLATIONS_SQL), params)
+                ).scalar()
+                or 0
+            )
+            previous_cancelled = int(
+                (
+                    await db.execute(
+                        text(CANCELLATIONS_SQL),
+                        {
+                            "rid": business["id"],
+                            "since": previous_since,
+                            "until": since,
+                        },
+                    )
+                ).scalar()
+                or 0
+            )
+            if not stats["orders"] and not cancelled:
                 continue
 
             top = (
@@ -86,30 +149,51 @@ async def maybe_send_weekly_business_summary() -> None:
             ).mappings().all()
 
             emails = set()
+            user_ids = set()
             rows = (
                 await db.execute(
                     text(
                         """
-                        SELECT DISTINCT u.email
+                        SELECT DISTINCT u.id, u.email
                         FROM users u
                         JOIN restaurant_users ru ON ru.user_id = u.id
                         WHERE ru.restaurant_id = :rid
                           AND ru.is_active = true
                           AND ru.role IN ('owner', 'manager')
                           AND u.is_active = true
-                          AND u.email IS NOT NULL
                         """
                     ),
                     {"rid": business["id"]},
                 )
             ).all()
             for row in rows:
-                emails.add(row[0])
-            if not emails:
+                user_ids.add(row[0])
+                if row[1]:
+                    emails.add(row[1])
+            owner = await db.get(User, business["owner_id"])
+            if owner and owner.is_active:
+                user_ids.add(owner.id)
+                if owner.email:
+                    emails.add(owner.email)
+            if not emails and not user_ids:
                 continue
 
+            current_sales = float(stats["sales"])
+            previous_sales = float(previous["sales"])
+            current_orders = int(stats["orders"])
+            previous_orders = int(previous["orders"])
+            sales_change = _comparison_text(
+                current_sales, previous_sales, money=True
+            )
+            orders_change = _comparison_text(
+                float(current_orders), float(previous_orders)
+            )
+            if previous_cancelled:
+                cancel_compare = f"{cancelled} ({cancelled - previous_cancelled:+d} vs. semana anterior)"
+            else:
+                cancel_compare = f"{cancelled} ({cancelled:+d} vs. semana anterior)"
             net = (
-                float(stats["sales"])
+                current_sales
                 - float(stats["discounts"])
                 - float(stats["commission"])
             )
@@ -133,8 +217,9 @@ async def maybe_send_weekly_business_summary() -> None:
                 <div style="padding:26px;color:#243447;line-height:1.55">
                   <p>Estos son tus números de los últimos 7 días:</p>
                   <table style="width:100%;font-size:14px;border-collapse:collapse;margin:16px 0">
-                    <tr><td style="padding:6px 0;color:#64748b">Pedidos entregados</td><td style="text-align:right"><strong>{int(stats['orders'])}</strong></td></tr>
-                    <tr><td style="padding:6px 0;color:#64748b">Ventas</td><td style="text-align:right"><strong>${float(stats['sales']):.2f}</strong></td></tr>
+                    <tr><td style="padding:6px 0;color:#64748b">Pedidos entregados</td><td style="text-align:right"><strong>{current_orders}</strong> <span style="color:#64748b;font-size:12px">{orders_change}</span></td></tr>
+                    <tr><td style="padding:6px 0;color:#64748b">Ventas</td><td style="text-align:right"><strong>${current_sales:.2f}</strong> <span style="color:#64748b;font-size:12px">{sales_change}</span></td></tr>
+                    <tr><td style="padding:6px 0;color:#64748b">Cancelaciones</td><td style="text-align:right">{cancel_compare}</td></tr>
                     <tr><td style="padding:6px 0;color:#64748b">Descuentos de cupones</td><td style="text-align:right">-${float(stats['discounts']):.2f}</td></tr>
                     <tr><td style="padding:6px 0;color:#64748b">Comisión de la plataforma</td><td style="text-align:right">-${float(stats['commission']):.2f}</td></tr>
                     <tr><td style="padding:8px 0;border-top:1px solid #e3e9f0"><strong>Neto del negocio</strong></td><td style="text-align:right;padding-top:8px;border-top:1px solid #e3e9f0"><strong>${net:.2f}</strong></td></tr>
@@ -159,6 +244,28 @@ async def maybe_send_weekly_business_summary() -> None:
             """
             for email in emails:
                 await send_email(db, email, subject, html)
+
+            if push_enabled:
+                body = (
+                    f"{business['name']}: {current_orders} pedido(s) · "
+                    f"ventas ${current_sales:.2f} ({sales_change}) · "
+                    f"cancelaciones {cancelled}."
+                )
+                for user_id in user_ids:
+                    if not user_id:
+                        continue
+                    await send_to_user(
+                        db,
+                        user_id,
+                        "Tu resumen semanal",
+                        body,
+                        {
+                            "type": "business_summary",
+                            "restaurant_id": str(business["id"]),
+                            "url": earnings_path,
+                        },
+                        "green" if current_sales >= previous_sales else "amber",
+                    )
 
         await set_setting(db, "BUSINESS_SUMMARY_LAST_DATE", today)
         await db.commit()

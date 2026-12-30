@@ -429,6 +429,18 @@ async def deliver_shipment(
     if shipment.status != "picked_up":
         raise HTTPException(status_code=400, detail="Primero marca que recogiste el paquete")
 
+    from app.services.geofence_service import ensure_delivery_near_entity
+
+    await ensure_delivery_near_entity(
+        db,
+        dp,
+        "shipments",
+        shipment.id,
+        lat=body.lat,
+        lng=body.lng,
+        label="la dirección de entrega del envío",
+    )
+
     photo = (body.delivery_photo_url or "").strip()
     if not photo:
         raise HTTPException(

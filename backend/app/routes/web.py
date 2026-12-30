@@ -703,6 +703,12 @@ self.addEventListener('notificationclick', (event) => {{
   else if (data.type === 'available_order' || data.type === 'assigned_order') target = '/web/delivery';
   else if (data.type === 'new_order') target = '/web/orders';
   else if (data.type === 'business_review' && data.url) target = data.url;
+  else if (data.type === 'order_delay_business' && data.url) target = data.url;
+  else if (data.type === 'order_delay_courier') target = '/web/delivery';
+  else if (data.type === 'business_summary' && data.url) target = data.url;
+  else if (data.type === 'order_delay_business' && data.url) target = data.url;
+  else if (data.type === 'order_delay_courier') target = '/web/delivery';
+  else if (data.type === 'business_summary' && data.url) target = data.url;
   else if ((data.type === 'cart_reminder' || data.type === 'review_reminder' || data.type === 'membership_renewal') && data.url) target = data.url;
   else if (data.order_id) target = '/web/orders/' + data.order_id;
   else if (data.type === 'payout_request') target = '/web/admin/payouts';

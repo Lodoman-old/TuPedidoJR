@@ -316,7 +316,12 @@ async def test_cash_delivery_adds_recharge_to_courier_debt(
     customer, restaurant, item = await _seed(client, db_session)
     courier_token = await _register(client, "Repartidor Recarga", "recharge-courier@test.com")
     courier_id = uuid.UUID(decode_access_token(courier_token)["sub"])
-    dp = DeliveryPerson(user_id=courier_id, vehicle_type="motorcycle", is_available=True)
+    dp = DeliveryPerson(
+        user_id=courier_id,
+        vehicle_type="motorcycle",
+        is_available=True,
+        current_location="SRID=4326;POINT(-99.14 19.44)",
+    )
     db_session.add(dp)
     await db_session.commit()
     await db_session.refresh(dp)

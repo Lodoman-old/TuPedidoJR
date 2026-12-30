@@ -185,6 +185,8 @@ class RestaurantOut(BaseModel):
     sales_paused: bool = False
     sales_paused_until: datetime | None = None
     sales_pause_reason: str | None = None
+    closure_active: bool = False
+    closure_until: str | None = None
     today_hours: list[dict] = []
     categories: list[MenuCategoryOut] = []
     menu: list[MenuItemOut] = []
@@ -219,6 +221,8 @@ class RestaurantListItem(BaseModel):
     sales_paused: bool = False
     sales_paused_until: datetime | None = None
     sales_pause_reason: str | None = None
+    closure_active: bool = False
+    closure_until: str | None = None
     estimated_delivery_fee: Decimal | None = None
     show_address: bool = True
 
@@ -237,6 +241,22 @@ class RestaurantScheduleUpdate(BaseModel):
     entries: list[ScheduleEntry] = []
 
 
+class ClosureCreate(BaseModel):
+    start_date: date
+    end_date: date
+    reason: str | None = Field(default=None, max_length=120)
+
+
+class ClosureOut(BaseModel):
+    id: UUID
+    start_date: date
+    end_date: date
+    reason: str | None = None
+
+    class Config:
+        from_attributes = True
+
+
 class RestaurantOpenStatus(BaseModel):
     restaurant_id: UUID
     is_open_now: bool
@@ -244,6 +264,8 @@ class RestaurantOpenStatus(BaseModel):
     sales_paused: bool = False
     sales_paused_until: datetime | None = None
     sales_pause_reason: str | None = None
+    closure_active: bool = False
+    closure_until: str | None = None
     today_hours: list[dict] = []
     has_schedule: bool = False
     next_open_at: str | None = None

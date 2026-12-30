@@ -269,6 +269,15 @@ pídele al usuario que la cambie al iniciar sesión.</p>
 </ul>
 <p>El monitor también detecta <strong>grupos de pedidos cercanos</strong> y calcula una ruta aproximada de recolección y entrega. Con la asignación automática activa, el sistema elige al repartidor disponible con cupo más cercano al primer negocio y le asigna el grupo. También puedes asignarlo manualmente desde la misma pantalla.</p>
 <p>Si un repartidor acepta uno de esos pedidos antes de que el sistema asigne el grupo, la asignación se cancela y se vuelve a calcular. Nunca se asigna a medias.</p>
+<h4>Reasignar pedidos activos</h4>
+<p>La tarjeta <strong>Pedidos activos asignados</strong> del monitor lista los pedidos que ya tienen repartidor. Si un repartidor tiene una falla o emergencia, puedes pasar el pedido a otro repartidor disponible sin cancelarlo:</p>
+<ol>
+  <li>Elige en la lista el repartidor nuevo (solo aparecen los disponibles con cupo).</li>
+  <li>Pulsa <strong>Reasignar</strong> y confirma.</li>
+  <li>El pedido cambia de repartidor al instante. Si es un <strong>pedido múltiple</strong>, se reasigna completo para no separar los negocios.</li>
+  <li>Se envían avisos al repartidor anterior, al nuevo y al cliente. El cambio queda registrado en <strong>Auditoría</strong> con la acción <code>order.reassign_courier</code>.</li>
+</ol>
+<p>No se pueden reasignar pedidos entregados, cancelados, no entregados ni pedidos que coordina directamente TuPedidoJR. El repartidor nuevo debe estar disponible y tener cupo según el límite de servicios activos.</p>
 <h4>Pedidos multinegocio del cliente</h4>
 <p>Los clientes pueden combinar hasta <strong>{{ multi_business_max|int }} negocios</strong> con reparto de la plataforma en un solo pedido. Se crea un grupo con un subpedido por negocio, un solo pago (efectivo o transferencia) y un solo repartidor que recoge en cada negocio y entrega todo junto. El envío base se calcula por distancia más <strong>${{ '%.2f'|format(multi_business_extra|float) }}</strong> por cada negocio adicional.</p>
 <ul>
@@ -290,6 +299,12 @@ pídele al usuario que la cambie al iniciar sesión.</p>
   <li>Actividad diaria y las entregas más lentas del periodo.</li>
 </ul>
 <p>El límite para considerar una entrega tardía se configura en <strong>Comisiones y ajustes → Repartidores</strong>.</p>
+<h4>Alertas de demora y validación de ubicación</h4>
+<ul>
+  <li><strong>Alertas de demora:</strong> en <strong>Configuración → Repartidores</strong> puedes activarlas o desactivarlas y ajustar el <strong>margen antes de avisar</strong>. Cuando un pedido activo supera su hora prometida más el margen, se avisa automáticamente al cliente, al negocio y al repartidor con una nueva hora estimada.</li>
+  <li><strong>Validación de ubicación al entregar:</strong> el repartidor debe estar cerca de la dirección registrada para confirmar la entrega. Puedes activar o desactivar la validación y cambiar el <strong>radio permitido</strong> (0.25 km = 250 metros por defecto). Aplica a pedidos, pedidos múltiples, envíos y mandados.</li>
+  <li><strong>Resumen semanal por push:</strong> en <strong>Configuración → Correos</strong> puedes activar o desactivar la notificación push del resumen semanal, además del correo.</li>
+</ul>
 
 <h3>11. Retención de clientes</h3>
 <p>En <strong>Retención de clientes</strong> analizas si los clientes vuelven a comprar:</p>

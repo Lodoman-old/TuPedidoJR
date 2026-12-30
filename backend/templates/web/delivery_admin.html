@@ -64,6 +64,17 @@
     </div>
   </div>
 
+  <div class="card p-3 mt-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+      <div>
+        <h6 class="mb-0"><i class="bi bi-arrow-left-right"></i> Pedidos activos asignados</h6>
+        <div class="small text-muted">Pasa un pedido activo a otro repartidor disponible sin cancelarlo. Si es un pedido múltiple, se reasigna completo.</div>
+      </div>
+      <span class="badge bg-light text-dark border" id="opsActiveCount"></span>
+    </div>
+    <div id="opsActiveOrders"></div>
+  </div>
+
   <div class="card p-3 mt-3" id="opsMultiWaitingCard">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
       <div>
@@ -95,6 +106,18 @@
   const opsMoney = value => '$' + Number(value || 0).toFixed(2);
   const opsStateClass = state => state === 'available' ? 'success' : state === 'busy' ? 'warning text-dark' : 'secondary';
   let opsData = null;
+  let opsActiveAssignments = [];
+
+  function reassignCourierOptions(currentCourierId) {
+    if (!opsData) return '';
+    const rows = (opsData.couriers.rows || []).filter(
+      row => row.id !== currentCourierId
+        && row.state === 'available'
+        && (row.max_services - row.active_services) >= 1
+    );
+    if (!rows.length) return '<option value="">Sin otro repartidor con cupo</option>';
+    return rows.map(row => `<option value="${opsEsc(row.id)}">${opsEsc(row.name)} · ${row.active_services}/${row.max_services} servicios</option>`).join('');
+  }
 
   function opsKpi(label, value, hint) {
     return `<div class="col-6 col-md-3">
@@ -159,6 +182,25 @@
           <td class="small text-muted">${row.last_seen_at ? new Date(row.last_seen_at).toLocaleString('es-MX') : '—'}</td>
         </tr>`).join('') || '<tr><td colspan="5" class="text-center text-muted">Sin repartidores registrados.</td></tr>';
 
+      opsActiveAssignments = (data.couriers.rows || []).flatMap(row =>
+        (row.current_orders || []).map(order => ({ ...order, courier_id: row.id, courier_name: row.name }))
+      );
+      const activeCount = document.getElementById('opsActiveCount');
+      if (activeCount) activeCount.textContent = `${opsActiveAssignments.length} pedido(s)`;
+      document.getElementById('opsActiveOrders').innerHTML = opsActiveAssignments.map((order, index) => `
+        <div class="border rounded p-2 mb-2 d-flex justify-content-between align-items-center gap-2 flex-wrap">
+          <div>
+            <strong>#${opsEsc(order.code)}</strong>
+            <span class="badge bg-light text-dark border">${opsEsc(order.status_label)}</span>
+            ${order.parent_order_id ? '<span class="badge bg-primary">Múltiple</span>' : ''}
+            <div class="small text-muted">Repartidor actual: ${opsEsc(order.courier_name)}</div>
+          </div>
+          <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="form-select form-select-sm" id="reassignCourier${index}" style="min-width:210px">${reassignCourierOptions(order.courier_id)}</select>
+            <button class="btn btn-sm btn-outline-primary" onclick="reassignActiveOrder(${index})"><i class="bi bi-arrow-left-right"></i> Reasignar</button>
+          </div>
+        </div>`).join('') || '<div class="text-center text-muted py-2 small">No hay pedidos activos asignados.</div>';
+
       document.getElementById('opsWaiting').innerHTML = (data.waiting_orders || []).map(row => `
         <tr>
           <td><strong>#${opsEsc(row.code)}</strong><div class="small text-muted">${opsEsc(row.status_label)}</div></td>
@@ -219,6 +261,28 @@
       loading.classList.add('d-none');
       error.textContent = e.message;
       error.classList.remove('d-none');
+    }
+  }
+
+  async function reassignActiveOrder(index) {
+    const order = opsActiveAssignments[index];
+    const select = document.getElementById(`reassignCourier${index}`);
+    if (!order || !select) return;
+    if (!select.value) {
+      showToast('No hay otro repartidor disponible con cupo', 'warning');
+      return;
+    }
+    const courierName = select.options[select.selectedIndex]?.textContent || 'repartidor';
+    const scope = order.parent_order_id ? ' el pedido múltiple completo ' : ' el pedido ';
+    if (!confirm(`¿Reasignar${scope}#${order.code} a ${courierName}?`)) return;
+    try {
+      await apiRequest('POST', `/admin/orders/${order.id}/reassign-courier`, {
+        courier_id: select.value,
+      });
+      showToast('Pedido reasignado');
+      loadDeliveryMonitor();
+    } catch (e) {
+      showToast(e.message, 'danger');
     }
   }
 

@@ -705,6 +705,15 @@ async function getRestaurantSchedule(id) {
 async function updateRestaurantSchedule(id, entries) {
   return await apiRequest('PUT', `/restaurants/${id}/schedule`, { entries });
 }
+async function getRestaurantClosures(id) {
+  return await apiRequest('GET', `/restaurants/${id}/closures`);
+}
+async function createRestaurantClosure(id, data) {
+  return await apiRequest('POST', `/restaurants/${id}/closures`, data);
+}
+async function deleteRestaurantClosure(id, closureId) {
+  return await apiRequest('DELETE', `/restaurants/${id}/closures/${closureId}`);
+}
 async function updateRestaurantProfile(id, data) {
   return await apiRequest('PATCH', `/restaurants/${id}/profile`, data);
 }
@@ -1181,11 +1190,11 @@ async function listAvailableDeliveryGroups(lat, lng) {
   return await apiRequest('GET', '/delivery/available-groups' + (qs ? `?${qs}` : ''));
 }
 async function acceptDeliveryGroup(groupId) { return await apiRequest('POST', `/delivery/accept-group/${groupId}`); }
-async function deliverDeliveryGroup(groupId) { return await apiRequest('POST', `/delivery/deliver-group/${groupId}`); }
+async function deliverDeliveryGroup(groupId, coords = null) { return await apiRequest('POST', `/delivery/deliver-group/${groupId}`, coords && coords.lat != null ? { lat: coords.lat, lng: coords.lng } : {}); }
 async function acceptDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/accept/${orderId}`); }
 async function acceptDeliveryOrdersBatch(orderIds) { return await apiRequest('POST', '/delivery/accept-batch', { order_ids: orderIds }); }
 async function pickupDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/pickup/${orderId}`); }
-async function deliverDeliveryOrder(orderId) { return await apiRequest('POST', `/delivery/deliver/${orderId}`); }
+async function deliverDeliveryOrder(orderId, coords = null) { return await apiRequest('POST', `/delivery/deliver/${orderId}`, coords && coords.lat != null ? { lat: coords.lat, lng: coords.lng } : {}); }
 async function requestCashAdvance(orderId, notes) {
   return await apiRequest('POST', '/delivery/advances', { order_id: orderId, notes: notes || null });
 }
@@ -1893,7 +1902,7 @@ async function setMandadoPickup(id, address, lat, lng) {
 async function purchaseMandado(id, productTotal, receiptPhotoUrl) {
   return await apiRequest('PATCH', `/mandados/${id}/purchase`, { product_total: productTotal, receipt_photo_url: receiptPhotoUrl });
 }
-async function deliverMandado(id) { return await apiRequest('PATCH', `/mandados/${id}/deliver`, {}); }
+async function deliverMandado(id, coords = null) { return await apiRequest('PATCH', `/mandados/${id}/deliver`, coords && coords.lat != null ? { lat: coords.lat, lng: coords.lng } : {}); }
 async function cancelMandado(id) { return await apiRequest('POST', `/mandados/${id}/cancel`); }
 function getCart() { try { return JSON.parse(sessionStorage.getItem('cart') || '[]'); } catch { return []; } }
 const CART_TOKEN_KEY = 'tupedidojr_cart_token';
@@ -2656,6 +2665,12 @@ function updateCartBadge() { const badges = [document.getElementById('cartBadge'
           } else if (data.type === 'restaurant_reservation' && data.restaurant_id) {
             target = '/web/restaurants/' + data.restaurant_id + '/reservations';
           } else if (data.type === 'business_review' && data.url) {
+            target = data.url;
+          } else if (data.type === 'order_delay_business' && data.url) {
+            target = data.url;
+          } else if (data.type === 'order_delay_courier') {
+            target = '/web/delivery';
+          } else if (data.type === 'business_summary' && data.url) {
             target = data.url;
           } else if (data.type === 'restaurant_store_request' && data.store_id) {
             target = '/web/restaurants/' + data.store_id + '/requests';

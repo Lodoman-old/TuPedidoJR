@@ -17,6 +17,11 @@ class DeliveryBatchAcceptIn(BaseModel):
     order_ids: list[UUID] = Field(..., min_length=1, max_length=5)
 
 
+class DeliveryConfirmIn(BaseModel):
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+
 class DeliveryPersonOut(BaseModel):
     id: UUID
     name: str

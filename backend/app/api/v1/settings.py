@@ -605,6 +605,31 @@ KNOWN_SETTINGS: dict[str, dict] = {
         "description": "Si un pedido tarda más que estos minutos desde que se colocó hasta que se entregó, se marca como tardío en las métricas de reparto.",
         "type": "int", "default": "60",
     },
+    "DELAY_ALERT_ENABLED": {
+        "group": "Repartidores", "label": "Alertas de demora",
+        "description": "Si está activo, avisa al cliente, al negocio y al repartidor cuando un pedido tarda más de lo prometido.",
+        "type": "bool", "default": "true",
+    },
+    "DELAY_ALERT_GRACE_MIN": {
+        "group": "Repartidores", "label": "Margen antes de avisar demora",
+        "description": "Minutos extra después de la hora prometida antes de enviar la alerta de demora.",
+        "type": "int", "default": "10",
+    },
+    "DELIVERY_GEOFENCE_ENABLED": {
+        "group": "Repartidores", "label": "Validar ubicación al entregar",
+        "description": "Si está activo, el repartidor debe estar cerca de la dirección registrada para confirmar una entrega.",
+        "type": "bool", "default": "true",
+    },
+    "DELIVERY_GEOFENCE_RADIUS_KM": {
+        "group": "Repartidores", "label": "Radio de validación de entrega (km)",
+        "description": "Distancia máxima permitida entre el repartidor y la dirección de entrega. 0.25 km equivale a 250 metros.",
+        "type": "float", "default": "0.25",
+    },
+    "BUSINESS_SUMMARY_PUSH_ENABLED": {
+        "group": "Correos", "label": "Resumen semanal también por push",
+        "description": "Además del correo electrónico, envía una notificación push con el resumen semanal a dueños y encargados.",
+        "type": "bool", "default": "true",
+    },
     "FAILED_FOOD_RETRY_MIN": {
         "group": "Incidencias", "label": "Minutos de reentrega (comida)",
         "description": "Tiempo máximo para reintentar entregar comida antes de desecharla.",

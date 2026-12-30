@@ -260,7 +260,12 @@ async def accept_group(
 
 
 async def deliver_group(
-    db: AsyncSession, group_id, current_user: User
+    db: AsyncSession,
+    group_id,
+    current_user: User,
+    *,
+    lat: float | None = None,
+    lng: float | None = None,
 ) -> dict:
     dp = await _courier(db, current_user)
     group = await db.scalar(
@@ -293,6 +298,18 @@ async def deliver_group(
             detail="Recoge todos los pedidos del grupo antes de confirmar la entrega.",
         )
     to_deliver = [order for order in active if order.status != "delivered"]
+    if to_deliver:
+        from app.services.geofence_service import ensure_delivery_near_entity
+
+        await ensure_delivery_near_entity(
+            db,
+            dp,
+            "orders",
+            to_deliver[0].id,
+            lat=lat,
+            lng=lng,
+            label="la dirección de entrega del pedido múltiple",
+        )
     now = datetime.now(timezone.utc)
     from app.services import recarga_service
     from app.services.cash_advance_service import settle_restaurant_advances_for_order

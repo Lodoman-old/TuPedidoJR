@@ -123,6 +123,8 @@ class ShipmentDeliver(BaseModel):
     delivery_photo_url: str | None = Field(default=None, max_length=1000)
     delivery_code: str | None = Field(default=None, max_length=4)
     cash_collected: Decimal | None = Field(default=None, ge=0)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
 
 
 class ShipmentFail(BaseModel):

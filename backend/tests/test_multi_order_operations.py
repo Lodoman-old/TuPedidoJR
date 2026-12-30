@@ -220,7 +220,7 @@ async def test_admin_monitor_groups_multi_business_and_assigns_as_one_service(
         is_available=True,
         rating=4.5,
         total_deliveries=0,
-        current_location="SRID=4326;POINT(-99.13 19.43)",
+        current_location="SRID=4326;POINT(-99.14 19.44)",
     )
     db_session.add(dp)
     await db_session.commit()
@@ -284,7 +284,7 @@ async def test_courier_available_accept_pickup_and_deliver_group(client, db_sess
         is_available=True,
         rating=4.5,
         total_deliveries=0,
-        current_location="SRID=4326;POINT(-99.13 19.43)",
+        current_location="SRID=4326;POINT(-99.14 19.44)",
     )
     db_session.add(dp)
     await db_session.commit()

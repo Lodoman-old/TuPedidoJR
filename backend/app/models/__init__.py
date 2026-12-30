@@ -28,6 +28,7 @@ from app.models.mandado import Mandado
 from app.models.cash_advance import CashAdvance
 from app.models.push_token import PushToken
 from app.models.restaurant_schedule import RestaurantSchedule
+from app.models.restaurant_closure import RestaurantClosure
 from app.models.menu_option import MenuOption, MenuOptionGroup
 from app.models.order_item_option import OrderItemOption
 from app.models.user_cart import UserCart
@@ -131,4 +132,5 @@ __all__ = [
     "RecargaOrder",
     "DeliverySurcharge",
     "FavoriteRestaurant",
+    "RestaurantClosure",
 ]

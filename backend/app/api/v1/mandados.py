@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.models.delivery_person import DeliveryPerson
 from app.models.mandado import Mandado
 from app.models.user import User
+from app.schemas.delivery import DeliveryConfirmIn
 from app.schemas.mandado import (
     MandadoCreate,
     MandadoEstimateOut,
@@ -526,6 +527,7 @@ async def fail_mandado(
 @router.patch("/{mandado_id}/deliver", response_model=MandadoOut)
 async def deliver_mandado(
     mandado_id: str,
+    body: DeliveryConfirmIn | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -544,6 +546,18 @@ async def deliver_mandado(
         raise HTTPException(status_code=403, detail="No eres el repartidor asignado")
     if mandado.status != "purchased":
         raise HTTPException(status_code=400, detail="Debes marcar como comprado primero")
+
+    from app.services.geofence_service import ensure_delivery_near_entity
+
+    await ensure_delivery_near_entity(
+        db,
+        dp,
+        "mandados",
+        mandado.id,
+        lat=body.lat if body else None,
+        lng=body.lng if body else None,
+        label="la dirección de entrega del mandado",
+    )
 
     from datetime import datetime, timezone
     mandado.status = "completed"
